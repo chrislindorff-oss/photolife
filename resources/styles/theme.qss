@@ -265,6 +265,14 @@ QPushButton:default:pressed {
     background: #2050B8;
 }
 
+/* A default button that can't be pressed yet looks it: without this the
+   :default fill above wins over :disabled, and it looks ready to click. */
+QPushButton:default:disabled {
+    background: @panel@;
+    border-color: @border@;
+    color: @mutedText@;
+}
+
 /* ---------- Inputs ---------- */
 
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
