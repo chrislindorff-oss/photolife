@@ -55,7 +55,9 @@ CardImportDialog::CardImportDialog(Application &app, QWidget *parent) : QDialog(
     auto *chooseDestButton = new QPushButton(tr("Choose…"), this);
     chooseDestButton->setAutoDefault(false);
     connect(chooseDestButton, &QPushButton::clicked, this, &CardImportDialog::chooseDestination);
-    connect(m_destination, &QLineEdit::editingFinished, this, &CardImportDialog::survey);
+    // Only when it's actually changed: leaving the field (to click Import,
+    // say) mustn't start anything.
+    connect(m_destination, &QLineEdit::editingFinished, this, &CardImportDialog::destinationChanged);
     auto *destRow = new QHBoxLayout;
     destRow->addWidget(m_destination, 1);
     destRow->addWidget(chooseDestButton);
@@ -111,6 +113,8 @@ CardImportDialog::~CardImportDialog()
 {
     if (m_cancel)
         *m_cancel = true;
+    if (m_surveyCancel)
+        *m_surveyCancel = true;
 }
 
 void CardImportDialog::chooseSource()
@@ -137,33 +141,81 @@ void CardImportDialog::chooseDestination()
     if (dir.isEmpty())
         return;
     m_destination->setText(QDir::toNativeSeparators(dir));
-    survey();
+    destinationChanged();
+}
+
+void CardImportDialog::destinationChanged()
+{
+    const QString dest = QDir::fromNativeSeparators(m_destination->text().trimmed());
+    if (dest == m_markedDestination)
+        return;
+    m_markedDestination = dest;
+    if (m_surveying || m_importing) {
+        updateButtons();   // the running survey reads the new destination's log when it's done
+        return;
+    }
+    CardImporter::markImported(m_files, dest);
+    showSurvey();
 }
 
 void CardImportDialog::survey()
 {
     const QString source = m_source->currentData().toString();
     const QString dest = QDir::fromNativeSeparators(m_destination->text().trimmed());
+    if (m_importing)
+        return;
+    // A survey of another source still going: stop it (it's reading the card).
+    if (m_surveyCancel)
+        *m_surveyCancel = true;
     m_files.clear();
+    m_surveyedSource = source;
+    m_markedDestination = dest;
     const int generation = ++m_surveyGeneration;
-    if (source.isEmpty() || m_importing) {
+    if (source.isEmpty()) {
+        m_surveying = false;
+        m_progress->hide();
         updateButtons();
         return;
     }
     m_surveying = true;
-    m_summary->setText(tr("Looking at what's on %1…").arg(QDir::toNativeSeparators(source)));
+    m_summary->setText(tr("Reading the date of each photo on %1, to sort them into a folder per day. "
+                          "<b>Import</b> is available once that's done — on a full card it can take a minute or "
+                          "two. <b>Cancel</b> stops it.")
+                           .arg(QDir::toNativeSeparators(source).toHtmlEscaped()));
     m_again->hide();
+    m_progress->setRange(0, 0);   // busy until the photos are counted
+    m_progress->setFormat(tr("%v of %m photos read"));
+    m_progress->show();
     updateButtons();
+    m_surveyCancel = std::make_shared<std::atomic<bool>>(false);
+    auto cancel = m_surveyCancel;
     auto *watcher = new QFutureWatcher<QList<CardImporter::Source>>(this);
+    connect(watcher, &QFutureWatcher<QList<CardImporter::Source>>::progressValueChanged, this,
+            [this, watcher, generation](int done) {
+                if (generation != m_surveyGeneration || watcher->progressMaximum() <= 0)
+                    return;
+                m_progress->setRange(0, watcher->progressMaximum());
+                m_progress->setValue(done);
+            });
     connect(watcher, &QFutureWatcher<QList<CardImporter::Source>>::finished, this, [this, watcher, generation] {
         watcher->deleteLater();
         if (generation != m_surveyGeneration)
             return;
         m_surveying = false;
+        m_progress->hide();
         m_files = watcher->result();
+        // The destination may have changed while it ran.
+        const QString dest = QDir::fromNativeSeparators(m_destination->text().trimmed());
+        CardImporter::markImported(m_files, dest);
+        m_markedDestination = dest;
         showSurvey();
     });
-    watcher->setFuture(QtConcurrent::run([source, dest] { return CardImporter::survey(source, dest); }));
+    watcher->setFuture(QtConcurrent::run([source, dest, cancel](QPromise<QList<CardImporter::Source>> &promise) {
+        promise.addResult(CardImporter::survey(source, dest, cancel.get(), [&promise](int done, int total) {
+            promise.setProgressRange(0, total);
+            promise.setProgressValue(done);
+        }));
+    }));
 }
 
 void CardImportDialog::showSurvey()
@@ -213,7 +265,9 @@ void CardImportDialog::updateButtons()
     for (const CardImporter::Source &s : std::as_const(m_files))
         toCopy += !s.alreadyImported || m_again->isChecked() ? 1 : 0;
     QPushButton *ok = m_buttons->button(QDialogButtonBox::Ok);
-    ok->setText(toCopy > 0 ? tr("Import %n File(s)", nullptr, toCopy) : tr("Import"));
+    ok->setText(m_surveying ? tr("Reading the Card…")
+                : toCopy > 0 ? tr("Import %n File(s)", nullptr, toCopy)
+                             : tr("Import"));
     ok->setEnabled(!m_surveying && !m_importing && toCopy > 0
                    && !m_destination->text().trimmed().isEmpty());
 }

@@ -40,8 +40,14 @@ public:
     // sidecars, in every folder under `root`, with the day each was taken
     // and whether the log says it's been imported. A sidecar goes with its
     // photo's day.
+    // `progress` (done, total): the photos' dates read so far -- slow on a
+    // card full of RAWs, so worth showing.
     static QList<Source> survey(const QString &root, const QString &destination,
-                                const std::atomic<bool> *cancel = nullptr);
+                                const std::atomic<bool> *cancel = nullptr,
+                                const std::function<void(int, int)> &progress = {});
+    // Sets each one's alreadyImported from `destination`'s log -- for a new
+    // destination, without reading the card again.
+    static void markImported(QList<Source> &files, const QString &destination);
 
     // The folder for one day's photos: "2026-11-13", or "2026-11-13 Anakie".
     static QString folderName(const QDate &day, const QString &name);

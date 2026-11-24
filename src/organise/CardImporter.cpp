@@ -130,7 +130,8 @@ QString CardImporter::folderName(const QDate &day, const QString &name)
 }
 
 QList<CardImporter::Source> CardImporter::survey(const QString &root, const QString &destination,
-                                                 const std::atomic<bool> *cancel)
+                                                 const std::atomic<bool> *cancel,
+                                                 const std::function<void(int, int)> &progress)
 {
     QList<Source> photos;
     QList<Source> sidecars;
@@ -153,9 +154,12 @@ QList<CardImporter::Source> CardImporter::survey(const QString &root, const QStr
     }
     // The day each was taken: its EXIF date, else its file's.
     QHash<QString, QDate> dayByStem;   // folder + base name -> day, for the sidecars
+    int done = 0;
     for (Source &s : photos) {
         if (cancel && *cancel)
             return {};
+        if (progress)
+            progress(done++, int(photos.size()));
         const scan::ExifData exif = scan::readPhotoExif(s.path);
         s.taken = exif.hasDate() ? exif.dateTimeOriginal.date() : s.modified.date();
         const QFileInfo info(s.path);
@@ -169,13 +173,18 @@ QList<CardImporter::Source> CardImporter::survey(const QString &root, const QStr
         s.taken = dayByStem.value(stem, s.modified.date());
     }
     QList<Source> all = photos + sidecars;
-    const QJsonObject imported = readLog(destination).value(QStringLiteral("imported")).toObject();
-    for (Source &s : all)
-        s.alreadyImported = imported.contains(logKey(QFileInfo(s.path).fileName(), s.size, s.modified));
+    markImported(all, destination);
     std::sort(all.begin(), all.end(), [](const Source &a, const Source &b) {
         return a.taken != b.taken ? a.taken < b.taken : a.relative < b.relative;
     });
     return all;
+}
+
+void CardImporter::markImported(QList<Source> &files, const QString &destination)
+{
+    const QJsonObject imported = readLog(destination).value(QStringLiteral("imported")).toObject();
+    for (Source &s : files)
+        s.alreadyImported = imported.contains(logKey(QFileInfo(s.path).fileName(), s.size, s.modified));
 }
 
 CardImporter::Result CardImporter::import(const QList<Source> &files, const QString &destination,

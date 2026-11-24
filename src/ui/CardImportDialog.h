@@ -41,6 +41,9 @@ private:
     void chooseSource();
     void chooseDestination();
     void survey();            // what's on the card, on a worker
+    // The destination changed: which files were imported there before (the
+    // card isn't read again).
+    void destinationChanged();
     void showSurvey();
     void startImport();
     void updateButtons();
@@ -59,6 +62,9 @@ private:
     bool m_surveying = false;
     bool m_importing = false;
     std::shared_ptr<std::atomic<bool>> m_cancel;
+    std::shared_ptr<std::atomic<bool>> m_surveyCancel;   // the survey running
+    QString m_surveyedSource;                            // what m_files is from
+    QString m_markedDestination;                         // ...and whose log marked it
     QStringList m_folders;
 };
 
