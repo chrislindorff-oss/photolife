@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QObject>
 #include <QStandardPaths>
@@ -186,10 +187,32 @@ int Settings::moveSecretsToKeychain(QString *backupPath)
         return 0;
     // A copy of the file as it was, in case of a step back to an older PhotoLife.
     m_settings.sync();
-    const QString backup = m_settings.fileName() + QStringLiteral(".bak");
-    QFile::remove(backup);
-    if (!QFile::copy(m_settings.fileName(), backup))
-        return 0;   // no backup, no move
+    QString backup;
+    if (QFileInfo::exists(m_settings.fileName())) {
+        // A settings file (Linux): copied as it is.
+        backup = m_settings.fileName() + QStringLiteral(".bak");
+        QFile::remove(backup);
+        if (!QFile::copy(m_settings.fileName(), backup))
+            return 0;   // no backup, no move
+    } else {
+        // In the registry (Windows), so there's no file to copy: every
+        // setting is written to one, beside the catalogue.
+        const QString dir = dataDir();
+        QDir().mkpath(dir);
+        backup = QDir(dir).filePath(QStringLiteral("PhotoLife-settings.bak.ini"));
+        QFile::remove(backup);
+        {
+            QSettings copy(backup, QSettings::IniFormat);
+            const QStringList keys = m_settings.allKeys();
+            for (const QString &k : keys)
+                copy.setValue(k, m_settings.value(k));
+            copy.sync();
+            if (copy.status() != QSettings::NoError)
+                return 0;
+        }
+        if (!QFileInfo::exists(backup))
+            return 0;
+    }
     QFile::setPermissions(backup, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     if (backupPath)
         *backupPath = backup;

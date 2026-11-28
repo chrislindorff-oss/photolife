@@ -1547,7 +1547,8 @@ in the system keychain (GNOME Keyring or KWallet on Linux, Credential Manager on
 Windows), not in PhotoLife's settings file. The first time this version starts, any it
 finds in the settings file move there, and the file as it was is kept beside it as
 <tt>PhotoLife.conf.bak</tt> (readable only by you), in case you go back to an older
-version. If there's no keychain to use, they stay in the settings file, which only you
+version. On Windows, where the settings are kept in the registry, the copy is
+<tt>PhotoLife-settings.bak.ini</tt> in PhotoLife's data folder. If there's no keychain to use, they stay in the settings file, which only you
 can read, and PhotoLife says so once. A settings file copied to another computer arrives
 without them: PhotoLife asks for a server catalogue's password the first time it starts
 there.</p>

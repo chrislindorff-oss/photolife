@@ -147,9 +147,11 @@ public:
     // Secrets still in the file.
     bool secretsInFile() const;
     // Moves the file's secrets into the keychain, each read back before it's
-    // removed from the file. A copy of the file is kept first, as
-    // <file>.bak (owner-only), at `backupPath`. Returns how many moved; -1
-    // when there's no keychain to move them to.
+    // removed from the file. A copy of the settings is kept first, at
+    // `backupPath` (owner-only): <file>.bak, or, where they're in the registry
+    // (Windows), PhotoLife-settings.bak.ini in the data folder. Returns how
+    // many moved; 0 when no backup could be made; -1 when there's no keychain
+    // to move them to.
     int moveSecretsToKeychain(QString *backupPath = nullptr);
     // The note that the keychain wasn't there (once).
     bool keychainNoteShown() const;

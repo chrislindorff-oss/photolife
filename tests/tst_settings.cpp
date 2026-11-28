@@ -433,7 +433,7 @@ void TestSettings::secretsMoveFromTheFileWithABackup()
     QCOMPARE(s.profile(id)->pg.pgPassword, QStringLiteral("pg-secret"));
     // The file as it was, for an older PhotoLife: owner-only.
     QVERIFY(QFile::exists(backup));
-    QSettings old(backup, QSettings::NativeFormat);
+    QSettings old(backup, QSettings::IniFormat);
     QCOMPARE(old.value(QStringLiteral("inat/apiToken")).toString(), QStringLiteral("eyJ.token"));
 #ifndef Q_OS_WIN
     QCOMPARE(QFile::permissions(backup) & (QFileDevice::ReadGroup | QFileDevice::ReadOther), QFileDevice::Permissions());

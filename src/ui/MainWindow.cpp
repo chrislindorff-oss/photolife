@@ -7379,8 +7379,8 @@ void MainWindow::showSecretsNotice()
 {
     Settings &settings = m_app.settings();
     if (m_app.secretsMoved() > 0) {
-        statusBar()->showMessage(tr("Your passwords and tokens are now kept in the system keychain. The old "
-                                    "settings file is kept as %1.")
+        statusBar()->showMessage(tr("Your passwords and tokens are now kept in the system keychain. A copy of "
+                                    "your settings as they were is kept as %1.")
                                      .arg(QDir::toNativeSeparators(m_app.secretsBackup())),
                                  15000);
         return;
@@ -7401,8 +7401,8 @@ void MainWindow::checkSecretsAtStart()
 {
     Settings &settings = m_app.settings();
     if (m_app.secretsMoved() > 0)
-        statusBar()->showMessage(tr("Your passwords and tokens are now kept in the system keychain. The settings "
-                                    "file as it was is kept as %1.")
+        statusBar()->showMessage(tr("Your passwords and tokens are now kept in the system keychain. A copy of "
+                                    "your settings as they were is kept as %1.")
                                      .arg(QDir::toNativeSeparators(m_app.secretsBackup())),
                                  15000);
     // No keychain to keep them in: they stay in the settings file -- said once.
