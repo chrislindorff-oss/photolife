@@ -502,6 +502,7 @@ public:
         m_list->setMinimumHeight(180);
         // iNaturalist's suggestions take the list's place until something is typed.
         auto *identify = new QPushButton(tr("&Identify"), this);
+        m_identifyButton = identify;
         identify->setToolTip(tr("Ask iNaturalist's computer vision what this photo shows (I in "
                                 "Organise, Alt+I here). The photo is sent to be scored, not posted."));
         connect(identify, &QPushButton::clicked, this, [this] { startIdentify(); });
@@ -561,6 +562,8 @@ public:
 
     QString chosen() const { return m_chosen; }
     bool cleared() const { return m_cleared; }
+    // Basic features: no Identify (it needs an iNaturalist token).
+    void hideIdentify() { m_identifyButton->hide(); }
 
     void startIdentify()
     {
@@ -656,6 +659,7 @@ private:
     QLineEdit *m_edit = nullptr;
     QListWidget *m_list = nullptr;
     IdentifyPanel *m_identify = nullptr;
+    QPushButton *m_identifyButton = nullptr;
     QString m_chosen;
     bool m_cleared = false;
 };
@@ -1241,6 +1245,12 @@ void OrganiseView::updateCounts()
     m_identifyRunsButton->setEnabled(!m_session.proposedRunStarts(3600).isEmpty());
 }
 
+void OrganiseView::setAdvanced(bool advanced)
+{
+    m_advanced = advanced;
+    m_identifyRunsButton->setVisible(advanced);
+}
+
 void OrganiseView::identifyRuns()
 {
     if (m_session.count() == 0)
@@ -1272,7 +1282,9 @@ bool OrganiseView::nameAt(int row, bool identify, QWidget *over)
         return false;
     const organise::Item &item = m_session.items().at(row);
     NamePopup popup(m_app, item, m_session.nameAt(row), m_session.recentNames(), over ? over : this);
-    if (identify)
+    if (!m_advanced)
+        popup.hideIdentify();
+    else if (identify)
         popup.startIdentify();
     if (over) {
         // Over the viewer, which may be full screen.
@@ -1386,7 +1398,7 @@ ImageViewer::Item OrganiseView::viewerItem(int row) const
     v.canReject = true;
     v.rejected = m_session.isRejected(row);
     v.canName = true;
-    v.canIdentify = true;
+    v.canIdentify = m_advanced;
     v.hasGps = it.hasGps();
     if (it.hasGps()) {
         v.latitude = *it.latitude;
@@ -2199,9 +2211,11 @@ void OrganiseView::contextMenuAt(const QPoint &pos)
     QMenu menu(this);
     menu.addAction(m_session.nameAt(row).isEmpty() ? tr("Name This Photo…") : tr("Rename…"), this,
                    [this, row] { nameAt(row); });
-    QAction *identify = menu.addAction(tr("Identify with iNaturalist…"), this, [this, row] { nameAt(row, true); });
-    identify->setShortcut(Qt::Key_I);
-    identify->setToolTip(tr("Name it from iNaturalist's computer vision suggestions."));
+    if (m_advanced) {
+        QAction *identify = menu.addAction(tr("Identify with iNaturalist…"), this, [this, row] { nameAt(row, true); });
+        identify->setShortcut(Qt::Key_I);
+        identify->setToolTip(tr("Name it from iNaturalist's computer vision suggestions."));
+    }
     // The names given so far this session, most recent first: one click (or
     // its number) names this photo.
     const QStringList recent = m_session.recentNames().mid(0, 15);
@@ -2357,6 +2371,8 @@ bool OrganiseView::eventFilter(QObject *watched, QEvent *event)
                 setLocationOnMap();
             return true;
         case Qt::Key_I:
+            if (!m_advanced)
+                break;
             nameAt(row, true);
             return true;
         case Qt::Key_Delete:

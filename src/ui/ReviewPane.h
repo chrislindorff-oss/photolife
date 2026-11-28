@@ -87,6 +87,9 @@ public:
 
     // While Suggest Names runs, its button is off.
     void setSuggesting(bool running);
+    // Basic features (false): no Identify or Suggest Names (they need an
+    // iNaturalist token), here or in the viewer.
+    void setAdvanced(bool advanced);
 
 signals:
     void queueChanged();   // a decision was applied; refresh coverage / other views
@@ -205,6 +208,7 @@ private:
     QPushButton *m_organiseButton = nullptr;
     QPushButton *m_suggestButton = nullptr;
     bool m_suggesting = false;
+    bool m_advanced = true;
     QLineEdit *m_search;
     QLabel *m_bulkLabel;
     QPushButton *m_bulkButton;

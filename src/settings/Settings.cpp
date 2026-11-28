@@ -773,6 +773,21 @@ void Settings::setContactSheetOptions(const collection::ContactSheetOptions &opt
                         QJsonDocument(options.toJson()).toJson(QJsonDocument::Compact));
 }
 
+bool Settings::advancedFeatures() const
+{
+    return m_settings.value(QStringLiteral("features/advanced"), true).toBool();
+}
+
+void Settings::setAdvancedFeatures(bool on)
+{
+    m_settings.setValue(QStringLiteral("features/advanced"), on);
+}
+
+bool Settings::hasAdvancedFeaturesChoice() const
+{
+    return m_settings.contains(QStringLiteral("features/advanced"));
+}
+
 bool Settings::photoOfDayAtStartup() const
 {
     return m_settings.value(QStringLiteral("photoOfDay/atStartup"), true).toBool();

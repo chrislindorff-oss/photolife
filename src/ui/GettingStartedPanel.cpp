@@ -113,7 +113,12 @@ GettingStartedPanel::GettingStartedPanel(QWidget *parent) : QWidget(parent)
     m_serverNote->setWordWrap(true);
     m_serverNote->hide();
 
+    m_modeLine = new QLabel(content);
+    m_modeLine->setWordWrap(true);
+    connect(m_modeLine, &QLabel::linkActivated, this, [this] { emit featureModeRequested(!m_advanced); });
+
     layout->addWidget(title);
+    layout->addWidget(m_modeLine);
     layout->addWidget(intro);
     layout->addWidget(m_flow);
     layout->addWidget(m_progress);
@@ -265,6 +270,17 @@ void GettingStartedPanel::setShowAtStartup(bool on)
     m_showAtStartup->setChecked(on);
 }
 
+void GettingStartedPanel::setAdvanced(bool advanced)
+{
+    m_advanced = advanced;
+    updateCards();
+}
+
+bool GettingStartedPanel::isStepShown(Step step) const
+{
+    return m_advanced || step != Inat;
+}
+
 bool GettingStartedPanel::isDone(Step step) const
 {
     return m_cards.value(step).done;
@@ -326,7 +342,7 @@ void GettingStartedPanel::updateCards()
     // The next thing to do: the first basic not done yet, then the extras.
     m_next = -1;
     for (int i = 0; i < StepCount; ++i) {
-        if (!status[i].done) {
+        if (!status[i].done && isStepShown(Step(i))) {
             m_next = i;
             break;
         }
@@ -335,6 +351,9 @@ void GettingStartedPanel::updateCards()
     for (int i = 0; i < StepCount; ++i) {
         Card &c = m_cards[i];
         c.done = status[i].done;
+        c.frame->setVisible(isStepShown(Step(i)));
+        if (c.secondary)   // Import a Tree File: an advanced one
+            c.secondary->setVisible(m_advanced);
         const bool next = i == m_next && i < kBasics;
         const QString badge = c.done ? QStringLiteral("✓") : next ? QStringLiteral("➜") : QStringLiteral("○");
         const QString number = i < kBasics ? QStringLiteral("%1. ").arg(i + 1) : QString();
@@ -373,6 +392,11 @@ void GettingStartedPanel::updateCards()
     } else {
         m_serverNote->hide();
     }
+    m_modeLine->setText(m_advanced
+                            ? tr("Showing all of PhotoLife's features. <a href=\"#\">Show Basic Features Only…</a>")
+                            : tr("Showing the basic features. <a href=\"#\">Show Advanced Features…</a>"));
+    m_modeLine->setToolTip(tr("Advanced features add the iNaturalist tools, server catalogues and more tools for "
+                              "reference trees. Switch any time from View ▸ Advanced Features; nothing is lost."));
     m_progress->setText(basicsDone() == kBasics
                             ? tr("✓ All set up — the extras below are there when you want them.")
                             : tr("%1 of %2 basics done").arg(basicsDone()).arg(kBasics));

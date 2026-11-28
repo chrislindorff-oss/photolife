@@ -72,6 +72,17 @@ QToolButton *TodoFilterBar::addChip(const QString &text, const QString &tip, int
     return chip;
 }
 
+void TodoFilterBar::setUploadChipVisible(bool visible)
+{
+    for (QToolButton *chip : m_chips) {
+        if (chip->property("todoFlag").toInt() != CaptureListModel::TodoToUpload)
+            continue;
+        if (!visible)
+            chip->setChecked(false);   // toggled: the grid follows
+        chip->setVisible(visible);
+    }
+}
+
 int TodoFilterBar::flags() const
 {
     int f = 0;

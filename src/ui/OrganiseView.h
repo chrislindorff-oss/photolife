@@ -47,6 +47,9 @@ public:
     void commit();
     void undoLast();
     QString folder() const { return m_session.folder(); }
+    // Basic features (false): no Identify or Identify Runs (they need an
+    // iNaturalist token).
+    void setAdvanced(bool advanced);
 
 signals:
     void statusMessage(const QString &text, int timeoutMs);
@@ -154,6 +157,7 @@ private:
     bool m_placeInFlight = false;
     QPushButton *m_commitButton = nullptr;
     QPushButton *m_identifyRunsButton = nullptr;
+    bool m_advanced = true;
     QPushButton *m_undoButton = nullptr;
     ImageViewer *m_viewer = nullptr;
     QLabel *m_preview = nullptr;          // the selected photo, large (filmstrip mode)

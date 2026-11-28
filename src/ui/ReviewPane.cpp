@@ -534,7 +534,7 @@ void ReviewPane::groupMenu(const QModelIndex &group, const QPoint &globalPos)
         });
     }
     menu.addAction(tr("Select All %1").arg(ids.size()), this, [this, group] { selectGroup(group); });
-    if (m_queueGroup->groupBy() == ReviewQueueGroupModel::GroupBy::FolderAndDate) {
+    if (m_advanced && m_queueGroup->groupBy() == ReviewQueueGroupModel::GroupBy::FolderAndDate) {
         QAction *suggest = menu.addAction(tr("Suggest Names for These %1").arg(ids.size()), this, [this, ids] {
             if (editAllowed())
                 emit suggestNamesRequested(ids);
@@ -577,7 +577,7 @@ void ReviewPane::updateDecisionButtons()
     m_confirmButton->setText(n > 1 ? tr("&Confirm %1").arg(n) : tr("&Confirm"));
     m_rejectButton->setText(n > 1 ? tr("&Reject %1").arg(n) : tr("&Reject"));
     const bool identifying = m_queueProxy->bucket() == ReviewQueueFilterProxy::Bucket::NoCandidate;
-    m_suggestButton->setVisible(identifying);
+    m_suggestButton->setVisible(identifying && m_advanced);
     m_suggestButton->setText(n > 1 ? tr("Suggest Names for %1").arg(n) : tr("Suggest Name"));
     m_suggestButton->setEnabled(n > 0 && !m_suggesting);
 }
@@ -585,6 +585,17 @@ void ReviewPane::updateDecisionButtons()
 void ReviewPane::setSuggesting(bool running)
 {
     m_suggesting = running;
+    updateDecisionButtons();
+}
+
+void ReviewPane::setAdvanced(bool advanced)
+{
+    m_advanced = advanced;
+    m_identifyButton->setVisible(m_makePanel && advanced);
+    if (!advanced && m_identify) {
+        m_identify->clear();
+        m_identify->hide();
+    }
     updateDecisionButtons();
 }
 
@@ -666,7 +677,7 @@ void ReviewPane::openViewerAt(const QModelIndex &groupIndex)
             continue;
         if (idx.data(ReviewQueueModel::CaptureIdRole).toLongLong() == targetId)
             start = items.size();
-        item.canIdentify = bool(m_makePanel);
+        item.canIdentify = m_makePanel && m_advanced;
         items.append(item);
         ids.append(idx.data(ReviewQueueModel::CaptureIdRole).toLongLong());
     }
@@ -1126,7 +1137,7 @@ void ReviewPane::setIdentify(std::function<IdentifyPanel *()> makePanel, EnsureK
     connect(m_identify, &IdentifyPanel::chosen, this, [this](const taxonomy::Taxon &taxon) {
         useIdentified(currentCaptureId(), taxon);
     });
-    m_identifyButton->show();
+    m_identifyButton->setVisible(m_advanced);
 }
 
 pl::inat::IdentifyRequest ReviewPane::identifyRequest(qint64 captureId, const QString &path) const
@@ -1150,7 +1161,7 @@ void ReviewPane::identifyCurrent()
 {
     const QModelIndex idx = m_queueView->currentIndex();
     const qint64 cid = currentCaptureId();
-    if (!m_identify || cid <= 0 || !idx.isValid())
+    if (!m_identify || !m_advanced || cid <= 0 || !idx.isValid())
         return;
     const QString path = idx.data(ReviewQueueModel::PreviewPathRole).toString();
     if (path.isEmpty())

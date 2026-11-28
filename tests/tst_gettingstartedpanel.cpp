@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
 
@@ -19,6 +20,7 @@ private slots:
     void buttonsAndHelpSayWhichStep();
     void openingAtStartup();
     void picturesAreBundled();
+    void basicFeaturesHideTheInatStep();
 
 private:
     static QPushButton *button(GettingStartedPanel &p, const QString &text)
@@ -126,6 +128,42 @@ void TestGettingStartedPanel::picturesAreBundled()
         QVERIFY2(!image.isNull(), name);
         QVERIFY(image.width() >= 1000);   // drawn at twice their size
     }
+}
+
+void TestGettingStartedPanel::basicFeaturesHideTheInatStep()
+{
+    GettingStartedPanel p;
+    p.setAdvanced(false);
+    GuideState s;
+    s.folders = 1;
+    s.photos = 10;
+    s.trees = 1;
+    s.matched = 10;
+    s.exploredCoverage = true;
+    p.setState(s);
+    QCOMPARE(p.basicsDone(), GettingStartedPanel::kBasics);
+    QVERIFY(!p.isStepShown(GettingStartedPanel::Inat));
+    // The next thing to do skips the hidden iNaturalist step.
+    QCOMPARE(p.nextStep(), int(GettingStartedPanel::Organise));
+    QPushButton *importTree = button(p, QStringLiteral("Import a Tree File…"));
+    QVERIFY(importTree);
+    QVERIFY(importTree->isHidden());
+
+    // The line at the top asks for the other mode.
+    QSignalSpy asked(&p, &GettingStartedPanel::featureModeRequested);
+    QLabel *line = nullptr;
+    for (QLabel *l : p.findChildren<QLabel *>())
+        if (l->text().contains(QStringLiteral("Show Advanced Features")))
+            line = l;
+    QVERIFY(line);
+    emit line->linkActivated(QStringLiteral("#"));
+    QCOMPARE(asked.size(), 1);
+    QCOMPARE(asked.first().first().toBool(), true);
+
+    p.setAdvanced(true);
+    QVERIFY(p.isStepShown(GettingStartedPanel::Inat));
+    QCOMPARE(p.nextStep(), int(GettingStartedPanel::Inat));
+    QVERIFY(!importTree->isHidden());
 }
 
 QTEST_MAIN(TestGettingStartedPanel)

@@ -56,6 +56,7 @@
 #include "util/PathSanitize.h"
 #include "ui/AliasEditorDialog.h"
 #include "ui/CatalogueConnectDialog.h"
+#include "ui/FeatureMode.h"
 #include "ui/CatalogueSettingsDialog.h"
 #include "ui/CaptureDelegate.h"
 #include "ui/DuplicatesDialog.h"
@@ -428,6 +429,12 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
             &MainWindow::onInatImportFinished);
 
     QTimer::singleShot(0, this, &MainWindow::showSecretsNotice);
+    // Basic or Advanced: decided once, the first time (a catalogue that
+    // couldn't be opened decides nothing).
+    if (!m_app.settings().hasAdvancedFeaturesChoice() && m_app.database().isOpen())
+        m_app.settings().setAdvancedFeatures(
+            defaultAdvancedFeatures(m_app.database().connectionName(), m_app.settings()));
+    m_advancedFeatures = m_app.settings().advancedFeatures();
     buildMenus();
     buildCentralWidget();
     applyCaptionFields(m_app.settings().captureCaptionFields());
@@ -885,6 +892,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
         refreshCoverageNow();
     buildCatalogueCorner();
     setupSync();
+    setFeatureMode(m_advancedFeatures, false);   // after setupSync(): it knows about server catalogues
 
     // New to PhotoLife (no library or no tree yet): the Getting Started
     // guide opens by itself -- whatever the saved window layout says.
@@ -1127,6 +1135,7 @@ void MainWindow::buildFileMenu(QMenu *fileMenu)
 {
     // Catalogues: the Local one and any Server ones -- completely separate.
     QMenu *switchMenu = fileMenu->addMenu(tr("Switch &Catalogue"));
+    m_switchCatalogueAction = switchMenu->menuAction();
     connect(switchMenu, &QMenu::aboutToShow, this, [this, switchMenu] {
         switchMenu->clear();
         const QString active = m_app.settings().activeProfile().id;
@@ -1137,7 +1146,8 @@ void MainWindow::buildFileMenu(QMenu *fileMenu)
             connect(a, &QAction::triggered, this, [this, id = p.id] { switchToCatalogue(id); });
         }
     });
-    fileMenu->addAction(tr("&Manage Catalogues…"), this, &MainWindow::showCatalogueSettings);
+    m_manageCataloguesAction =
+        fileMenu->addAction(tr("&Manage Catalogues…"), this, &MainWindow::showCatalogueSettings);
     fileMenu->addSeparator();
     fileMenu->addAction(tr("&Getting Started…"), this, [this] { showGuide(); })
         ->setToolTip(tr("A step-by-step guide to setting up PhotoLife"));
@@ -1158,11 +1168,11 @@ void MainWindow::buildLibraryMenu(QMenu *libraryMenu)
     m_manageFoldersAction = libraryMenu->addAction(tr("&Manage Library Folders…"),
                                                    this, &MainWindow::manageLibraryFolders);
 
-    m_importLightroomAction = libraryMenu->addAction(tr("Import &Lightroom Catalog…"),
-                                                     this, &MainWindow::importLightroom);
+    m_importLightroomAction = advanced(libraryMenu->addAction(tr("Import &Lightroom Catalog…"),
+                                                              this, &MainWindow::importLightroom));
 
     // Where the catalogue is backed up before an upgrade changes it.
-    libraryMenu->addAction(tr("Catalogue &Backup Folder…"), this, [this] {
+    QAction *backupFolder = libraryMenu->addAction(tr("Catalogue &Backup Folder…"), this, [this] {
         Settings &settings = m_app.settings();
         const QString fallback =
             QDir(QFileInfo(settings.databasePath()).absolutePath()).filePath(QStringLiteral("backups"));
@@ -1189,6 +1199,7 @@ void MainWindow::buildLibraryMenu(QMenu *libraryMenu)
                 settings.setCatalogueBackupFolder(chosen);
         }
     });
+    advanced(backupFolder);
 
     libraryMenu->addSeparator();
     m_scanAction = libraryMenu->addAction(tr("&Rescan Library"), this, &MainWindow::startScan);
@@ -1199,7 +1210,7 @@ void MainWindow::buildLibraryMenu(QMenu *libraryMenu)
     m_cancelAction->setEnabled(false);
 
     libraryMenu->addSeparator();
-    libraryMenu->addAction(tr("Fix RAW Photo &Locations…"), this, &MainWindow::fixRawGeolocation);
+    advanced(libraryMenu->addAction(tr("Fix RAW Photo &Locations…"), this, &MainWindow::fixRawGeolocation));
     libraryMenu->addAction(tr("Find &Duplicate Photos…"), this, [this] {
         if (!m_app.database().isOpen())
             return;
@@ -1219,8 +1230,8 @@ void MainWindow::buildLibraryMenu(QMenu *libraryMenu)
         DuplicatesDialog dialog(groups, stale, this);
         dialog.exec();
     });
-    m_fetchLocalitiesAction = libraryMenu->addAction(tr("Fetch Photo &Localities"),
-                                                     this, &MainWindow::fetchPhotoLocalities);
+    m_fetchLocalitiesAction = advanced(libraryMenu->addAction(tr("Fetch Photo &Localities"),
+                                                              this, &MainWindow::fetchPhotoLocalities));
     libraryMenu->addAction(tr("Remove Photos With &Missing Files…"),
                            this, &MainWindow::removeMissingCaptures);
 }
@@ -1234,25 +1245,25 @@ void MainWindow::buildReferenceTreeMenu(QMenu *treeMenu)
                                           this, &MainWindow::newReferenceTree);
     m_deleteTreeAction = treeMenu->addAction(tr("&Delete Reference Tree…"),
                                              this, &MainWindow::deleteReferenceTree);
-    m_importTreeAction = treeMenu->addAction(tr("I&mport Reference Tree…"),
-                                             this, &MainWindow::importReferenceTree);
-    treeMenu->addAction(tr("E&xport Reference Tree…"), this, &MainWindow::exportReferenceTree);
+    m_importTreeAction = advanced(treeMenu->addAction(tr("I&mport Reference Tree…"),
+                                                      this, &MainWindow::importReferenceTree));
+    advanced(treeMenu->addAction(tr("E&xport Reference Tree…"), this, &MainWindow::exportReferenceTree));
 
     treeMenu->addSeparator();
     m_refreshTreeAction = treeMenu->addAction(tr("Re&fresh Reference Tree"),
                                               this, &MainWindow::refreshReferenceTree);
     m_addTaxonAction = treeMenu->addAction(tr("&Add Taxon to Reference Tree…"),
                                            this, &MainWindow::addTaxonToReferenceTree);
-    m_fetchInfraAction = treeMenu->addAction(tr("Fetch &Subspecies/Varieties…"),
-                                             this, &MainWindow::fetchInfraspecificTaxa);
-    m_importChecklistAction = treeMenu->addAction(tr("&Import Checklist…"),
-                                                  this, &MainWindow::importChecklist);
+    m_fetchInfraAction = advanced(treeMenu->addAction(tr("Fetch &Subspecies/Varieties…"),
+                                                      this, &MainWindow::fetchInfraspecificTaxa));
+    m_importChecklistAction = advanced(treeMenu->addAction(tr("&Import Checklist…"),
+                                                           this, &MainWindow::importChecklist));
 
     treeMenu->addSeparator();
-    m_fetchRefPhotosAction = treeMenu->addAction(tr("Fetch Reference &Photos"),
-                                                 this, &MainWindow::fetchReferencePhotos);
-    m_updateCommonNamesAction = treeMenu->addAction(tr("Update &Common Names"), this,
-                                                    [this] { updateCommonNames(true); });
+    m_fetchRefPhotosAction = advanced(treeMenu->addAction(tr("Fetch Reference &Photos"),
+                                                          this, &MainWindow::fetchReferencePhotos));
+    m_updateCommonNamesAction = advanced(treeMenu->addAction(tr("Update &Common Names"), this,
+                                                             [this] { updateCommonNames(true); }));
     m_updateCommonNamesAction->setToolTip(
         tr("Fetches every English common name iNaturalist has — not just its preferred one — "
            "for the taxa your photos are matched to (a few minutes), matches the library again, "
@@ -1262,6 +1273,7 @@ void MainWindow::buildReferenceTreeMenu(QMenu *treeMenu)
     QAction *updateStatuses = treeMenu->addAction(
         tr("Update Threatened && Introduced Status (Australia)"), this,
         &MainWindow::updateAustralianSourcesNow);
+    advanced(updateStatuses);
     updateStatuses->setToolTip(
         tr("Re-downloads each state's and the national (EPBC) conservation lists from the "
            "Atlas of Living Australia, and native/introduced status by state for plants from "
@@ -1297,7 +1309,7 @@ void MainWindow::buildViewMenu()
     m_viewReviewAction->setObjectName(QStringLiteral("viewReviewAction"));
     m_viewModeGroup->addAction(m_viewReviewAction);
 
-    m_viewInatAction = m_viewMenu->addAction(tr("&iNaturalist"));
+    m_viewInatAction = advanced(m_viewMenu->addAction(tr("&iNaturalist")));
     m_viewInatAction->setCheckable(true);
     m_viewInatAction->setObjectName(QStringLiteral("viewInatAction"));
     m_viewModeGroup->addAction(m_viewInatAction);
@@ -1378,6 +1390,17 @@ void MainWindow::buildViewMenu()
         m_app.settings().setDarkModeEnabled(on);
         pl::applyTheme(*qApp, on ? pl::ThemeVariant::Dark : pl::ThemeVariant::Light);
     });
+
+    m_viewMenu->addSeparator();
+    m_advancedFeaturesAction = m_viewMenu->addAction(tr("Ad&vanced Features"));
+    m_advancedFeaturesAction->setCheckable(true);
+    m_advancedFeaturesAction->setObjectName(QStringLiteral("advancedFeaturesAction"));
+    m_advancedFeaturesAction->setChecked(m_advancedFeatures);
+    m_advancedFeaturesAction->setToolTip(
+        tr("Show every feature: the iNaturalist tools, server catalogues, Identify and more tools for "
+           "reference trees and the library. Off, PhotoLife shows only the basic ones; nothing is lost "
+           "either way."));
+    connect(m_advancedFeaturesAction, &QAction::toggled, this, [this](bool on) { setFeatureMode(on, true); });
 }
 
 void MainWindow::buildMatchingMenu(QMenu *matchingMenu)
@@ -1385,7 +1408,8 @@ void MainWindow::buildMatchingMenu(QMenu *matchingMenu)
     m_matchAction = matchingMenu->addAction(tr("&Match Library"), this, [this] { startMatch(false); });
     m_matchAction->setToolTip(tr("Matches the photos that need it: new, unresolved, matched above species, or "
                                  "renamed or moved since -- every photo when your trees have changed."));
-    m_rematchAllAction = matchingMenu->addAction(tr("Re-match &Everything"), this, [this] { startMatch(true); });
+    m_rematchAllAction =
+        advanced(matchingMenu->addAction(tr("Re-match &Everything"), this, [this] { startMatch(true); }));
     m_rematchAllAction->setToolTip(tr("Looks at every photo again, as Match Library did before it learned to skip "
                                       "the ones that can't have changed. Slower."));
     matchingMenu->setToolTipsVisible(true);
@@ -1395,7 +1419,7 @@ void MainWindow::buildMatchingMenu(QMenu *matchingMenu)
     // Same QAction as View's radio group -- Qt keeps both menus' copies in
     // sync (checked state, QActionGroup exclusivity) since they're one object.
     matchingMenu->addAction(m_viewReviewAction);
-    matchingMenu->addAction(tr("&Learned Names…"), this, [this] {
+    QAction *learned = matchingMenu->addAction(tr("&Learned Names…"), this, [this] {
         if (!ensureCanEdit())
             return;
         AliasEditorDialog dialog(m_app.database(), this);
@@ -1405,6 +1429,7 @@ void MainWindow::buildMatchingMenu(QMenu *matchingMenu)
         });
         dialog.exec();
     });
+    advanced(learned);
 }
 
 void MainWindow::buildOrganiseMenu(QMenu *menu)
@@ -1448,7 +1473,7 @@ void MainWindow::buildOrganiseMenu(QMenu *menu)
     });
     // The folder being organised: Unsorted (one photo per run catalogued) or not.
     menu->addSeparator();
-    QAction *unsorted = menu->addAction(tr("Mark This Folder Unsorted"));
+    QAction *unsorted = advanced(menu->addAction(tr("Mark This Folder Unsorted")));
     unsorted->setToolTip(tr("Unculled runs of shots: one photo of each run is kept in the catalogue (so its species "
                             "count), the others only remembered. Library → Manage Library Folders lists them."));
     connect(unsorted, &QAction::triggered, this, [this] {
@@ -1496,6 +1521,7 @@ void MainWindow::buildOrganiseMenu(QMenu *menu)
 
 void MainWindow::buildInatMenu(QMenu *inatMenu)
 {
+    advanced(inatMenu->menuAction());
     // These just bring up the iNaturalist view -- m_inatView itself is only
     // built later, in buildCentralWidget(), hence the lambdas.
     inatMenu->addAction(tr("&Download My Observations"), this, [this] {
@@ -2669,6 +2695,54 @@ void MainWindow::switchToTreeTab(QWidget *page)
     m_tabs->setCurrentWidget(page);
 }
 
+QAction *MainWindow::advanced(QAction *action)
+{
+    m_advancedActions << action;
+    return action;
+}
+
+void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
+{
+    m_advancedFeatures = advancedFeatures;
+    m_app.settings().setAdvancedFeatures(advancedFeatures);
+
+    // Off anything about to be hidden first: the iNaturalist view, an advanced tab.
+    if (!advancedFeatures) {
+        if (m_viewInatAction->isChecked())
+            m_viewTreeAction->setChecked(true);
+        QWidget *tab = m_tabs->currentWidget();
+        if (tab == m_targetsPage || tab == m_untreedPage)
+            m_tabs->setCurrentIndex(0);
+    }
+    for (QAction *a : std::as_const(m_advancedActions))
+        a->setVisible(advancedFeatures);
+    // On a server catalogue, the way back to the Local one stays at hand.
+    const bool server = m_app.settings().syncEnabled();
+    m_switchCatalogueAction->setVisible(advancedFeatures || server);
+    m_manageCataloguesAction->setVisible(advancedFeatures || server);
+    if (m_catalogueCorner)   // the catalogue switcher and Local badge
+        m_catalogueCorner->setVisible(advancedFeatures || server);
+    for (QWidget *page : {static_cast<QWidget *>(m_targetsPage), m_untreedPage}) {
+        if (const int i = m_tabs->indexOf(page); i >= 0)
+            m_tabs->setTabVisible(i, advancedFeatures);
+    }
+    m_reviewPane->setAdvanced(advancedFeatures);
+    m_organiseView->setAdvanced(advancedFeatures);
+    m_libraryTodo->setUploadChipVisible(advancedFeatures);
+    m_treeTodo->setUploadChipVisible(advancedFeatures);
+    m_guide->setAdvanced(advancedFeatures);
+    {
+        const QSignalBlocker block(m_advancedFeaturesAction);
+        m_advancedFeaturesAction->setChecked(advancedFeatures);
+    }
+    if (announce)
+        statusBar()->showMessage(advancedFeatures
+                                     ? tr("All of PhotoLife's features are shown.")
+                                     : tr("Basic features: some menus and tabs are hidden. View → Advanced Features "
+                                          "shows them."),
+                                 8000);
+}
+
 void MainWindow::updateBestShotsTabText()
 {
     if (!m_bestShotModel)
@@ -2755,7 +2829,7 @@ void MainWindow::openViewer(QAbstractItemModel *model, const QModelIndex &clicke
         item.hasGps = idx.data(model::CaptureListModel::HasGpsRole).toBool();
         item.latitude = idx.data(model::CaptureListModel::LatitudeRole).toDouble();
         item.longitude = idx.data(model::CaptureListModel::LongitudeRole).toDouble();
-        item.canIdentify = true;
+        item.canIdentify = m_advancedFeatures;
         // From the file name or EXIF only (never a copy's file date).
         item.taken = QDate::fromString(idx.data(model::CaptureListModel::CapturedOnRole).toString().left(10),
                                        Qt::ISODate);
@@ -3952,6 +4026,10 @@ QListView *MainWindow::makeCaptureGrid(QAbstractItemModel *model)
             inat::PresenceStore::clearStatus(m_app.database().connectionName(), selectedIds());
             afterMarking();
         });
+        // Basic features: none of the iNaturalist ones.
+        matchInat->setVisible(m_advancedFeatures);
+        upload->setVisible(m_advancedFeatures);
+        onInat->menuAction()->setVisible(m_advancedFeatures);
         QAction *locate = menu.addAction(tr("Set Location on Map…"));
         locate->setToolTip(tr("Put a pin on a map where these photos were taken, or move it: written "
                               "into a JPEG, an .xmp sidecar beside a RAW, and the catalogue."));
@@ -5205,7 +5283,8 @@ void MainWindow::buildCentralWidget()
     m_targetsPage = new TargetsPage(m_app, this);
     connect(m_targetsPage, &TargetsPage::showTaxon, this, [this](qint64 inatId) { selectTaxonInTree(inatId); });
     m_tabs->addTab(m_targetsPage, tr("Targets"));
-    m_tabs->addTab(buildUntreedPage(), tr("Not in Any Tree"));
+    m_untreedPage = buildUntreedPage();
+    m_tabs->addTab(m_untreedPage, tr("Not in Any Tree"));
     m_tabs->addTab(buildReferencePhotosPage(), tr("Reference Photos"));
 
     m_centralStack = new QStackedWidget(this);
@@ -7154,6 +7233,7 @@ void MainWindow::buildGuideDock()
     connect(m_guide, &GettingStartedPanel::showAtStartupChanged, this,
             [this](bool on) { m_app.settings().setGuideShowAtStartup(on); });
     connect(m_guide, &GettingStartedPanel::hideRequested, m_guideDock, &QWidget::hide);
+    connect(m_guide, &GettingStartedPanel::featureModeRequested, this, [this](bool on) { setFeatureMode(on, true); });
 }
 
 void MainWindow::showGuide()

@@ -24,6 +24,8 @@ public:
     // A chip for a map area narrowing the photos too ("Map area: Anakie
     // Gorge ✕"); clicking it clears the area. Empty: hidden.
     void setAreaChip(const QString &text);
+    // Basic features hide "To upload" (an iNaturalist one); hiding it unticks it.
+    void setUploadChipVisible(bool visible);
 
 signals:
     void flagsChanged(int flags);

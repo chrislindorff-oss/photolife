@@ -18,6 +18,7 @@ photo file are when you explicitly ask it to (see
 <ul>
   <li><a href="#workflow">The workflow at a glance</a></li>
   <li><a href="#views">Finding your way around</a></li>
+  <li><a href="#basic-advanced">Basic and Advanced features</a></li>
   <li><a href="#organise">Organise new photos</a></li>
   <li><a href="#library">1. Add your photo folders</a></li>
   <li><a href="#trees">2. Build a reference tree</a></li>
@@ -71,7 +72,7 @@ observations into the library and compare your iNaturalist list with your trees.
 
 <h2 id="views">Finding your way around</h2>
 <p>The <b>View</b> menu has five mutually-exclusive modes (the first four are also on the
-toolbar):</p>
+toolbar; iNaturalist is one of the <a href="#basic-advanced">advanced features</a>):</p>
 <ul>
   <li><b>Reference Tree</b> &mdash; the tab row underneath shows
       <b>Photos of Tree Selection</b>, <b>Map</b>, <b>My Best Shots</b>,
@@ -105,6 +106,36 @@ toolbar):</p>
 <p>The <b>Reference Trees</b> panel on the left (tree picker, search box, tree,
 coverage summary) stays visible no matter which mode you're in, so you can still
 search or select a taxon while reviewing or browsing the whole library.</p>
+
+<h2 id="basic-advanced">Basic and Advanced features</h2>
+<p>PhotoLife can show just its <b>basic features</b> &mdash; adding photos, building
+reference trees, matching, reviewing, browsing and organising new photos &mdash; or
+all of them. Switch with <b>View &rarr; Advanced Features</b>, or the line at the top
+of the Getting Started guide. Only menus, tabs and buttons are hidden: nothing is
+removed, your catalogue doesn't change, and switching back shows everything again at
+once. A new installation starts with the basic features; one already in use starts
+with all of them.</p>
+<p>The <b>advanced features</b> are:</p>
+<ul>
+  <li>the <b>iNaturalist</b> view and <b>iNaturalist Tools</b> menu, and the
+      iNaturalist items on a photo's right-click menu (Upload, Already on
+      iNaturalist, Attempt to Match with iNat Observation);</li>
+  <li><b>Identify</b> and <b>Suggest Names</b> (in Review Unmatched, Organise and the
+      image viewer), and <b>Identify Runs</b> in Organise &mdash; they need an
+      iNaturalist token;</li>
+  <li>server catalogues: <b>File &rarr; Switch Catalogue</b>, <b>Manage
+      Catalogues</b> and the catalogue switcher at the top right (while a server
+      catalogue is open, these and the <b>Server</b> menu always show);</li>
+  <li>on the <b>Reference Tree</b> menu: Import and Export Reference Tree, Fetch
+      Subspecies/Varieties, Import Checklist, Fetch Reference Photos, Update Common
+      Names and Update Threatened &amp; Introduced Status;</li>
+  <li>on the <b>Library</b> menu: Import Lightroom Catalog, Catalogue Backup Folder,
+      Fix RAW Photo Locations and Fetch Photo Localities;</li>
+  <li>on the <b>Matching</b> menu: Re-match Everything and Learned Names;</li>
+  <li><b>Mark This Folder Unsorted</b> on the Organise menu;</li>
+  <li>the <b>Targets</b> and <b>Not in Any Tree</b> tabs, and the <b>To upload</b> chip.</li>
+</ul>
+<p>The sections of this help about them begin with <i>(Advanced features)</i>.</p>
 
 <h2 id="organise">Organise new photos</h2>
 <p>After a day out, copy the day's photos into a folder (say <i>Lakeside 2025-10-18</i>),
@@ -461,6 +492,7 @@ are fetched so the tree stays connected. Optional <i>Common name</i>, <i>Status<
 and <i>Origin</i> columns are read too.</p>
 
 <h2 id="checklist">3. Import a regional checklist</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p><b>Reference Tree &rarr; Import Checklist&hellip;</b> and pick a CSV of
 <tt>&lt;name&gt;,&lt;conservation status&gt;</tt> rows, optionally with whether each
 taxon is native or introduced (an <i>Origin</i> column, a third column holding values
@@ -733,6 +765,7 @@ taxon, so it shows in every tree that has it; when you photograph a species late
 tick simply becomes a photographed one.</p>
 
 <h2 id="untreed">Photos not in any tree</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p>The <b>Not in Any Tree</b> tab lists taxa your photos are matched to that are
 missing from your trees &mdash; for example a subspecies a tree doesn't list, or a
 species outside every tree's scope. Its <b>Show</b> box switches between taxa not in
@@ -910,6 +943,7 @@ it left off. Cloud-drive mounts (such as rclone) need to be online to export to;
 work offline, export to a local folder and sync that folder to the cloud separately.</p>
 
 <h2 id="inat">iNaturalist tools</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p>The <b>iNaturalist</b> view (toolbar, <b>View</b> menu or <b>iNaturalist Tools</b>
 menu) holds the features that work with an iNaturalist account rather than a
 particular reference tree. The account bar at the top is shared by all of them:
@@ -972,6 +1006,7 @@ iNaturalist that are missing from a tree.</p>
 </ul>
 
 <h2 id="inat-upload">Uploading observations to iNaturalist</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p><b>Upload Observations</b>, the third tab of the iNaturalist view (also
 <b>iNaturalist Tools &rarr; Upload Observations</b>), sends photos from your library to
 your iNaturalist account as new observations, each with a species, a date and a
@@ -1086,6 +1121,7 @@ PhotoLife asks iNaturalist what's still there:</p>
 selected photos as not there, and they go up as a new observation.</p>
 
 <h2 id="inat-check">Checking iNaturalist's identifications</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p><b>Check Identifications</b>, the fourth tab of the iNaturalist view, sets your
 observations that have photos here (uploaded from PhotoLife, or downloaded from iNaturalist)
 against what the iNaturalist community has made of them since. <b>Check Now</b> asks
@@ -1102,6 +1138,7 @@ name changes again. <b>Open on iNaturalist</b> (or a double-click) shows the obs
 your browser.</p>
 
 <h2 id="inat-presence">Already on iNaturalist?</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p>Photos you posted from the iNaturalist app or website, or before you used PhotoLife,
 aren't linked to their observations here, so they'd still count as <b>To upload</b>.
 <b>iNaturalist Tools &rarr; Already on iNaturalist?</b> finds them. <b>Check Now</b> reads
@@ -1141,6 +1178,7 @@ Photos marked on iNaturalist leave the <b>To upload</b> chip and the Upload tab'
 &ldquo;Only photos not yet on iNaturalist&rdquo; list.</p>
 
 <h2 id="identify">Identify with iNaturalist</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p>iNaturalist's computer vision &mdash; the suggestions its own app makes &mdash; can
 say what a photo shows. PhotoLife sends the photo (a copy 1280 pixels across; a RAW's
 embedded preview), with where and when it was taken if it knows, to be <i>scored</i>:
@@ -1194,6 +1232,7 @@ previous photo keeps the zoom and the spot, so you can compare a burst's sharpne
 RAW file without a JPEG shows its embedded preview, which is full size on most cameras.)</p>
 
 <h2 id="names">Learned names</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p><b>Matching &rarr; Learned Names&hellip;</b> lists the corrections PhotoLife has picked
 up from your reviewing. Forgetting one puts the affected photos back in the queue on
 the next Match Library run.</p>
@@ -1277,6 +1316,7 @@ your photos. PhotoLife writes files only when you ask it to:</p>
 </ul>
 
 <h2 id="sharing">Local and server catalogues</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p>PhotoLife keeps completely separate catalogues, each with its own reference trees,
 photos, folders and review queue:</p>
 <p><i>Version 0.1.20 adds to the catalogue (it remembers the taxa you keep after a
@@ -1457,6 +1497,7 @@ download in full. The secret key is kept in your system keychain, like the catal
 password (see <a href="#files">Where PhotoLife keeps things</a>).</p>
 
 <h2 id="unsorted">Unsorted folders</h2>
+<p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p>Folders of runs of shots you haven't culled yet can make up much of a library, though most of
 those shots will be deleted. Mark such a folder <b>Unsorted</b> (<b>Library &rarr; Manage
 Library Folders&hellip; &rarr; Mark a Folder Unsorted&hellip;</b>, or, while organising it,

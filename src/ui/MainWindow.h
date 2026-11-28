@@ -244,6 +244,11 @@ private:
     void updateReviewTabText();
     void updateBestShotsTabText();
     void switchToTreeTab(QWidget *page);
+    // Basic or Advanced features: Basic hides the items marked with
+    // advanced() and the advanced tabs and buttons. `announce`: say so in the
+    // status bar (a switch, not start-up).
+    void setFeatureMode(bool advancedFeatures, bool announce);
+    QAction *advanced(QAction *action);
     void setBestShotForSelection(QListView *grid, bool nominate);
     void reloadProjectList();
     // Fetches iNaturalist place ancestry and outlines for tree regions that
@@ -505,6 +510,12 @@ private:
     QAction *m_viewInatAction = nullptr;
     QAction *m_viewOrganiseAction = nullptr;
     QAction *m_darkModeAction = nullptr;
+    QAction *m_advancedFeaturesAction = nullptr;   // View > Advanced Features
+    QList<QAction *> m_advancedActions;            // hidden in Basic
+    QAction *m_switchCatalogueAction = nullptr;    // advanced, but shown while on a server
+    QAction *m_manageCataloguesAction = nullptr;   // likewise
+    QWidget *m_untreedPage = nullptr;              // the Not in Any Tree tab
+    bool m_advancedFeatures = true;
     QLabel *m_pgStatusLabel = nullptr;
     PostgresConnectionMonitor *m_pgMonitor = nullptr;
 

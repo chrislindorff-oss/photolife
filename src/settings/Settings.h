@@ -350,6 +350,12 @@ public:
     // Nature Photo of the Day: whether it pops up when PhotoLife opens, and
     // which photo it is today (and which have had their day already) -- the
     // latter per catalogue, whose photos they are.
+    // Basic or Advanced features: Basic hides the advanced menu items, tabs
+    // and buttons (nothing else changes). For every catalogue on this
+    // computer. Unset until PhotoLife first decides it (FeatureMode).
+    bool advancedFeatures() const;
+    void setAdvancedFeatures(bool on);
+    bool hasAdvancedFeaturesChoice() const;
     bool photoOfDayAtStartup() const;
     void setPhotoOfDayAtStartup(bool on);
     QDate photoOfDayDate() const;

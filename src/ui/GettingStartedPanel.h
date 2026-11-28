@@ -52,6 +52,11 @@ public:
     // Wide enough for its pictures to be read.
     QSize sizeHint() const override { return {420, 700}; }
     void setShowAtStartup(bool on);
+    // Basic features (false): the iNaturalist step and Import a Tree File
+    // are hidden, and a line at the top offers the advanced ones.
+    void setAdvanced(bool advanced);
+    bool isAdvanced() const { return m_advanced; }
+    bool isStepShown(Step step) const;
 
     // Whether the guide is still worth opening at start-up: no library yet,
     // or no reference tree.
@@ -71,6 +76,8 @@ signals:
     void helpRequested(const QString &anchor);
     void showAtStartupChanged(bool on);
     void hideRequested();
+    // The line at the top: show the advanced features (true) or only the basic ones.
+    void featureModeRequested(bool advanced);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -109,6 +116,8 @@ private:
     QPixmap m_flowPicture;
     QLabel *m_serverNote = nullptr;
     QLabel *m_extrasHeading = nullptr;
+    QLabel *m_modeLine = nullptr;
+    bool m_advanced = true;
     QCheckBox *m_showAtStartup = nullptr;
 };
 

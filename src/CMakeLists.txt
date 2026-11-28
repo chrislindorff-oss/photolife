@@ -179,6 +179,7 @@ qt_add_library(photolife_core STATIC
     ui/ReviewPane.h         ui/ReviewPane.cpp
     ui/TodoFilterBar.h      ui/TodoFilterBar.cpp
     ui/StackSizing.h        ui/StackSizing.cpp
+    ui/FeatureMode.h        ui/FeatureMode.cpp
     ui/InatPresencePage.h   ui/InatPresencePage.cpp
     ui/FlowLayout.h         ui/FlowLayout.cpp
     ui/ServerBar.h          ui/ServerBar.cpp
