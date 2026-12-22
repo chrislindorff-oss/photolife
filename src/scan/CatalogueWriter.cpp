@@ -9,6 +9,7 @@
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -222,14 +223,17 @@ ScanSummary CatalogueWriter::sync(const QList<DiscoveredCapture> &captures,
         return summary;
     };
 
-    // On the shared Postgres backend, a full library scan can touch tens of
-    // thousands of rows; holding one giant transaction for the whole run
-    // would lock folder/capture/rendition against other collaborators for
-    // its entire duration. SQLite keeps the original one-transaction-per-run
-    // behaviour, since it has no other writer to block.
-    const bool chunkCommits = Database::backendFor(m_connectionName)
-                               == CatalogueDescriptor::Backend::Postgres;
-    constexpr int kCommitEvery = 200;
+    // Committed as it goes, never one transaction for the whole run: a scan
+    // runs in the background while you work in PhotoLife (or, on the shared
+    // Postgres catalogue, while others do), and a long-held write lock would
+    // keep every edit waiting until it ended. On SQLite a commit is cheap
+    // (WAL), so it's by time, keeping each lock short; Postgres by count.
+    const bool postgres = Database::backendFor(m_connectionName) == CatalogueDescriptor::Backend::Postgres;
+    const int commitEvery = postgres ? 200 : 50;
+    constexpr qint64 kCommitAfterMs = 250;
+    QElapsedTimer sinceCommit;
+    sinceCommit.start();
+    int sinceCommitCaptures = 0;
 
     const QString now = isoNow();
 
@@ -555,7 +559,9 @@ ScanSummary CatalogueWriter::sync(const QList<DiscoveredCapture> &captures,
         }
 
         ++m_stats.capturesSeen;
-        if (chunkCommits && m_stats.capturesSeen % kCommitEvery == 0) {
+        if (++sinceCommitCaptures >= commitEvery || (!postgres && sinceCommit.elapsed() >= kCommitAfterMs)) {
+            sinceCommitCaptures = 0;
+            sinceCommit.restart();
             if (!db.commit())
                 return bail(QStringLiteral("commit failed: %1").arg(db.lastError().text()));
             if (!db.transaction()) {
@@ -564,7 +570,7 @@ ScanSummary CatalogueWriter::sync(const QList<DiscoveredCapture> &captures,
                 return summary;
             }
         }
-        if (m_progress && (m_stats.capturesSeen % kCommitEvery) == 0)
+        if (m_progress && (m_stats.capturesSeen % 200) == 0)
             m_progress(m_stats);
     }
 

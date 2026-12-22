@@ -1,6 +1,7 @@
 #include "scan/Exif.h"
 
 #include "raw/RawPreview.h"
+#include "scan/FileScanner.h"
 
 #include <algorithm>
 #include <cmath>
@@ -368,6 +369,18 @@ ExifData readJpegExif(const QString &path)
     if (!file.open(QIODevice::ReadOnly))
         return {};
     return readJpegExif(file);
+}
+
+QDateTime readTakenCheaply(const QString &path, const QString &suffixIn)
+{
+    const QString suffix = suffixIn.toLower();
+    if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg") || suffix == QLatin1String("jpe"))
+        return readJpegExif(path).dateTimeOriginal;
+    // TIFFs and the TIFF-based RAWs from their header; the rest (CR3, RAF...) through LibRaw.
+    QDateTime taken = readTiffExif(path).dateTimeOriginal;
+    if (!taken.isValid() && FileScanner::rawExtensions().contains(suffix) && raw::isAvailable())
+        taken = raw::readInfo(path).taken;
+    return taken;
 }
 
 ExifData readPhotoExif(const QString &path)

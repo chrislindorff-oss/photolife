@@ -57,6 +57,8 @@
 #include "ui/AliasEditorDialog.h"
 #include "ui/CatalogueConnectDialog.h"
 #include "ui/FeatureMode.h"
+#include "ui/CardImportJob.h"
+#include "ui/StatusTaskWidget.h"
 #include "ui/CatalogueSettingsDialog.h"
 #include "ui/CaptureDelegate.h"
 #include "ui/DuplicatesDialog.h"
@@ -864,9 +866,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
     connect(&m_app.libraryWatcher(), &scan::LibraryWatcher::changeDetected, this, [this] {
         // A change mid-scan may land after the running scan passed that
         // folder, so queue a follow-up rather than ignoring it.
-        if (!m_app.scanService().isRunning())
-            statusBar()->showMessage(tr("Library folders changed — rescanning…"), 4000);
-        requestScan();
+        requestScan();   // quietly: its progress is in the status bar
     });
 
     m_model->reload();
@@ -4662,6 +4662,7 @@ bool MainWindow::pasteLocation(const QList<int> &captureIds)
 
 QString MainWindow::renameCapturesFromInat(const QList<InatMatchTarget> &targets, const QString &name)
 {
+    stopScanForFileChange();
     scan::CaptureRenamer renamer(m_app.database().connectionName());
     int renamed = 0;
     QStringList failures;
@@ -4690,6 +4691,7 @@ void MainWindow::renameOnDrive(QListView *grid)
     RenameFilesDialog dialog(m_app.database().connectionName(), ids, m_app.settings(), this);
     if (dialog.exec() != QDialog::Accepted)
         return;
+    stopScanForFileChange();
 
     const QString title = tr("Rename Files on Drive");
     LastRename done;
@@ -4745,6 +4747,7 @@ void MainWindow::undoLastRename()
 {
     if (m_lastRename.isEmpty() || !ensureCanEdit())
         return;
+    stopScanForFileChange();
     const LastRename last = m_lastRename;
     m_lastRename = {};
     QStringList failures;
@@ -5305,19 +5308,11 @@ void MainWindow::buildCentralWidget()
     connect(m_organiseView, &OrganiseView::organised, this, [this](const QString &folder) {
         m_app.settings().setGuideOrganised(true);
         scheduleGuideRefresh();
-        // Inside the library: catalogue the new folders and match their
-        // photos (their names give the species), so they show in the tree.
-        if (!m_app.catalogueEditable())
-            return;   // a read-only shared copy: nothing to catalogue into
-        const QString clean = QDir::cleanPath(folder);
-        for (const QString &root : m_app.settings().watchedRoots()) {
-            const QString r = QDir::cleanPath(root);
-            if (clean == r || clean.startsWith(r + QLatin1Char('/'))) {
-                addFolderAndMatch(clean, {});
-                break;
-            }
-        }
+        catalogueOrganisedFolder(folder);
     });
+    connect(m_organiseView, &OrganiseView::addToLibraryRequested, this, &MainWindow::catalogueOrganisedFolder);
+    m_organiseView->setBeforeFileChange([this] { stopScanForFileChange(); });
+    connect(m_organiseView, &OrganiseView::cardImportFinished, this, &MainWindow::showImportReady);
     m_centralStack->addWidget(m_organiseView);   // Organise mode
     // Each view needs only its own minimum width, not the widest view's --
     // so showing the Reference Trees panel (F9) doesn't widen the window.
@@ -5361,6 +5356,47 @@ void MainWindow::buildCentralWidget()
 
     m_statusLabel = new QLabel(this);
     statusBar()->addPermanentWidget(m_statusLabel);
+
+    // Scans and imports run in the background: their progress is here, not
+    // in a window that would come to the front.
+    m_scanTask = new StatusTaskWidget(this);
+    connect(m_scanTask, &StatusTaskWidget::stopRequested, this, [this] {
+        m_app.scanService().cancel();
+        m_scanTask->setStopping();
+    });
+    statusBar()->addPermanentWidget(m_scanTask);
+    m_importTask = new StatusTaskWidget(this);
+    statusBar()->addPermanentWidget(m_importTask);
+    if (CardImportJob *job = m_organiseView ? m_organiseView->cardImportJob() : nullptr) {
+        connect(m_importTask, &StatusTaskWidget::stopRequested, this, [this, job] {
+            job->stop();
+            m_importTask->setStopping();
+        });
+        connect(job, &CardImportJob::started, this, [this] {
+            m_importReady->hide();
+            m_importTask->start(tr("Importing from the card…"));
+        });
+        connect(job, &CardImportJob::progress, this, [this](int done, int total) {
+            m_importTask->setText(tr("Importing from the card — %L1 of %L2").arg(done).arg(total));
+            m_importTask->setProgress(done, total);
+        });
+    }
+    m_importReady = new QPushButton(this);
+    m_importReady->setFlat(true);
+    m_importReady->setCursor(Qt::PointingHandCursor);
+    m_importReady->hide();
+    connect(m_importReady, &QPushButton::clicked, this, [this] {
+        m_importReady->hide();
+        if (!m_importFailures.isEmpty()) {
+            QMessageBox::warning(this, tr("Import from Card"),
+                                 tr("%n file(s) couldn't be copied, and are still only on the card:\n\n%1",
+                                    nullptr, int(m_importFailures.size()))
+                                     .arg(m_importFailures.mid(0, 12).join(QLatin1Char('\n'))));
+            m_importFailures.clear();
+        }
+        m_viewOrganiseAction->setChecked(true);
+    });
+    statusBar()->addPermanentWidget(m_importReady);
 
     // Photos the folder watcher brought in that haven't been matched yet.
     m_unmatchedHint = new QPushButton(this);
@@ -7010,20 +7046,78 @@ void MainWindow::startScan()
 
 void MainWindow::beginScanProgress(const QString &title)
 {
-    if (m_taskProgress)
-        return;   // another task's window is up; the status bar still reports
+    // In the status bar, never a window: a scan often starts by itself (the
+    // folder watcher), and a window would come to the front over whatever
+    // you're doing, here or in another program.
     m_scanProgressActive = true;
-    beginTaskProgress(title, [this] {
-        m_app.scanService().cancel();
-        updateTaskProgress(tr("Stopping…"), 0, 0);
-    });
-    updateTaskProgress(tr("Looking for photos…"), 0, 0);
+    m_scanTask->start(title + QStringLiteral(" — ") + tr("looking for photos…"));
+    m_scanTitle = title;
+}
+
+void MainWindow::stopScanForFileChange()
+{
+    scan::ScanService &scanner = m_app.scanService();
+    if (!scanner.isRunning())
+        return;
+    m_rescanQueued = false;   // not mid-change: one runs afterwards
+    QEventLoop loop;
+    connect(&scanner, &scan::ScanService::finished, &loop, &QEventLoop::quit);
+    scanner.cancel();
+    m_scanTask->setStopping();
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);   // a moment: it stops after the photo it's on
+    QApplication::restoreOverrideCursor();
+    // Once the change is made (it's synchronous, so after it): the library again.
+    QTimer::singleShot(0, this, [this] { requestScan(); });
+}
+
+void MainWindow::catalogueOrganisedFolder(const QString &folder)
+{
+    // Inside the library: catalogue the new folders and match their
+    // photos (their names give the species), so they show in the tree.
+    if (!m_app.catalogueEditable())
+        return;   // a read-only shared copy: nothing to catalogue into
+    const QString clean = QDir::cleanPath(folder);
+    for (const QString &root : m_app.settings().watchedRoots()) {
+        const QString r = QDir::cleanPath(root);
+        if (clean == r || clean.startsWith(r + QLatin1Char('/'))) {
+            addFolderAndMatch(clean, {});
+            break;
+        }
+    }
+}
+
+void MainWindow::showImportReady(const organise::CardImporter::Result &result, bool opened)
+{
+    m_importTask->finish();
+    m_importFailures = result.failures;
+    QString text = result.cancelled ? tr("Import stopped: %n file(s) copied", nullptr, result.copied)
+                                    : tr("Imported %n file(s) from the card", nullptr, result.copied);
+    if (!result.failures.isEmpty())
+        text += QStringLiteral(", ") + tr("%n couldn't be", nullptr, int(result.failures.size()));
+    const bool anything = !result.folders.isEmpty() || !result.failures.isEmpty();
+    m_importReady->setText(text + (anything ? QStringLiteral(" — ") + tr("Review in Organise") : QString()));
+    m_importReady->setToolTip(
+        opened ? tr("Opened in Organise: %1").arg(QDir::toNativeSeparators(result.folders.first()))
+        : result.folders.isEmpty()
+            ? QString()
+            : tr("In %n day folder(s), beside each other in %1. Organise has another folder open, so they're "
+                 "waiting for you: open them from there.",
+                 nullptr, int(result.folders.size()))
+                  .arg(QDir::toNativeSeparators(QFileInfo(result.folders.first()).absolutePath())));
+    m_importReady->show();
+    // Only the taskbar entry is highlighted when PhotoLife isn't in front:
+    // nothing comes forward.
+    if (QGuiApplication::applicationState() != Qt::ApplicationActive)
+        QApplication::alert(this);
 }
 
 void MainWindow::requestScan(std::function<void()> afterScan)
 {
     if (!m_app.catalogueEditable())
         return;   // e.g. the folder watcher, on a read-only shared copy
+    if (m_app.settings().watchedRoots().isEmpty())
+        return;   // nothing to scan, and nothing to say about it: it wasn't asked for
     if (afterScan)
         m_afterQueuedScan.append(std::move(afterScan));
     if (m_app.scanService().isRunning()) {
@@ -7053,8 +7147,6 @@ void MainWindow::setScanUiRunning(bool running)
     m_manageFoldersAction->setEnabled(!running);
     m_scanAction->setEnabled(!running);
     m_cancelAction->setEnabled(running);
-    if (running)
-        statusBar()->showMessage(tr("Scanning…"));
 }
 
 void MainWindow::onScanProgress(const scan::ScanProgress &progress)
@@ -7068,33 +7160,32 @@ void MainWindow::onScanProgress(const scan::ScanProgress &progress)
         updateTaskProgress(tr("Checking the library for changes — %1 photos checked…")
                                .arg(progress.filesSeen),
                            0, 0);
-    // Finding files first, then writing them into the catalogue.
-    if (m_scanProgressActive)
-        updateTaskProgress(progress.capturesSeen > 0
-                               ? tr("Adding photos to the catalogue — %L1 processed…")
-                                     .arg(progress.capturesSeen)
-                               : tr("Looking for photos — %L1 folders, %L2 photos found…")
-                                     .arg(progress.foldersSeen)
-                                     .arg(progress.filesSeen),
-                           0, 0);
-    // foldersSeen/filesSeen are running totals for this whole scan (every
-    // root being scanned this run, not just currentDir) -- word it that way
-    // so it doesn't read as "this folder alone has thousands of photos" when
-    // a scan covering several roots happens to be passing through a small one.
-    statusBar()->showMessage(tr("Scanning — %1 folders, %2 photos found so far (currently: %3)")
-                                 .arg(progress.foldersSeen)
-                                 .arg(progress.filesSeen)
-                                 .arg(progress.currentDir));
+    // Finding files first, then writing them into the catalogue. The
+    // counts are running totals for the whole scan (every root), not the
+    // folder it's passing through.
+    if (m_scanProgressActive) {
+        m_scanTask->setText(m_scanTitle + QStringLiteral(" — ")
+                            + (progress.capturesSeen > 0
+                                   ? tr("%L1 of %L2 photos catalogued").arg(progress.capturesSeen).arg(progress.filesSeen)
+                                   : tr("%L1 folders, %L2 photos found").arg(progress.foldersSeen).arg(progress.filesSeen)));
+        m_scanTask->setToolTip(QDir::toNativeSeparators(progress.currentDir));
+    }
 }
 
 void MainWindow::onScanFinished(const scan::ScanSummary &summary)
 {
     setScanUiRunning(false);
     if (std::exchange(m_scanProgressActive, false))
-        endTaskProgress();
+        m_scanTask->finish();
     scheduleChangesCount();
     m_lastScanCompleted = summary.ok() && !summary.cancelled;
-    m_model->reload();
+    // A scan runs in the background while you browse: the grid is only
+    // reloaded (losing its place) when it found something.
+    const bool changed = summary.capturesAdded + summary.capturesUpdated + summary.renditionsAdded
+                             + summary.renditionsUpdated + summary.filesHashed
+                         > 0;
+    if (changed)
+        m_model->reload();
     // A file added, renamed or moved (here or in a file manager): every grid
     // showing it, and what counts it, takes the new name -- not just All
     // Library Photos -- so a photo opens straight away from wherever it is.
@@ -7155,6 +7246,23 @@ void MainWindow::restoreLayout()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    // Copying from a card: say so first.
+    if (CardImportJob *job = m_organiseView->cardImportJob(); job->isRunning() && !m_closeConfirmed) {
+        QMessageBox box(QMessageBox::Question, tr("Import from Card"),
+                        tr("Photos are still being copied from the card (%L1 of %L2).")
+                            .arg(job->done())
+                            .arg(job->total()),
+                        QMessageBox::NoButton, this);
+        box.setInformativeText(tr("Stop and quit? What's copied so far stays, and importing again carries on "
+                                  "from there."));
+        QPushButton *quit = box.addButton(tr("Stop and Quit"), QMessageBox::DestructiveRole);
+        box.addButton(tr("Keep Importing"), QMessageBox::RejectRole);
+        box.exec();
+        if (box.clickedButton() != quit) {
+            event->ignore();
+            return;
+        }
+    }
     // Editing a shared catalogue: offer to send the changes and hand the
     // edit lock back before going.
     if (m_app.settings().syncEnabled() && m_app.settings().syncEditing() && !m_closeConfirmed) {
@@ -7187,6 +7295,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
         }
     }
     m_app.scanService().cancel();
+    if (CardImportJob *job = m_organiseView->cardImportJob(); job->isRunning()) {
+        job->stop();
+        job->waitForFinished();   // lets go of the card; the file it was on is removed
+    }
     m_app.settings().setMainWindowGeometry(saveGeometry());
     m_app.settings().setMainWindowState(saveState());
     QMainWindow::closeEvent(event);

@@ -112,11 +112,10 @@ QString groupKey(const QString &dirPath, const QString &baseName)
 
 QDateTime fileTime(const DiscoveredFile &file)
 {
-    if (file.isRaw)
-        return raw::readInfo(file.path).taken;
-    if (file.ext == QLatin1String("jpg") || file.ext == QLatin1String("jpeg") || file.ext == QLatin1String("jpe"))
-        return readJpegExif(file.path).dateTimeOriginal;
-    return {};
+    if (!file.isRaw && file.ext != QLatin1String("jpg") && file.ext != QLatin1String("jpeg")
+        && file.ext != QLatin1String("jpe"))
+        return {};
+    return readTakenCheaply(file.path, file.ext);
 }
 
 ThinResult mark(const QString &connectionName, const QString &folderIn)

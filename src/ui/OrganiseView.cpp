@@ -15,6 +15,8 @@
 #include "organise/Sharpness.h"
 #include "ui/AnnotationsDialog.h"
 #include "ui/CardImportDialog.h"
+#include "ui/CardImportJob.h"
+#include "scan/LibraryWatcher.h"
 #include "ui/CompareViewer.h"
 #include "ui/GeotagDialog.h"
 #include "ui/IdentifyPanel.h"
@@ -830,7 +832,22 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
         updateArrivalBanner();
     });
     layout->addWidget(m_arrivalBanner);
+    m_awaitingBanner = new QLabel(this);
+    m_awaitingBanner->setObjectName(QStringLiteral("treeFilterBanner"));
+    m_awaitingBanner->setTextFormat(Qt::RichText);
+    m_awaitingBanner->setWordWrap(true);
+    m_awaitingBanner->hide();
+    connect(m_awaitingBanner, &QLabel::linkActivated, this, [this] {
+        const QString folder = m_session.folder();
+        QFile::remove(QDir(folder).filePath(QLatin1String(scan::FileScanner::kAwaitingOrganiseMarker)));
+        updateAwaitingBanner();
+        emit addToLibraryRequested(folder);
+    });
+    layout->addWidget(m_awaitingBanner);
     layout->addWidget(m_list);
+
+    m_cardJob = new CardImportJob(this);
+    connect(m_cardJob, &CardImportJob::finished, this, &OrganiseView::cardImportDone);
     layout->addWidget(m_position);
     layout->addWidget(m_preview, 1);
     layout->addWidget(m_previewCaption);
@@ -2060,8 +2077,26 @@ QList<int> OrganiseView::rowsOnTrackWithoutLocation() const
     return rows;
 }
 
+void OrganiseView::updateAwaitingBanner()
+{
+    const QString folder = m_session.folder();
+    bool inLibrary = false;
+    for (const QString &root : m_app.settings().watchedRoots()) {
+        const QString r = QDir::cleanPath(root);
+        inLibrary = inLibrary || QDir::cleanPath(folder) == r || QDir::cleanPath(folder).startsWith(r + QLatin1Char('/'));
+    }
+    if (folder.isEmpty() || !inLibrary || !scan::FileScanner::isAwaitingOrganise(folder)) {
+        m_awaitingBanner->hide();
+        return;
+    }
+    m_awaitingBanner->setText(tr("Imported from a card: these photos join the library when you organise them, "
+                                 "so they're only catalogued once. <a href=\"add\">Add to Library Now</a>"));
+    m_awaitingBanner->show();
+}
+
 void OrganiseView::updateArrivalBanner()
 {
+    updateAwaitingBanner();
     const QList<int> rows = rowsOnTrackWithoutLocation();
     if (rows.isEmpty() || m_arrivalDismissed.contains(m_session.folder())) {
         m_arrivalBanner->hide();
@@ -2142,18 +2177,40 @@ void OrganiseView::findTrackInTracksFolder()
 
 void OrganiseView::importFromCard()
 {
+    if (m_cardJob->isRunning()) {
+        const QString text = m_cardJob->total() > 0
+                                 ? tr("An import from a card is running: %L1 of %L2 files copied.")
+                                       .arg(m_cardJob->done())
+                                       .arg(m_cardJob->total())
+                                 : tr("An import from a card is running.");
+        QMessageBox box(QMessageBox::Information, tr("Import from Card"), text, QMessageBox::NoButton, this);
+        box.setInformativeText(tr("Stop it to import another; what's copied so far stays, and importing again "
+                                  "carries on from there."));
+        QPushButton *stop = box.addButton(tr("Stop the Import"), QMessageBox::DestructiveRole);
+        box.addButton(tr("Let It Run"), QMessageBox::RejectRole);
+        box.exec();
+        if (box.clickedButton() == stop)
+            m_cardJob->stop();
+        return;
+    }
     CardImportDialog dialog(m_app, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
-    const QStringList folders = dialog.importedFolders();
-    if (folders.isEmpty())
-        return;
-    openFolder(folders.first());
-    if (folders.size() > 1)
-        emit statusMessage(tr("Imported into %n folder(s), one per day; opened the first. The others are beside it "
-                              "in %1.", nullptr, int(folders.size()))
-                               .arg(QDir::toNativeSeparators(QFileInfo(folders.first()).absolutePath())),
-                           12000);
+    const CardImportJob::Request request = dialog.request();
+    // Its day folders aren't catalogued until they're organised: nothing to
+    // rescan while it writes there.
+    m_app.libraryWatcher().ignoreUnder(request.destination);
+    m_cardJob->start(request);
+}
+
+void OrganiseView::cardImportDone(const organise::CardImporter::Result &result)
+{
+    m_app.libraryWatcher().stopIgnoring(m_cardJob->request().destination);
+    // Ready to review: opened here when nothing else is being organised.
+    const bool opened = !result.folders.isEmpty() && m_session.folder().isEmpty();
+    if (opened)
+        openFolder(result.folders.first());
+    emit cardImportFinished(result, opened);
 }
 
 void OrganiseView::showFullSize(int row)
@@ -2733,6 +2790,8 @@ void OrganiseView::executePlan(const organise::OrganisePlan &plan, bool rename, 
     // and the rest go with them to their new file names.
     QHash<QString, QString> renamedTo;
     const QString folder = m_session.folder();
+    if (m_beforeFileChange)
+        m_beforeFileChange();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const organise::OrganiseMover::Result result = organise::OrganiseMover::execute(folder, moves, &renamedTo);
     QApplication::restoreOverrideCursor();
@@ -2752,6 +2811,8 @@ void OrganiseView::executePlan(const organise::OrganisePlan &plan, bool rename, 
                                         "just the date.", nullptr, placeless)
                              : QString()),
         10000);
+    // Organised: it joins the library now (MainWindow catalogues it).
+    QFile::remove(QDir(folder).filePath(QLatin1String(scan::FileScanner::kAwaitingOrganiseMarker)));
     emit organised(folder);
     openFolder(folder);
 }
@@ -2795,6 +2856,8 @@ void OrganiseView::undoLast()
     box.exec();
     if (box.clickedButton() != go)
         return;
+    if (m_beforeFileChange)
+        m_beforeFileChange();
     const organise::OrganiseMover::Result result = organise::OrganiseMover::undo(folder);
     if (!result.failures.isEmpty())
         QMessageBox::warning(this, tr("Undo Organise"),

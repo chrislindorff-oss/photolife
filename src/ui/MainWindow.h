@@ -4,6 +4,7 @@
 #include "coverage/CoverageCalculator.h"
 #include "coverage/LifeList.h"
 #include "geo/GeotagWriter.h"
+#include "organise/CardImporter.h"
 #include "geo/SavedPlaces.h"
 #include "libsync/PhotoSyncService.h"
 #include "settings/Settings.h"
@@ -46,6 +47,8 @@ class QAbstractItemModel;
 class QProgressDialog;
 
 namespace pl {
+
+class StatusTaskWidget;
 
 class LifeListPage;
 class StatisticsPage;
@@ -355,6 +358,14 @@ private:
     // A progress window (with Cancel) for a scan the user started -- not for
     // the folder watcher's quiet background rescans.
     void beginScanProgress(const QString &title);
+    // Catalogues an organised (or Add to Library Now) folder that's in the
+    // library, and matches its photos.
+    void catalogueOrganisedFolder(const QString &folder);
+    // Before files in the library are renamed or moved: a background scan
+    // running is stopped (and waited for, so it can't catalogue a file
+    // mid-move), and another runs afterwards to take in the change.
+    void stopScanForFileChange();
+    void showImportReady(const organise::CardImporter::Result &result, bool opened);
 
     // Shared modal progress display for the long Postgres-writing actions
     // (reference tree build/refresh, add taxon, fetch subspecies/varieties,
@@ -497,6 +508,11 @@ private:
     QListView *m_grid = nullptr;
     QLabel *m_emptyHint = nullptr;
     QLabel *m_statusLabel = nullptr;
+    // Background tasks in the status bar: never a window, so never the focus.
+    StatusTaskWidget *m_scanTask = nullptr;
+    StatusTaskWidget *m_importTask = nullptr;
+    QPushButton *m_importReady = nullptr;   // an import done: Review in Organise
+    QStringList m_importFailures;           // ...and what it couldn't copy
     QTabWidget *m_tabs = nullptr;
     QStackedWidget *m_photoStack = nullptr;
     QWidget *m_libraryPage = nullptr;   // the To do chips over m_photoStack
@@ -733,7 +749,8 @@ private:
     // rather than reused, since each task's Cancel button needs to be wired
     // to a different service's cancel().
     QProgressDialog *m_taskProgress = nullptr;
-    bool m_scanProgressActive = false;   // a user-started scan owns m_taskProgress
+    bool m_scanProgressActive = false;   // a scan is showing in m_scanTask
+    QString m_scanTitle;                 // what it's doing: "Rescanning the Library"
 
     QAction *m_matchAction = nullptr;
     QAction *m_rematchAllAction = nullptr;

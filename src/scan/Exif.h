@@ -55,6 +55,13 @@ ExifData parseExifSegment(const QByteArray &tiff);   // payload after "Exif\0\0"
 // its embedded preview, as the scanner reads it, or from its TIFF header).
 ExifData readPhotoExif(const QString &path);
 
+// When a photo was taken, read the cheap way: a JPEG's EXIF, a TIFF-based
+// RAW's own header, else LibRaw's metadata parse -- never a RAW's embedded
+// preview. `suffix` ("nef", "jpg") says what it is, so a file being written
+// under another name (".photolife-part") can be read. Invalid when it
+// doesn't say.
+QDateTime readTakenCheaply(const QString &path, const QString &suffix);
+
 // A camera's name as people say it, from EXIF's Make and Model:
 // "NIKON CORPORATION" + "NIKON D7000" -> "Nikon D7000", "NIKON Z6_3" ->
 // "Nikon Z6III", "Google" + "Pixel 9a" -> "Google Pixel 9a". Empty when

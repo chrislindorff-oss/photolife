@@ -31,6 +31,13 @@ public:
 
     int watchedDirectoryCount() const { return m_watcher.directories().size(); }
 
+    // Changes in `folder` and below raise nothing while it's ignored -- an
+    // import from a card writing there, whose day folders aren't catalogued
+    // until they're organised. Nested calls for the same folder count.
+    void ignoreUnder(const QString &folder);
+    void stopIgnoring(const QString &folder);
+    bool isIgnored(const QString &path) const;
+
 signals:
     void changeDetected();
 
@@ -39,6 +46,7 @@ private:
 
     pl::Database &m_db;
     QStringList m_roots;
+    QStringList m_ignored;   // cleaned paths, one entry per ignoreUnder()
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
 };

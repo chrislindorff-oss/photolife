@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geo/GpxTrack.h"
+#include "organise/CardImporter.h"
 #include "organise/OrganiseSession.h"
 #include "ui/ImageViewer.h"
 
@@ -9,6 +10,7 @@
 #include <QSet>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 
 class QLabel;
@@ -21,6 +23,7 @@ class QToolButton;
 namespace pl {
 
 class Application;
+class CardImportJob;
 
 namespace ui_organise {
 class OrganiseModel;
@@ -47,6 +50,11 @@ public:
     void commit();
     void undoLast();
     QString folder() const { return m_session.folder(); }
+    // Import from Card's copying, in the background (MainWindow shows it).
+    CardImportJob *cardImportJob() const { return m_cardJob; }
+    // Called before Organise moves files (MainWindow: a background scan is
+    // stopped first, so it doesn't catalogue them mid-move).
+    void setBeforeFileChange(std::function<void()> fn) { m_beforeFileChange = std::move(fn); }
     // Basic features (false): no Identify or Identify Runs (they need an
     // iNaturalist token).
     void setAdvanced(bool advanced);
@@ -55,6 +63,11 @@ signals:
     void statusMessage(const QString &text, int timeoutMs);
     // Files were moved in `folder` (organised or undone).
     void organised(const QString &folder);
+    // Add to Library Now: an imported folder, catalogued without organising.
+    void addToLibraryRequested(const QString &folder);
+    // An import from a card finished; `opened`: its first day folder is open
+    // here (else it's waiting to be reviewed).
+    void cardImportFinished(const pl::organise::CardImporter::Result &result, bool opened);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -89,8 +102,11 @@ private:
     void updateGpxButton();
     void geotagFromGpx();      // the selected photos
     void geotagRows(QList<int> rows, const QString &title);
-    // Import from Card…: copies a card's photos into day folders, then opens one.
+    // Import from Card…: chooses the card; the copying goes on in the background.
     void importFromCard();
+    void cardImportDone(const organise::CardImporter::Result &result);
+    // "Not in the library until organised", for an imported folder in the library.
+    void updateAwaitingBanner();
     // Geotag on arrival: a banner offering to place the photos that have no
     // location but fall on the folder's track. Looks for a track in the
     // tracks folder (Settings) when the folder has none of its own.
@@ -147,6 +163,9 @@ private:
     QToolButton *m_placesButton = nullptr;
     QToolButton *m_gpxButton = nullptr;
     QLabel *m_arrivalBanner = nullptr;
+    QLabel *m_awaitingBanner = nullptr;
+    CardImportJob *m_cardJob = nullptr;
+    std::function<void()> m_beforeFileChange;
     QList<organise::Burst> m_bursts;
     QHash<QString, double> m_sharpness;   // preview path -> sharpness, this session
     bool m_scoring = false;

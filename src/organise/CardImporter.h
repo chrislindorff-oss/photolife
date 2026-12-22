@@ -32,19 +32,17 @@ public:
         QString relative;      // from the folder imported (for messages)
         qint64 size = 0;
         QDateTime modified;
-        QDate taken;           // the day it was taken (EXIF, else the file's date)
+        QDate taken;           // the day it was taken, by the file's date
         bool alreadyImported = false;
     };
 
     // What's on the card: photos (camera RAW and JPEG/TIFF/PNG) and their
-    // sidecars, in every folder under `root`, with the day each was taken
-    // and whether the log says it's been imported. A sidecar goes with its
-    // photo's day.
-    // `progress` (done, total): the photos' dates read so far -- slow on a
-    // card full of RAWs, so worth showing.
+    // sidecars, in every folder under `root`, and whether the log says each
+    // has been imported. Only the card's listing is read -- no photo -- so
+    // `taken` is each file's date (the camera's clock when it was taken);
+    // import() files each photo by its EXIF date in the end.
     static QList<Source> survey(const QString &root, const QString &destination,
-                                const std::atomic<bool> *cancel = nullptr,
-                                const std::function<void(int, int)> &progress = {});
+                                const std::atomic<bool> *cancel = nullptr);
     // Sets each one's alreadyImported from `destination`'s log -- for a new
     // destination, without reading the card again.
     static void markImported(QList<Source> &files, const QString &destination);
@@ -56,6 +54,7 @@ public:
     {
         int copied = 0;
         int skipped = 0;            // already imported, or already in the folder identical
+        qint64 bytesCopied = 0;
         QStringList failures;       // "DCIM/100NIKON/DSC_1.NEF: why"
         QStringList folders;        // the day folders written to, oldest first
         bool cancelled = false;
@@ -63,11 +62,15 @@ public:
     };
 
     // Copies `files` (from survey(); those already imported are skipped
-    // unless `again`) into day folders under `destination`. `progress`
-    // reports (files done, total). A file whose name is already taken in the
-    // day folder by a different file is copied under a new name
-    // ("DSC_1234-2.NEF"); one that's there and identical is left.
-    static Result import(const QList<Source> &files, const QString &destination, const QString &name,
+    // unless `again`) into day folders under `destination`, reading each off
+    // the card once. A photo's day is its EXIF date, read from the copy on
+    // the disk (else the file's date); a sidecar goes with its photo. Each
+    // day folder gets scan::FileScanner::kAwaitingOrganiseMarker, so it isn't
+    // catalogued until it's organised. `progress` reports (files done,
+    // total). A file whose name is already taken in the day folder by a
+    // different file is copied under a new name ("DSC_1234-2.NEF", its
+    // sidecars following); one that's there and identical is left.
+    static Result import(const QList<Source> &files, const QString &destination, const QString &nameForFolders,
                          bool again = false, const std::function<void(int, int)> &progress = {},
                          const std::atomic<bool> *cancel = nullptr);
 

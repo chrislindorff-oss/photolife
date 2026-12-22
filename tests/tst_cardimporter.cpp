@@ -1,6 +1,7 @@
 // CardImporter: copying a card's photos into day folders, verified, without
 // touching the card, and never twice.
 #include "organise/CardImporter.h"
+#include "scan/FileScanner.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -56,6 +57,8 @@ private slots:
     void aSecondImportSkipsWhatCameOff();
     void aNameTakenByAnotherPhotoGetsANewName();
     void theDayTakenComesFromTheExifDate();
+    void newDayFoldersWaitForOrganise();
+    void aSidecarFollowsItsRenamedPhoto();
     void cancelStopsPartWay();
     void recognisesACard();
     void anotherDestinationNeedsNoNewSurvey();
@@ -183,9 +186,57 @@ void TestCardImporter::theDayTakenComesFromTheExifDate()
         jpeg.insert(2, segment);
     }
     writeFile(QDir(card.path()).filePath(QStringLiteral("DCIM/IMG_1.JPG")), jpeg, kDay2);
+    writeFile(QDir(card.path()).filePath(QStringLiteral("DCIM/IMG_1.xmp")), "<xmp/>", kDay2);
+    // The survey reads no photo: it goes by the file's date...
     const QList<CardImporter::Source> files = CardImporter::survey(card.path(), disk.path());
-    QCOMPARE(files.size(), 1);
-    QCOMPARE(files.first().taken, QDate(2026, 11, 1));
+    QCOMPARE(files.size(), 2);
+    QCOMPARE(files.first().taken, kDay2.date());
+    // ...and the copy is filed by its EXIF date, read from the disk; its sidecar goes with it.
+    const CardImporter::Result r = CardImporter::import(files, disk.path(), QString());
+    QVERIFY2(r.ok(), qPrintable(r.failures.join(QLatin1Char(';'))));
+    const QDir day(QDir(disk.path()).filePath(QStringLiteral("2026-11-01")));
+    QCOMPARE(r.folders, QStringList{day.path()});
+    QVERIFY(day.exists(QStringLiteral("IMG_1.JPG")));
+    QVERIFY(day.exists(QStringLiteral("IMG_1.xmp")));
+    QVERIFY(!QFileInfo::exists(QDir(disk.path()).filePath(QStringLiteral("2026-11-13"))));
+    QVERIFY(QDir(disk.path()).entryList({QStringLiteral("*.photolife-part")}, QDir::Files).isEmpty());
+}
+
+void TestCardImporter::newDayFoldersWaitForOrganise()
+{
+    QTemporaryDir card, disk;
+    writeFile(QDir(card.path()).filePath(QStringLiteral("DCIM/DSC_0001.NEF")), "raw one", kDay1);
+    writeFile(QDir(card.path()).filePath(QStringLiteral("DCIM/DSC_0002.NEF")), "raw two", kDay2);
+    // The 13th's folder is there already (catalogued, perhaps): left unmarked.
+    const QString existing = QDir(disk.path()).filePath(QStringLiteral("2026-11-13"));
+    QVERIFY(QDir().mkpath(existing));
+    const CardImporter::Result r =
+        CardImporter::import(CardImporter::survey(card.path(), disk.path()), disk.path(), QString());
+    QCOMPARE(r.copied, 2);
+    const QString made = QDir(disk.path()).filePath(QStringLiteral("2026-11-12"));
+    QVERIFY(pl::scan::FileScanner::isAwaitingOrganise(made));
+    QVERIFY(!pl::scan::FileScanner::isAwaitingOrganise(existing));
+    // A scan passes the new one by, and whatever's under it.
+    writeFile(QDir(made).filePath(QStringLiteral("Robin/DSC_0003.NEF")), "raw three", kDay1);
+    pl::scan::FileScanner scanner;
+    const auto captures = scanner.scan({disk.path()});
+    QCOMPARE(captures.size(), 1);
+    QCOMPARE(captures.first().baseName, QStringLiteral("DSC_0002"));
+}
+
+void TestCardImporter::aSidecarFollowsItsRenamedPhoto()
+{
+    QTemporaryDir card, disk;
+    writeFile(QDir(card.path()).filePath(QStringLiteral("DCIM/DSC_0001.NEF")), "from the card", kDay1);
+    writeFile(QDir(card.path()).filePath(QStringLiteral("DCIM/DSC_0001.NEF.xmp")), "<xmp/>", kDay1);
+    const QString folder = QDir(disk.path()).filePath(QStringLiteral("2026-11-12"));
+    writeFile(QDir(folder).filePath(QStringLiteral("DSC_0001.NEF")), "a different photo", kDay1);
+    const CardImporter::Result r =
+        CardImporter::import(CardImporter::survey(card.path(), disk.path()), disk.path(), QString());
+    QCOMPARE(r.copied, 2);
+    QVERIFY(QFileInfo::exists(QDir(folder).filePath(QStringLiteral("DSC_0001-2.NEF"))));
+    QVERIFY(QFileInfo::exists(QDir(folder).filePath(QStringLiteral("DSC_0001-2.NEF.xmp"))));
+    QVERIFY(!QFileInfo::exists(QDir(folder).filePath(QStringLiteral("DSC_0001.NEF.xmp"))));
 }
 
 void TestCardImporter::cancelStopsPartWay()
@@ -218,10 +269,7 @@ void TestCardImporter::anotherDestinationNeedsNoNewSurvey()
     const QDir c(card.path());
     writeFile(c.filePath(QStringLiteral("DCIM/DSC_0001.NEF")), "raw one", kDay1);
     writeFile(c.filePath(QStringLiteral("DCIM/DSC_0002.NEF")), "raw two", kDay2);
-    QList<int> steps;
-    QList<CardImporter::Source> files = CardImporter::survey(card.path(), disk.path(), nullptr,
-                                                             [&](int done, int total) { steps << done << total; });
-    QCOMPARE(steps, (QList<int>{0, 2, 1, 2}));   // each photo's date, as it's read
+    QList<CardImporter::Source> files = CardImporter::survey(card.path(), disk.path());
     QCOMPARE(CardImporter::import(files, disk.path(), QString()).copied, 2);
     // The same card, looked at against each destination's log in turn.
     CardImporter::markImported(files, disk.path());

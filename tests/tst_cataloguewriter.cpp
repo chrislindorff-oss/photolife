@@ -160,6 +160,7 @@ private slots:
     void changedFileIsRehashed();
     void renamedFileKeepsCaptureIdentity();
     void cancelledSyncCommitsNothing();
+    void othersCanWriteWhileItRuns();
     void writesGpsFromExif();
     void unchangedRescanKeepsExistingGps();
     void backfillsGpsForPreExistingUncheckedRendition();
@@ -173,6 +174,11 @@ private:
     std::unique_ptr<Database> m_db;
 
     int scalarInt(const QString &sql);
+    static int scalarIntOn(const QString &connection, const QString &sql)
+    {
+        QSqlQuery q(QSqlDatabase::database(connection, false));
+        return q.exec(sql) && q.next() ? q.value(0).toInt() : -1;
+    }
     QSqlQuery exec(const QString &sql);
 };
 
@@ -337,6 +343,43 @@ void TestCatalogueWriter::cancelledSyncCommitsNothing()
     QVERIFY(s.cancelled);
     QCOMPARE(scalarInt(QStringLiteral("SELECT COUNT(*) FROM capture")), 0);
     QCOMPARE(scalarInt(QStringLiteral("SELECT COUNT(*) FROM folder")), 0);
+}
+
+void TestCatalogueWriter::othersCanWriteWhileItRuns()
+{
+    // A scan runs in the background while you work: it commits as it goes,
+    // so another connection's write isn't shut out until it ends.
+    const QString root = m_tmp.filePath(QStringLiteral("Many"));
+    for (int i = 0; i < 160; ++i)
+        writeFile(QStringLiteral("%1/Photo %2.jpg").arg(root).arg(i), QByteArray::number(i));
+    Database db;
+    QVERIFY2(db.open(m_tmp.filePath(QStringLiteral("catalogue.db"))), qPrintable(db.error()));
+    {
+        QSqlDatabase other = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("other"));
+        other.setDatabaseName(m_tmp.filePath(QStringLiteral("catalogue.db")));
+        other.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=0"));   // no waiting: locked is a failure
+        QVERIFY(other.open());
+        FileScanner scanner;
+        const auto caps = scanner.scan({root});
+        QCOMPARE(caps.size(), 160);
+        int calls = 0, laterWrites = 0;
+        CatalogueWriter writer(db.connectionName());
+        writer.setCancelPredicate([&] {
+            QSqlQuery q(other);
+            const bool wrote = q.exec(QStringLiteral("BEGIN IMMEDIATE")) && q.exec(QStringLiteral("COMMIT"));
+            if (!wrote)
+                q.exec(QStringLiteral("ROLLBACK"));
+            if (++calls > 120 && wrote)
+                ++laterWrites;   // well after the scan's first write
+            return false;
+        });
+        const ScanSummary s = writer.sync(caps, {root});
+        QVERIFY2(s.ok(), qPrintable(s.error));
+        QVERIFY(laterWrites > 0);
+        QCOMPARE(scalarIntOn(db.connectionName(), QStringLiteral("SELECT COUNT(*) FROM capture")), 160);
+        other.close();
+    }
+    QSqlDatabase::removeDatabase(QStringLiteral("other"));
 }
 
 void TestCatalogueWriter::writesGpsFromExif()

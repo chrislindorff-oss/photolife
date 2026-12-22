@@ -25,6 +25,12 @@ public:
     static const QSet<QString> &imageExtensions();
     static const QSet<QString> &rawExtensions();
 
+    // A folder holding this file (Import from Card's new day folders) is
+    // skipped, with its subfolders, until Organise takes it away: its photos
+    // are catalogued once, when they've been organised.
+    static constexpr const char *kAwaitingOrganiseMarker = ".photolife-awaiting-organise";
+    static bool isAwaitingOrganise(const QString &dirPath);
+
     // File names and directory names skipped outright (case-insensitive).
     static bool isIgnoredFile(const QString &fileName);
     static bool isIgnoredDir(const QString &dirName);

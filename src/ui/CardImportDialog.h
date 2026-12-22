@@ -1,6 +1,7 @@
 #pragma once
 
 #include "organise/CardImporter.h"
+#include "ui/CardImportJob.h"
 
 #include <QDialog>
 #include <QList>
@@ -22,9 +23,8 @@ class Application;
 
 // Import from Card: choose the card (one with a DCIM folder is found by
 // itself) and where the photos go; it says what's on the card -- how many,
-// over which days, and how many came off before -- then copies the new ones
-// into a folder per day, each verified, and the card is left as it was.
-// importedFolders() then names the folders written to, oldest first.
+// over which days, and how many came off before. Import closes it: request()
+// is then what to copy, for a CardImportJob to do in the background.
 class CardImportDialog : public QDialog
 {
     Q_OBJECT
@@ -33,9 +33,7 @@ public:
     explicit CardImportDialog(Application &app, QWidget *parent = nullptr);
     ~CardImportDialog() override;
 
-    QStringList importedFolders() const { return m_folders; }
-
-    void reject() override;   // stops an import in progress first
+    const CardImportJob::Request &request() const { return m_request; }
 
 private:
     void chooseSource();
@@ -60,12 +58,10 @@ private:
     QList<organise::CardImporter::Source> m_files;
     int m_surveyGeneration = 0;
     bool m_surveying = false;
-    bool m_importing = false;
-    std::shared_ptr<std::atomic<bool>> m_cancel;
     std::shared_ptr<std::atomic<bool>> m_surveyCancel;   // the survey running
     QString m_surveyedSource;                            // what m_files is from
     QString m_markedDestination;                         // ...and whose log marked it
-    QStringList m_folders;
+    CardImportJob::Request m_request;
 };
 
 } // namespace pl

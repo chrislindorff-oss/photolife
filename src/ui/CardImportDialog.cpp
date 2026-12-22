@@ -111,8 +111,6 @@ CardImportDialog::CardImportDialog(Application &app, QWidget *parent) : QDialog(
 
 CardImportDialog::~CardImportDialog()
 {
-    if (m_cancel)
-        *m_cancel = true;
     if (m_surveyCancel)
         *m_surveyCancel = true;
 }
@@ -150,7 +148,7 @@ void CardImportDialog::destinationChanged()
     if (dest == m_markedDestination)
         return;
     m_markedDestination = dest;
-    if (m_surveying || m_importing) {
+    if (m_surveying) {
         updateButtons();   // the running survey reads the new destination's log when it's done
         return;
     }
@@ -162,8 +160,6 @@ void CardImportDialog::survey()
 {
     const QString source = m_source->currentData().toString();
     const QString dest = QDir::fromNativeSeparators(m_destination->text().trimmed());
-    if (m_importing)
-        return;
     // A survey of another source still going: stop it (it's reading the card).
     if (m_surveyCancel)
         *m_surveyCancel = true;
@@ -178,25 +174,14 @@ void CardImportDialog::survey()
         return;
     }
     m_surveying = true;
-    m_summary->setText(tr("Reading the date of each photo on %1, to sort them into a folder per day. "
-                          "<b>Import</b> is available once that's done — on a full card it can take a minute or "
-                          "two. <b>Cancel</b> stops it.")
-                           .arg(QDir::toNativeSeparators(source).toHtmlEscaped()));
+    m_summary->setText(tr("Looking at what's on %1…").arg(QDir::toNativeSeparators(source).toHtmlEscaped()));
     m_again->hide();
-    m_progress->setRange(0, 0);   // busy until the photos are counted
-    m_progress->setFormat(tr("%v of %m photos read"));
+    m_progress->setRange(0, 0);   // busy: it's only a listing, so quick
     m_progress->show();
     updateButtons();
     m_surveyCancel = std::make_shared<std::atomic<bool>>(false);
     auto cancel = m_surveyCancel;
     auto *watcher = new QFutureWatcher<QList<CardImporter::Source>>(this);
-    connect(watcher, &QFutureWatcher<QList<CardImporter::Source>>::progressValueChanged, this,
-            [this, watcher, generation](int done) {
-                if (generation != m_surveyGeneration || watcher->progressMaximum() <= 0)
-                    return;
-                m_progress->setRange(0, watcher->progressMaximum());
-                m_progress->setValue(done);
-            });
     connect(watcher, &QFutureWatcher<QList<CardImporter::Source>>::finished, this, [this, watcher, generation] {
         watcher->deleteLater();
         if (generation != m_surveyGeneration)
@@ -211,16 +196,13 @@ void CardImportDialog::survey()
         showSurvey();
     });
     watcher->setFuture(QtConcurrent::run([source, dest, cancel](QPromise<QList<CardImporter::Source>> &promise) {
-        promise.addResult(CardImporter::survey(source, dest, cancel.get(), [&promise](int done, int total) {
-            promise.setProgressRange(0, total);
-            promise.setProgressValue(done);
-        }));
+        promise.addResult(CardImporter::survey(source, dest, cancel.get()));
     }));
 }
 
 void CardImportDialog::showSurvey()
 {
-    if (m_surveying || m_importing)
+    if (m_surveying)
         return;
     if (m_source->currentData().toString().isEmpty()) {
         updateButtons();
@@ -248,7 +230,9 @@ void CardImportDialog::showSurvey()
             line += tr(", %n imported before", nullptr, it.value().second);
         lines << line;
     }
-    QString text = tr("%n file(s) on the card, taken on %1 day(s):", nullptr, int(m_files.size())).arg(days.size());
+    QString text = tr("%n file(s) on the card, taken on %1 day(s) by their dates on the card (each photo's "
+                      "own date taken decides in the end):", nullptr, int(m_files.size()))
+                       .arg(days.size());
     const int shown = 8;
     text += QStringLiteral("<br>") + lines.mid(0, shown).join(QStringLiteral("<br>"));
     if (lines.size() > shown)
@@ -268,7 +252,7 @@ void CardImportDialog::updateButtons()
     ok->setText(m_surveying ? tr("Reading the Card…")
                 : toCopy > 0 ? tr("Import %n File(s)", nullptr, toCopy)
                              : tr("Import"));
-    ok->setEnabled(!m_surveying && !m_importing && toCopy > 0
+    ok->setEnabled(!m_surveying && toCopy > 0
                    && !m_destination->text().trimmed().isEmpty());
 }
 
@@ -284,74 +268,12 @@ void CardImportDialog::startImport()
         return;
     }
     m_app.settings().setCardImportFolder(dest);
-    m_importing = true;
-    m_cancel = std::make_shared<std::atomic<bool>>(false);
-    m_progress->setRange(0, 0);
-    m_progress->setFormat(tr("%v of %m copied"));
-    m_progress->show();
-    m_buttons->button(QDialogButtonBox::Cancel)->setText(tr("Stop"));
-    updateButtons();
-    const QList<CardImporter::Source> files = m_files;
-    const QString name = m_name->text();
-    const bool again = m_again->isChecked();
-    auto cancel = m_cancel;
-    auto *watcher = new QFutureWatcher<CardImporter::Result>(this);
-    connect(watcher, &QFutureWatcher<CardImporter::Result>::progressRangeChanged, m_progress, &QProgressBar::setRange);
-    connect(watcher, &QFutureWatcher<CardImporter::Result>::progressValueChanged, m_progress, &QProgressBar::setValue);
-    connect(watcher, &QFutureWatcher<CardImporter::Result>::finished, this, [this, watcher] {
-        watcher->deleteLater();
-        const CardImporter::Result r = watcher->result();
-        m_importing = false;
-        m_progress->hide();
-        m_buttons->button(QDialogButtonBox::Cancel)->setText(tr("Close"));
-        m_folders = r.folders;
-        QString text = tr("Copied %n file(s)", nullptr, r.copied);
-        if (r.skipped > 0)
-            text += tr(", skipped %n already imported", nullptr, r.skipped);
-        text += QLatin1Char('.');
-        if (r.cancelled)
-            text += QLatin1Char(' ') + tr("Stopped before the end: importing again carries on where it stopped.");
-        if (!r.failures.isEmpty()) {
-            QMessageBox::warning(this, windowTitle(),
-                                 tr("%n file(s) couldn't be copied, and are still only on the card:\n\n%1",
-                                    nullptr, int(r.failures.size()))
-                                     .arg(r.failures.mid(0, 12).join(QLatin1Char('\n'))));
-        }
-        if (r.copied > 0 && !r.cancelled && r.failures.isEmpty()) {
-            QDialog::accept();
-            return;
-        }
-        m_summary->setText(text);
-        if (r.copied > 0) {
-            // Something came off: Organise can still open it.
-            m_buttons->button(QDialogButtonBox::Ok)->setText(tr("Open in Organise"));
-            m_buttons->button(QDialogButtonBox::Ok)->setEnabled(true);
-            disconnect(m_buttons, &QDialogButtonBox::accepted, this, nullptr);
-            connect(m_buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-        }
-    });
-    watcher->setFuture(QtConcurrent::run([files, dest, name, again, cancel](QPromise<CardImporter::Result> &promise) {
-        promise.setProgressRange(0, 0);
-        promise.addResult(CardImporter::import(files, dest, name, again,
-                                               [&promise](int done, int total) {
-                                                   promise.setProgressRange(0, total);
-                                                   promise.setProgressValue(done);
-                                               },
-                                               cancel.get()));
-    }));
-}
-
-void CardImportDialog::reject()
-{
-    if (m_importing) {
-        if (QMessageBox::question(this, windowTitle(),
-                                  tr("Stop the import? What has been copied so far stays, and importing again "
-                                     "carries on from there."))
-            == QMessageBox::Yes && m_cancel)
-            *m_cancel = true;
-        return;
-    }
-    QDialog::reject();
+    m_request.files = m_files;
+    m_request.source = m_source->currentData().toString();
+    m_request.destination = dest;
+    m_request.folderName = m_name->text();
+    m_request.again = m_again->isChecked();
+    QDialog::accept();   // it's copied in the background (CardImportJob)
 }
 
 } // namespace pl

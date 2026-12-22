@@ -50,6 +50,11 @@ bool FileScanner::isIgnoredFile(const QString &fileName)
     return ignoredExts.contains(QFileInfo(fileName).suffix().toLower());
 }
 
+bool FileScanner::isAwaitingOrganise(const QString &dirPath)
+{
+    return QFileInfo::exists(QDir(dirPath).filePath(QLatin1String(kAwaitingOrganiseMarker)));
+}
+
 bool FileScanner::isIgnoredDir(const QString &dirName)
 {
     if (dirName.isEmpty() || dirName.startsWith(QLatin1Char('.')))
@@ -90,6 +95,9 @@ void FileScanner::scanDir(const QString &dirPath)
     if (canonical.isEmpty() || m_visitedDirs.contains(canonical))
         return;
     m_visitedDirs.insert(canonical);
+
+    if (isAwaitingOrganise(dirPath))
+        return;   // imported, not organised yet
 
     ++m_stats.foldersSeen;
     m_stats.currentDir = dirPath;

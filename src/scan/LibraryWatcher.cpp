@@ -31,9 +31,31 @@ void LibraryWatcher::setDebounceInterval(int milliseconds)
     m_debounce.setInterval(milliseconds);
 }
 
-void LibraryWatcher::onChanged(const QString &)
+void LibraryWatcher::onChanged(const QString &path)
 {
+    if (isIgnored(path))
+        return;
     m_debounce.start();
+}
+
+void LibraryWatcher::ignoreUnder(const QString &folder)
+{
+    m_ignored << QDir::cleanPath(folder);
+}
+
+void LibraryWatcher::stopIgnoring(const QString &folder)
+{
+    m_ignored.removeOne(QDir::cleanPath(folder));
+}
+
+bool LibraryWatcher::isIgnored(const QString &path) const
+{
+    const QString clean = QDir::cleanPath(path);
+    for (const QString &folder : m_ignored) {
+        if (clean == folder || clean.startsWith(folder + QLatin1Char('/')))
+            return true;
+    }
+    return false;
 }
 
 void LibraryWatcher::refresh()

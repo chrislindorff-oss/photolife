@@ -163,6 +163,9 @@ bool Database::open(const CatalogueDescriptor &descriptor, const ProgressCallbac
 
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
         db.setDatabaseName(path);
+        // A scan writes on its own connection while you work: a write that
+        // meets one of its short transactions waits for it rather than failing.
+        db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=15000"));
         if (!db.open())
             return fail(QStringLiteral("Cannot open %1").arg(path), db.lastError().text());
 
