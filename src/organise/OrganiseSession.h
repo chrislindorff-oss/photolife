@@ -162,9 +162,11 @@ public:
     QList<int> bestShots() const;             // in order
 
     // Gives shot `i` a location (Set Location on Map), written straight into
-    // its files (geo::GeotagWriter: the JPEG, a RAW's sidecar -- which then
-    // moves with it -- and the RAW itself with `intoRaw`), and kept here.
-    geo::GeotagWriter::Result setLocation(int i, double latitude, double longitude, bool intoRaw);
+    // its files (geo::GeotagWriter: the JPEG, and for a RAW its sidecar --
+    // which then moves with it -- and/or the RAW itself, as `rawMode` says),
+    // and kept here.
+    geo::GeotagWriter::Result setLocation(int i, double latitude, double longitude,
+                                          geo::GeotagWriter::RawMode rawMode);
 
     // Takes shot `i`'s location out of its files again (Remove Location):
     // geo::GeotagWriter::clearShot(). What's still there afterwards (inside a

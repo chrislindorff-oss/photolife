@@ -414,13 +414,14 @@ void OrganiseSession::refreshFileStats(int i)
     m_items[i].mtime = first.lastModified().toSecsSinceEpoch();
 }
 
-geo::GeotagWriter::Result OrganiseSession::setLocation(int i, double latitude, double longitude, bool intoRaw)
+geo::GeotagWriter::Result OrganiseSession::setLocation(int i, double latitude, double longitude,
+                                                        geo::GeotagWriter::RawMode rawMode)
 {
     if (i < 0 || i >= count())
         return {};
     Item &item = m_items[i];
     geo::GeotagWriter::Result result = geo::GeotagWriter::writeShot(
-        item.files.mid(0, item.kinds.size()), item.baseName, latitude, longitude, intoRaw);
+        item.files.mid(0, item.kinds.size()), item.baseName, latitude, longitude, rawMode);
     if (!result.createdSidecar.isEmpty() && !item.files.contains(result.createdSidecar))
         item.files << result.createdSidecar;   // it moves with the shot
     // What the files now hold: read back, so the place shown is the one written.

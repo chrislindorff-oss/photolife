@@ -501,7 +501,7 @@ void TestOrganise::locationIsWrittenAndKeptWithTheShot()
     QVERIFY(s.saveProgress());
     for (int i = 0; i < 3; ++i) {
         QVERIFY(!s.items().at(i).hasGps());
-        QVERIFY(s.setLocation(i, -25.954, 153.105, false).ok());
+        QVERIFY(s.setLocation(i, -25.954, 153.105, geo::GeotagWriter::RawMode::Sidecar).ok());
         QVERIFY(s.items().at(i).hasGps());
         QVERIFY(std::abs(*s.items().at(i).latitude - -25.954) < 1e-5);
     }
@@ -719,7 +719,7 @@ void TestOrganise::locationCanBeRemovedAgain()
     const QByteArray rawBefore = raw.readAll();
     raw.close();
     for (int i = 0; i < 3; ++i)
-        QVERIFY(s.setLocation(i, -25.954, 153.105, false).ok());
+        QVERIFY(s.setLocation(i, -25.954, 153.105, geo::GeotagWriter::RawMode::Sidecar).ok());
     const QDateTime taken = s.items().at(0).taken;
     for (int i = 0; i < 3; ++i) {
         QVERIFY(s.items().at(i).hasGps());
@@ -747,7 +747,7 @@ void TestOrganise::locationCanBeRemovedAgain()
         QVERIFY(!again.items().at(i).hasGps());
     QCOMPARE(again.nameAt(0), QStringLiteral("Bar-shouldered Dove"));
     // ...and one can be set again.
-    QVERIFY(again.setLocation(0, 51.5, -0.1278, false).ok());
+    QVERIFY(again.setLocation(0, 51.5, -0.1278, geo::GeotagWriter::RawMode::Sidecar).ok());
     QVERIFY(std::abs(*again.items().at(0).latitude - 51.5) < 1e-5);
 }
 

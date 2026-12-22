@@ -130,13 +130,25 @@ GeotagDialog::GeotagDialog(Application &app, const QList<Photo> &photos, const Q
     m_replace = new QCheckBox(tr("Replace the location %n photo(s) already have", nullptr, located), this);
     m_replace->setChecked(true);
     m_replace->setVisible(located > 0);
-    m_intoRaw = new QCheckBox(tr("Also write it into the RAW files themselves"), this);
-    m_intoRaw->setToolTip(tr("A RAW's location always goes into an .xmp sidecar beside it. This "
-                             "also writes it into NEF, CR2, ARW, DNG, ORF, PEF and RW2 files, "
-                             "through a copy that replaces the original only once it reads back "
-                             "intact (not CR3 or RAF)."));
-    m_intoRaw->setChecked(m_app.settings().geotagWriteIntoRaw());
-    m_intoRaw->setVisible(anyRaw);
+    using RawMode = geo::GeotagWriter::RawMode;
+    m_rawMode = new QComboBox(this);
+    m_rawMode->addItem(tr("In an .xmp sidecar file only"), int(RawMode::Sidecar));
+    m_rawMode->addItem(tr("In an .xmp sidecar and inside the RAW"), int(RawMode::SidecarAndRaw));
+    m_rawMode->addItem(tr("Inside the RAW only (no .xmp file)"), int(RawMode::RawOnly));
+    m_rawMode->setToolTip(tr("Where a RAW photo's location is saved. Inside the RAW works for NEF, "
+                             "CR2, ARW, DNG, ORF, PEF and RW2 (not CR3 or RAF), through a copy that "
+                             "replaces the original only once it reads back intact.\n\n"
+                             "Inside the RAW only: no new .xmp file is made. One the photo already "
+                             "has is updated only if it already holds a location, so it can't "
+                             "contradict the RAW."));
+    m_rawMode->setCurrentIndex(m_rawMode->findData(int(
+        geo::GeotagWriter::rawMode(m_app.settings().geotagWriteIntoRaw(), m_app.settings().geotagRawSidecar()))));
+    m_rawRow = new QWidget(this);
+    auto *rawLayout = new QHBoxLayout(m_rawRow);
+    rawLayout->setContentsMargins(0, 0, 0, 0);
+    rawLayout->addWidget(new QLabel(tr("Save a RAW's location:"), m_rawRow));
+    rawLayout->addWidget(m_rawMode, 1);
+    m_rawRow->setVisible(anyRaw);
 
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_buttons->button(QDialogButtonBox::Ok)
@@ -150,7 +162,7 @@ GeotagDialog::GeotagDialog(Application &app, const QList<Photo> &photos, const Q
     right->addWidget(m_map, 1);
     right->addWidget(m_place);
     right->addWidget(m_replace);
-    right->addWidget(m_intoRaw);
+    right->addWidget(m_rawRow);
 
     auto *columns = new QHBoxLayout;
     columns->addLayout(left, 2);
@@ -291,12 +303,14 @@ double GeotagDialog::longitude() const
 
 bool GeotagDialog::replaceExisting() const
 {
-    return m_replace->isVisible() ? m_replace->isChecked() : true;
+    // isVisibleTo, not isVisible: these are asked after exec(), once the
+    // dialog is hidden and isVisible() is false for everything in it.
+    return m_replace->isVisibleTo(this) ? m_replace->isChecked() : true;
 }
 
-bool GeotagDialog::writeIntoRaw() const
+geo::GeotagWriter::RawMode GeotagDialog::rawMode() const
 {
-    return m_intoRaw->isVisible() && m_intoRaw->isChecked();
+    return geo::GeotagWriter::RawMode(m_rawMode->currentData().toInt());
 }
 
 void GeotagDialog::accept()
@@ -304,8 +318,12 @@ void GeotagDialog::accept()
     if (!m_map->hasPin() || !m_userPlaced)
         return;
     m_app.settings().setGeotagLastView(latitude(), longitude(), m_map->zoom());
-    if (m_intoRaw->isVisible())
-        m_app.settings().setGeotagWriteIntoRaw(m_intoRaw->isChecked());
+    if (m_rawRow->isVisibleTo(this)) {
+        const auto mode = rawMode();
+        m_app.settings().setGeotagWriteIntoRaw(mode != geo::GeotagWriter::RawMode::Sidecar);
+        if (mode != geo::GeotagWriter::RawMode::Sidecar)
+            m_app.settings().setGeotagRawSidecar(mode == geo::GeotagWriter::RawMode::SidecarAndRaw);
+    }
     QDialog::accept();
 }
 

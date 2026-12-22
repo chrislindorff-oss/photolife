@@ -11,6 +11,7 @@
 
 #include <QPointF>
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -149,7 +150,7 @@ GeotagWriter::Result GeotagWriter::clearShot(const QStringList &renditions, cons
             QString error;
             if (!intoRaw || !canWriteIntoRaw(path))
                 out.failures << QStringLiteral("%1: the location is inside the RAW file itself, which is only "
-                                               "changed when \"Also write it into the RAW files\" is on in "
+                                               "changed when \"Save a RAW's location\" is set to inside the RAW in "
                                                "Set Location on Map").arg(name);
             else if (!removeFromRaw(path, &error))
                 out.failures << QStringLiteral("%1: %2").arg(name, error);
@@ -166,7 +167,7 @@ GeotagWriter::Result GeotagWriter::clearShot(const QStringList &renditions, cons
 }
 
 GeotagWriter::Result GeotagWriter::writeShot(const QStringList &renditions, const QString &baseName,
-                                             double latitude, double longitude, bool intoRaw)
+                                             double latitude, double longitude, RawMode rawMode)
 {
     Result out;
     bool needsSidecar = false;
@@ -183,13 +184,22 @@ GeotagWriter::Result GeotagWriter::writeShot(const QStringList &renditions, cons
             else
                 out.failures << QStringLiteral("%1: %2").arg(name, error);
         } else if (isRaw(path)) {
-            needsSidecar = true;
+            if (rawMode != RawMode::RawOnly)
+                needsSidecar = true;
+            if (rawMode == RawMode::Sidecar)
+                continue;
             QString error;
-            if (intoRaw && canWriteIntoRaw(path) && !writeIntoRaw(path, latitude, longitude, &error))
+            if (!canWriteIntoRaw(path)) {
+                if (rawMode == RawMode::RawOnly)
+                    out.failures << QStringLiteral("%1: this kind of RAW can't hold a location, so it needs "
+                                                   "an .xmp sidecar").arg(name);
+            } else if (!writeIntoRaw(path, latitude, longitude, &error)) {
                 out.failures << QStringLiteral("%1: %2").arg(name, error);
+            }
         }
     }
-    if (!needsSidecar || renditions.isEmpty())
+    const bool anyRaw = std::any_of(renditions.cbegin(), renditions.cend(), isRaw);
+    if (!anyRaw || renditions.isEmpty())
         return out;
 
     // Every sidecar the shot already has, else a new one by its base name.
@@ -202,7 +212,13 @@ GeotagWriter::Result GeotagWriter::writeShot(const QStringList &renditions, cons
         if (QFileInfo::exists(path + QStringLiteral(".xmp")))
             sidecars << path + QStringLiteral(".xmp");
     }
-    if (sidecars.isEmpty()) {
+    if (!needsSidecar) {
+        // The RAW holds it: a sidecar is touched only so that an old location
+        // in it doesn't contradict the new one.
+        sidecars.erase(std::remove_if(sidecars.begin(), sidecars.end(),
+                                      [](const QString &s) { return !scan::readXmpGps(s).hasGps(); }),
+                       sidecars.end());
+    } else if (sidecars.isEmpty()) {
         sidecars << shared;
         out.createdSidecar = shared;
     }

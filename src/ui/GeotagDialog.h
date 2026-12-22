@@ -1,5 +1,7 @@
 #pragma once
 
+#include "geo/GeotagWriter.h"
+
 #include <QDateTime>
 #include <QDialog>
 #include <QList>
@@ -65,7 +67,9 @@ public:
     double longitude() const;
     // Whether the photos that already have a location get this one instead.
     bool replaceExisting() const;
-    bool writeIntoRaw() const;
+    // Where a RAW's location goes: the choice shown (and saved), or the saved
+    // one when there are no RAWs.
+    geo::GeotagWriter::RawMode rawMode() const;
 
     // "-25.954, 153.105", "-25.954 153.105" or "25.954 S, 153.105 E", as maps
     // copy them; nullopt when it isn't a coordinate pair.
@@ -106,7 +110,8 @@ private:
     QTimer *m_placeTimer = nullptr;
     int m_placeRequest = 0;         // the latest lookup: earlier answers are dropped
     QCheckBox *m_replace = nullptr;
-    QCheckBox *m_intoRaw = nullptr;
+    QWidget *m_rawRow = nullptr;     // "RAW files: [where]", only with RAWs
+    QComboBox *m_rawMode = nullptr;  // data: int(GeotagWriter::RawMode)
     QDialogButtonBox *m_buttons = nullptr;
 };
 

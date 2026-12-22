@@ -202,8 +202,8 @@ known from your library's photos appear at once, even offline).</p>
       <b>Remove Location&hellip;</b>. After you confirm, the GPS position is taken out of
       the JPEG and out of a RAW's <i>.xmp</i> sidecar (the sidecar stays, with anything
       else it holds), and the GEO mark goes. A location held inside a RAW file itself is
-      removed only when <b>Also write it into the RAW files</b> is on in Set Location on
-      Map; otherwise you're told which files still have one. It can't be undone, so a
+      removed only when <b>Save a RAW's location</b> in Set Location on Map is set to one
+      of the &ldquo;inside the RAW&rdquo; choices; otherwise you're told which files still have one. It can't be undone, so a
       position the camera or phone recorded is gone for good.</li>
   <li><b>Bursts and choosing the sharpest.</b> Photos taken within 2 seconds of each other
       are a burst: a bar joins them along the foot of their cells, and once PhotoLife has
@@ -1267,11 +1267,14 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       gets it in an <i>.xmp</i> sidecar beside it &mdash; its existing one (Lightroom's
       <i>DSC_1234.xmp</i> or darktable's <i>DSC_1234.NEF.xmp</i>) or a new
       <i>DSC_1234.xmp</i>, which moves with the photo when organised; Lightroom,
-      darktable and PhotoLife's own scan read it. The RAW itself isn't changed unless you
-      tick <b>Also write it into the RAW files themselves</b> (remembered): then NEF, CR2,
-      ARW, DNG, ORF, PEF and RW2 files get it too, written into a copy that replaces the
-      original only once it reads back with the same date, camera and the new location
-      (never CR3 or RAF). In the library the catalogue is updated as well, and photos
+      darktable and PhotoLife's own scan read it. <b>Save a RAW's location</b> (remembered,
+      and used by Paste Location and GPX too) chooses: <b>in an .xmp sidecar file only</b>
+      (the RAW isn't changed), <b>in an .xmp sidecar and inside the RAW</b>, or <b>inside the
+      RAW only (no .xmp file)</b>. Inside the RAW, NEF, CR2, ARW, DNG, ORF, PEF and RW2 files
+      get it, written into a copy that replaces the original only once it reads back with the
+      same date, camera and the new location (never CR3 or RAF, which need a sidecar). With
+      inside the RAW only, no new sidecar is made, and one the photo already has is updated
+      only if it already holds a location, so the two never disagree. In the library the catalogue is updated as well, and photos
       kept online only have it in the catalogue alone.</li>
   <li><b>Copy Location</b> and <b>Paste Location</b> (right-click photos in the library or
       Upload Observations) give photos the location of another: copy it from a photo with

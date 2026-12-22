@@ -1016,6 +1016,16 @@ void Settings::setGeotagWriteIntoRaw(bool on)
     m_settings.setValue(QStringLiteral("geotag/writeIntoRaw"), on);
 }
 
+bool Settings::geotagRawSidecar() const
+{
+    return m_settings.value(QStringLiteral("geotag/rawSidecar"), true).toBool();
+}
+
+void Settings::setGeotagRawSidecar(bool on)
+{
+    m_settings.setValue(QStringLiteral("geotag/rawSidecar"), on);
+}
+
 bool Settings::mapSatellite() const
 {
     return m_settings.value(QStringLiteral("map/satellite"), false).toBool();

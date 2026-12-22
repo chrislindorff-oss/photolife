@@ -3,6 +3,7 @@
 #include "catalogue/UntreedMatchStore.h"
 #include "coverage/CoverageCalculator.h"
 #include "coverage/LifeList.h"
+#include "geo/GeotagWriter.h"
 #include "geo/SavedPlaces.h"
 #include "libsync/PhotoSyncService.h"
 #include "settings/Settings.h"
@@ -434,10 +435,12 @@ private:
     // photos that have a location alone unless the user says otherwise.
     void copyLocation(int captureId);
     bool pasteLocation(const QList<int> &captureIds);
+    // Where a RAW's location goes, as last chosen in Set Location on Map.
+    geo::GeotagWriter::RawMode savedRawMode() const;
     // `each`: a position per capture (x = latitude, y = longitude) instead of
     // lat/lon for all; captures missing from it are left.
     int applyCoordinates(const QList<InatMatchTarget> &targets, double lat, double lon, bool replace,
-                         bool intoRaw, const QString &title, const QHash<int, QPointF> *each = nullptr);
+                         geo::GeotagWriter::RawMode rawMode, const QString &title, const QHash<int, QPointF> *each = nullptr);
     // Create Geotag from GPX… for library photos.
     void geotagFromGpx(const QList<int> &captureIds);
     void setLocationOnMap(QListView *grid);

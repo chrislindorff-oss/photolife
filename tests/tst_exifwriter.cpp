@@ -80,6 +80,7 @@ private slots:
     void safeWriteLeavesNoTempFileBehindOnFailure();
     void sidecarGpsIsWrittenAndReadBack();
     void locationGoesIntoJpegAndRawSidecar();
+    void rawOnlyMakesNoSidecar();
     void rawWriteIsVerifiedAndKeepsTheOriginalOnFailure();
 };
 
@@ -264,7 +265,8 @@ void TestExifWriter::locationGoesIntoJpegAndRawSidecar()
     const QByteArray rawBefore = contents(nef);
 
     const geo::GeotagWriter::Result r =
-        geo::GeotagWriter::writeShot({nef, jpeg}, QStringLiteral("DSC_0001"), -25.954, 153.105, false);
+        geo::GeotagWriter::writeShot({nef, jpeg}, QStringLiteral("DSC_0001"), -25.954, 153.105,
+                                     geo::GeotagWriter::RawMode::Sidecar);
     QVERIFY2(r.ok(), qPrintable(r.failures.join(QLatin1Char('\n'))));
     // The JPEG has it, and keeps its date.
     const scan::ExifData exif = scan::readJpegExif(jpeg);
@@ -280,11 +282,52 @@ void TestExifWriter::locationGoesIntoJpegAndRawSidecar()
     QVERIFY(QFile::remove(r.createdSidecar));
     QVERIFY(writeSidecarRating(nef + QStringLiteral(".xmp"), 3));
     const geo::GeotagWriter::Result again =
-        geo::GeotagWriter::writeShot({nef}, QStringLiteral("DSC_0001"), 1.0, 2.0, false);
+        geo::GeotagWriter::writeShot({nef}, QStringLiteral("DSC_0001"), 1.0, 2.0, geo::GeotagWriter::RawMode::Sidecar);
     QVERIFY(again.ok());
     QVERIFY(again.createdSidecar.isEmpty());
     QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("DSC_0001.xmp"))));
     QVERIFY(qAbs(*scan::readXmpGps(nef + QStringLiteral(".xmp")).latitude - 1.0) < 1e-6);
+}
+
+void TestExifWriter::rawOnlyMakesNoSidecar()
+{
+    using RawMode = geo::GeotagWriter::RawMode;
+    QCOMPARE(geo::GeotagWriter::rawMode(false, false), RawMode::Sidecar);
+    QCOMPARE(geo::GeotagWriter::rawMode(true, true), RawMode::SidecarAndRaw);
+    QCOMPARE(geo::GeotagWriter::rawMode(true, false), RawMode::RawOnly);
+
+    QTemporaryDir dir;
+    const QString nef = dir.filePath(QStringLiteral("DSC_0001.NEF"));
+    writeFile(nef, tinyTiffRaw(), QDateTime::currentDateTime().addDays(-3));
+
+    // Inside the RAW, and no sidecar made.
+    geo::GeotagWriter::Result r =
+        geo::GeotagWriter::writeShot({nef}, QStringLiteral("DSC_0001"), -25.954, 153.105, RawMode::RawOnly);
+    QVERIFY2(r.ok(), qPrintable(r.failures.join(QLatin1Char('\n'))));
+    QVERIFY(r.createdSidecar.isEmpty());
+    QVERIFY(qAbs(*scan::readTiffExif(nef).latitude - -25.954) < 1e-5);
+    QCOMPARE(QDir(dir.path()).entryList(QDir::Files), QStringList{QStringLiteral("DSC_0001.NEF")});
+
+    // A sidecar without a location is left alone...
+    const QString sidecar = dir.filePath(QStringLiteral("DSC_0001.xmp"));
+    QVERIFY(writeSidecarRating(sidecar, 3));
+    const QByteArray rated = contents(sidecar);
+    r = geo::GeotagWriter::writeShot({nef}, QStringLiteral("DSC_0001"), 1.0, 2.0, RawMode::RawOnly);
+    QVERIFY(r.ok());
+    QCOMPARE(contents(sidecar), rated);
+    // ...and one holding an old location gets the new one, not to contradict the RAW.
+    QVERIFY(writeSidecarGps(sidecar, 10.0, 20.0));
+    r = geo::GeotagWriter::writeShot({nef}, QStringLiteral("DSC_0001"), 3.0, 4.0, RawMode::RawOnly);
+    QVERIFY(r.ok());
+    QVERIFY(qAbs(*scan::readXmpGps(sidecar).latitude - 3.0) < 1e-6);
+    QVERIFY(qAbs(*scan::readTiffExif(nef).latitude - 3.0) < 1e-5);
+
+    // A RAW that can't hold it is a failure, not a sidecar.
+    const QString cr3 = dir.filePath(QStringLiteral("IMG_0001.CR3"));
+    writeFile(cr3, QByteArray("not really a CR3"), QDateTime::currentDateTime());
+    r = geo::GeotagWriter::writeShot({cr3}, QStringLiteral("IMG_0001"), 1.0, 2.0, RawMode::RawOnly);
+    QCOMPARE(r.failures.size(), 1);
+    QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("IMG_0001.xmp"))));
 }
 
 void TestExifWriter::rawWriteIsVerifiedAndKeepsTheOriginalOnFailure()

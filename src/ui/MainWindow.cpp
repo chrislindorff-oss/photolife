@@ -4340,7 +4340,8 @@ void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, boo
     int located = 0;
     if (dialog.applyCoordinates() && chosen->latitude && chosen->longitude)
         located = applyCoordinates(targets, *chosen->latitude, *chosen->longitude,
-                                   dialog.replaceExistingCoordinates(), false, tr("Match with iNat Observation"));
+                                   dialog.replaceExistingCoordinates(), geo::GeotagWriter::RawMode::Sidecar,
+                                   tr("Match with iNat Observation"));
     // Renaming goes with the species: done once it's set (and its old name
     // learnt), after the coordinates were written into the files as named.
     QString renameTo;
@@ -4358,8 +4359,14 @@ void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, boo
                              8000);
 }
 
+geo::GeotagWriter::RawMode MainWindow::savedRawMode() const
+{
+    return geo::GeotagWriter::rawMode(m_app.settings().geotagWriteIntoRaw(), m_app.settings().geotagRawSidecar());
+}
+
 int MainWindow::applyCoordinates(const QList<InatMatchTarget> &targets, double lat, double lon,
-                                 bool replace, bool intoRaw, const QString &title, const QHash<int, QPointF> *each)
+                                 bool replace, geo::GeotagWriter::RawMode rawMode, const QString &title,
+                                 const QHash<int, QPointF> *each)
 {
     QSqlDatabase db = QSqlDatabase::database(m_app.database().connectionName(), false);
     QStringList failures;
@@ -4389,7 +4396,7 @@ int MainWindow::applyCoordinates(const QList<InatMatchTarget> &targets, double l
         }
         if (!renditions.isEmpty()) {
             const geo::GeotagWriter::Result written = geo::GeotagWriter::writeShot(
-                renditions, QFileInfo(renditions.first()).completeBaseName(), setLat, setLon, intoRaw);
+                renditions, QFileInfo(renditions.first()).completeBaseName(), setLat, setLon, rawMode);
             failures << written.failures;
             // What's now actually in a JPEG, to the precision EXIF keeps.
             for (const QString &path : std::as_const(renditions)) {
@@ -4485,7 +4492,7 @@ void MainWindow::geotagFromGpx(const QList<int> &captureIds)
             return;
         replace = box.clickedButton() == replaceButton;
     }
-    const int done = applyCoordinates(targets, 0, 0, replace, m_app.settings().geotagWriteIntoRaw(), title, &positions);
+    const int done = applyCoordinates(targets, 0, 0, replace, savedRawMode(), title, &positions);
     const int left = int(captureIds.size()) - int(positions.size());
     statusBar()->showMessage(left > 0 ? tr("Set the location of %n photo(s) from the GPX track; %1 weren't on it.", nullptr, done)
                                             .arg(left)
@@ -4568,7 +4575,7 @@ bool MainWindow::setLocationOnMap(const QList<int> &captureIds)
     if (dialog.exec() != QDialog::Accepted)
         return false;
     const int done = applyCoordinates(targets, dialog.latitude(), dialog.longitude(), dialog.replaceExisting(),
-                                      dialog.writeIntoRaw(), tr("Set Location on Map"));
+                                      dialog.rawMode(), tr("Set Location on Map"));
     statusBar()->showMessage(tr("Set the location of %n photo(s).", nullptr, done), 6000);
     return done > 0;
 }
@@ -4646,7 +4653,7 @@ bool MainWindow::pasteLocation(const QList<int> &captureIds)
         else if (!keep || box.clickedButton() != keep)
             return false;
     }
-    const int done = applyCoordinates(targets, at->y(), at->x(), replace, m_app.settings().geotagWriteIntoRaw(), title);
+    const int done = applyCoordinates(targets, at->y(), at->x(), replace, savedRawMode(), title);
     statusBar()->showMessage(done == 1 ? tr("Pasted the location onto 1 photo.")
                                        : tr("Pasted the location onto %1 photos.").arg(done),
                              6000);

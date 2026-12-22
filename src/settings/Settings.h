@@ -306,6 +306,10 @@ public:
     int tileCacheLimitMb() const;
     void setTileCacheLimitMb(int megabytes);
     void setGeotagWriteIntoRaw(bool on);
+    // With the location written into RAW files: whether it also goes into an
+    // .xmp sidecar (off: inside the RAW only). See GeotagWriter::RawMode.
+    bool geotagRawSidecar() const;
+    void setGeotagRawSidecar(bool on);
     // Every map's base layer: aerial photos (Esri) rather than the street map.
     bool mapSatellite() const;
     void setMapSatellite(bool on);

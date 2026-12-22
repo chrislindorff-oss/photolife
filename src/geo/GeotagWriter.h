@@ -13,6 +13,21 @@ namespace pl::geo {
 class GeotagWriter
 {
 public:
+    // Where a RAW's location goes.
+    enum class RawMode {
+        Sidecar,         // an .xmp sidecar only; the RAW is never changed
+        SidecarAndRaw,   // the sidecar, and inside the RAW where it can be
+        RawOnly,         // inside the RAW, and no new sidecar: one the shot
+                         // already has is updated only if it holds a location
+                         // (else it would contradict the RAW). A RAW that can't
+                         // be written to is a failure, not a sidecar.
+    };
+    // From the two settings (geotag/writeIntoRaw, geotag/rawSidecar).
+    static RawMode rawMode(bool intoRaw, bool sidecar)
+    {
+        return !intoRaw ? RawMode::Sidecar : sidecar ? RawMode::SidecarAndRaw : RawMode::RawOnly;
+    }
+
     struct Result
     {
         QString createdSidecar;   // a new sidecar, to move with the shot
@@ -23,7 +38,7 @@ public:
     // `renditions`: the shot's photo files (not its sidecars); `baseName` names
     // a new sidecar.
     static Result writeShot(const QStringList &renditions, const QString &baseName, double latitude,
-                            double longitude, bool intoRaw);
+                            double longitude, RawMode rawMode);
 
     // Takes the shot's location out again: from a JPEG's EXIF and from every
     // sidecar the shot has (which stay, with whatever else they hold). A

@@ -1458,7 +1458,7 @@ void OrganiseView::setLocationOnMap()
         if (m_session.items().at(r).hasGps() && !dialog.replaceExisting())
             continue;
         const geo::GeotagWriter::Result result =
-            m_session.setLocation(r, dialog.latitude(), dialog.longitude(), dialog.writeIntoRaw());
+            m_session.setLocation(r, dialog.latitude(), dialog.longitude(), dialog.rawMode());
         failures << result.failures;
         ++set;
         m_model->runChanged(r);
@@ -1771,7 +1771,8 @@ void OrganiseView::geotagRows(QList<int> rows, const QString &title)
             return;
         replace = box.clickedButton() == replaceButton;
     }
-    const bool intoRaw = m_app.settings().geotagWriteIntoRaw();
+    const auto rawMode = geo::GeotagWriter::rawMode(m_app.settings().geotagWriteIntoRaw(),
+                                                    m_app.settings().geotagRawSidecar());
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QStringList failures;
     int set = 0, kept = 0;
@@ -1781,7 +1782,7 @@ void OrganiseView::geotagRows(QList<int> rows, const QString &title)
             continue;
         }
         const geo::GeotagWriter::Result result =
-            m_session.setLocation(f.row, f.match.latitude, f.match.longitude, intoRaw);
+            m_session.setLocation(f.row, f.match.latitude, f.match.longitude, rawMode);
         failures << result.failures;
         ++set;
         m_model->runChanged(f.row);
