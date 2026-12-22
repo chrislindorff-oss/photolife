@@ -115,8 +115,17 @@ bool writeExif(const QString &path, const ExifFields &fields, QString *error)
                     exif.erase(it);
                 exif.add(k, &value);
             };
-            const Exiv2::AsciiValue latRef(*fields.latitude >= 0 ? "N" : "S");
-            const Exiv2::AsciiValue lonRef(*fields.longitude >= 0 ? "E" : "W");
+            // To the EXIF spec, which stricter readers hold to: a GPS block
+            // starts with its version, and the refs are two bytes, "S\0" --
+            // read() adds the terminator, the AsciiValue constructor doesn't.
+            const auto version = Exiv2::Value::create(Exiv2::unsignedByte);
+            version->read("2 3 0 0");
+            replace("Exif.GPSInfo.GPSVersionID", *version);
+            Exiv2::AsciiValue latRef, lonRef, datum;
+            latRef.read(*fields.latitude >= 0 ? "N" : "S");
+            lonRef.read(*fields.longitude >= 0 ? "E" : "W");
+            datum.read("WGS-84");
+            replace("Exif.GPSInfo.GPSMapDatum", datum);
             replace("Exif.GPSInfo.GPSLatitudeRef", latRef);
             replace("Exif.GPSInfo.GPSLatitude", toGpsRational(std::abs(*fields.latitude)));
             replace("Exif.GPSInfo.GPSLongitudeRef", lonRef);

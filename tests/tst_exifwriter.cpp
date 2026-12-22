@@ -8,6 +8,8 @@
 #include "inat/ExifWriter.h"
 #include "scan/Exif.h"
 
+#include <exiv2/exiv2.hpp>
+
 using namespace pl;
 using namespace pl::inat;
 
@@ -105,6 +107,18 @@ void TestExifWriter::writesAndRoundTripsMetadata()
     QVERIFY(read.hasGps());
     QVERIFY(qAbs(*read.latitude - (-37.8136)) < 0.0001);
     QVERIFY(qAbs(*read.longitude - 144.9631) < 0.0001);
+
+    // To the EXIF spec, for stricter readers: a version, and two-byte refs.
+    auto image = Exiv2::ImageFactory::open(path.toStdString());
+    image->readMetadata();
+    const Exiv2::ExifData &exif = image->exifData();
+    const auto version = exif.findKey(Exiv2::ExifKey("Exif.GPSInfo.GPSVersionID"));
+    QVERIFY(version != exif.end());
+    QCOMPARE(QString::fromStdString(version->toString()), QStringLiteral("2 3 0 0"));
+    const auto latRef = exif.findKey(Exiv2::ExifKey("Exif.GPSInfo.GPSLatitudeRef"));
+    QVERIFY(latRef != exif.end());
+    QCOMPARE(latRef->size(), size_t(2));
+    QCOMPARE(QString::fromStdString(latRef->toString()), QStringLiteral("S"));
 }
 
 void TestExifWriter::safeWriteReplacesOriginalWithVerifiedResult()
