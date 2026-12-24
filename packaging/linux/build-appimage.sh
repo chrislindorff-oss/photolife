@@ -69,6 +69,7 @@ cd "$BUILD_DIR"
     --plugin qt \
     --desktop-file "$APPDIR/usr/share/applications/photolife.desktop" \
     --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/photolife.svg" \
+    --icon-file "$APPDIR/usr/share/icons/hicolor/256x256/apps/photolife.png" \
     --output appimage
 
 echo ">> done: $BUILD_DIR/$OUTPUT"

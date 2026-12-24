@@ -20,6 +20,7 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 
+#include "app/DesktopIntegration.h"
 #include "app/Application.h"
 #include "ui/MainWindow.h"
 #include "ui/OrganiseView.h"
@@ -365,6 +366,8 @@ int main(int argc, char *argv[])
     // (Application::initialize() sets these again below, harmlessly).
     QCoreApplication::setApplicationName(QString::fromLatin1(pl::kAppName));
     QCoreApplication::setOrganizationName(QString::fromLatin1(pl::kOrgName));
+    // Its icon on every window, and the desktop's link to its menu entry.
+    pl::DesktopIntegration::applyToApplication();
 
     // Cheap, local Settings peek (same pattern as the catalogueDescriptor()
     // peek below) to pick the persisted light/dark preference before any
@@ -483,6 +486,10 @@ int main(int argc, char *argv[])
         connecting->close();
     if (!initialized)
         return 1;
+    // In the applications menu, with its icon (Linux; a few small files,
+    // rewritten only when they've changed).
+    if (interactiveGui)
+        pl::DesktopIntegration::ensureInApplicationsMenu();
 
     if (parser.isSet(scanOption))
         return runHeadlessScan(app, parser.values(scanOption));

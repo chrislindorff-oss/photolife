@@ -1545,6 +1545,11 @@ time is kept when it's on that day.</p>
 live in your user data folder (<tt>~/.local/share/PhotoLife</tt> on Linux,
 <tt>%LOCALAPPDATA%\PhotoLife</tt> on Windows). Deleting that folder resets PhotoLife
 without affecting a single photo in your library.</p>
+<p>On Linux, PhotoLife puts itself in your applications menu, with its icon, the first time
+it runs: <tt>~/.local/share/applications/photolife.desktop</tt> and the icon in
+<tt>~/.local/share/icons/hicolor</tt>. The entry starts whichever copy you ran last, so after
+downloading a newer AppImage, run it once and the menu starts that one. When PhotoLife is
+installed for the whole system, the system's own entry is used instead.</p>
 <p><b>Catalogue backups</b> &mdash; when a new version of PhotoLife needs to upgrade your
 catalogue (after which older versions can't open it), it backs the catalogue up first.
 The first time, it asks for a folder to keep these backups in (another drive is

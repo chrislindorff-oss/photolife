@@ -1,6 +1,7 @@
 # Core library — everything except the entry point, so tests can link it.
 qt_add_library(photolife_core STATIC
     app/Application.h        app/Application.cpp
+    app/DesktopIntegration.h app/DesktopIntegration.cpp
     app/Logging.h           app/Logging.cpp
     app/StorageStats.h      app/StorageStats.cpp
     catalogue/BestShotStore.h catalogue/BestShotStore.cpp
@@ -397,6 +398,23 @@ qt_add_resources(photolife_core "photolife_styles"
         "${CMAKE_SOURCE_DIR}/resources/styles/theme.qss"
 )
 
+# The app's icon, as PNGs (rendered from packaging/linux/photolife.svg by
+# packaging/render-icons.py): the window icon at ":/icons/photolife-<size>.png",
+# with no need for Qt's SVG module.
+qt_add_resources(photolife_core "photolife_icons"
+    PREFIX "/"
+    BASE "${CMAKE_SOURCE_DIR}/resources"
+    FILES
+        "${CMAKE_SOURCE_DIR}/resources/icons/photolife-16.png"
+        "${CMAKE_SOURCE_DIR}/resources/icons/photolife-24.png"
+        "${CMAKE_SOURCE_DIR}/resources/icons/photolife-32.png"
+        "${CMAKE_SOURCE_DIR}/resources/icons/photolife-48.png"
+        "${CMAKE_SOURCE_DIR}/resources/icons/photolife-64.png"
+        "${CMAKE_SOURCE_DIR}/resources/icons/photolife-128.png"
+        "${CMAKE_SOURCE_DIR}/resources/icons/photolife-256.png"
+        "${CMAKE_SOURCE_DIR}/resources/icons/photolife-512.png"
+)
+
 # GUI executable.
 qt_add_executable(photolife main.cpp)
 target_link_libraries(photolife PRIVATE photolife_core)
@@ -422,6 +440,11 @@ if(UNIX AND NOT APPLE)
             DESTINATION share/applications)
     install(FILES "${CMAKE_SOURCE_DIR}/packaging/linux/photolife.svg"
             DESTINATION share/icons/hicolor/scalable/apps)
+    foreach(_size 16 24 32 48 64 128 256 512)
+        install(FILES "${CMAKE_SOURCE_DIR}/resources/icons/photolife-${_size}.png"
+                DESTINATION share/icons/hicolor/${_size}x${_size}/apps
+                RENAME photolife.png)
+    endforeach()
     install(FILES "${CMAKE_SOURCE_DIR}/packaging/linux/photolife.metainfo.xml"
             DESTINATION share/metainfo)
 endif()
