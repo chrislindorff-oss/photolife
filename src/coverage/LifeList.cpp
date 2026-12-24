@@ -142,17 +142,6 @@ QList<LifeListEntry> numberedLifeList(const QList<LifeListEntry> &all, bool incl
     return shown;
 }
 
-namespace {
-bool matchesPlace(const QString &place, const QStringList &words)
-{
-    for (const QString &w : words) {
-        if (!place.contains(w, Qt::CaseInsensitive))
-            return false;
-    }
-    return true;
-}
-} // namespace
-
 QList<LifeListEntry> loadLifeList(const QString &connectionName, int projectId, const QDate &today,
                                   const LifeListFilter &filter)
 {
@@ -196,37 +185,21 @@ QList<LifeListEntry> loadLifeList(const QString &connectionName, int projectId, 
     {
         QSqlQuery q(db);
         q.setForwardOnly(true);
-        const bool byPlace = !filter.place.trimmed().isEmpty();
+        QVariantList binds{projectId};
+        const QString where = photoFilterClause(filter, binds, {}, today);
         q.prepare(QStringLiteral(
-                      "SELECT t.inat_id, m.capture_id, c.captured_on, c.latitude, c.longitude%1 "
+                      "SELECT t.inat_id, m.capture_id, c.captured_on "
                       "FROM capture_match m JOIN capture c ON c.id = m.capture_id "
                       "JOIN taxon t ON t.id = m.taxon_id "
-                      "JOIN project_taxon pt ON pt.taxon_id = m.taxon_id AND pt.project_id = ? %2"
-                      "WHERE m.status IN ('auto', 'confirmed')")
-                      .arg(byPlace ? QStringLiteral(", COALESCE(g.locality, ''), COALESCE(c.locality_text, '')") : QString(),
-                           byPlace ? QStringLiteral("LEFT JOIN geocode_cache g ON g.lat_round = ROUND(CAST(c.latitude AS NUMERIC), 3) "
-                                                    "AND g.lon_round = ROUND(CAST(c.longitude AS NUMERIC), 3) ")
-                                   : QString()));
-        q.addBindValue(projectId);
+                      "JOIN project_taxon pt ON pt.taxon_id = m.taxon_id AND pt.project_id = ? %1 "
+                      "WHERE m.status IN ('auto', 'confirmed') AND %2")
+                      .arg(filter.needsLocality() ? localityJoin() : QString(), where));
+        for (const QVariant &v : std::as_const(binds))
+            q.addBindValue(v);
         if (!q.exec())
             return {};
-        const QStringList words = filter.place.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
         while (q.next()) {
             const QString on = q.value(2).toString();
-            if (filter.from.isValid()) {
-                // In the period, by its date (an unusable one never is).
-                if (!isUsableLifeListDate(on, today))
-                    continue;
-                const QDate day = QDate::fromString(on.left(10), Qt::ISODate);
-                if (!day.isValid() || day < filter.from || (filter.to.isValid() && day > filter.to))
-                    continue;
-            }
-            if (filter.area
-                && (q.value(3).isNull() || q.value(4).isNull()
-                    || !geo::boxContains(*filter.area, q.value(4).toDouble(), q.value(3).toDouble())))
-                continue;
-            if (byPlace && !matchesPlace(q.value(5).toString() + QLatin1Char(' ') + q.value(6).toString(), words))
-                continue;
             sightings.append({q.value(0).toLongLong(), q.value(1).toInt(), on});
         }
     }
@@ -281,22 +254,26 @@ QList<LifeListEntry> loadLifeList(const QString &connectionName, int projectId, 
     return entries;
 }
 
-QList<int> speciesByMonth(const QString &connectionName, int projectId)
+QList<int> speciesByMonth(const QString &connectionName, int projectId, const PhotoFilter &filter)
 {
     QList<int> months(12, 0);
     QSqlQuery q(QSqlDatabase::database(connectionName, false));
     q.setForwardOnly(true);
+    QVariantList binds{projectId};
+    const QString where = photoFilterClause(filter, binds);
     // A subspecies counts for its species: its parent, when that's a species.
     q.prepare(QStringLiteral(
-        "SELECT DISTINCT CASE WHEN t.rank = 'species' THEN t.inat_id ELSE COALESCE(p.inat_id, t.inat_id) END, "
-        "       SUBSTR(c.captured_on, 6, 2) "
-        "FROM capture_match m JOIN capture c ON c.id = m.capture_id "
-        "JOIN taxon t ON t.id = m.taxon_id "
-        "JOIN project_taxon pt ON pt.taxon_id = m.taxon_id AND pt.project_id = ? "
-        "LEFT JOIN taxon p ON p.inat_id = t.parent_inat_id AND p.rank = 'species' "
-        "WHERE m.status IN ('auto', 'confirmed') AND LENGTH(c.captured_on) >= 7 "
-        "  AND t.rank IN ('species', 'subspecies', 'variety', 'form', 'hybrid')"));
-    q.addBindValue(projectId);
+                  "SELECT DISTINCT CASE WHEN t.rank = 'species' THEN t.inat_id ELSE COALESCE(p.inat_id, t.inat_id) END, "
+                  "       SUBSTR(c.captured_on, 6, 2) "
+                  "FROM capture_match m JOIN capture c ON c.id = m.capture_id "
+                  "JOIN taxon t ON t.id = m.taxon_id "
+                  "JOIN project_taxon pt ON pt.taxon_id = m.taxon_id AND pt.project_id = ? "
+                  "LEFT JOIN taxon p ON p.inat_id = t.parent_inat_id AND p.rank = 'species' %1 "
+                  "WHERE m.status IN ('auto', 'confirmed') AND LENGTH(c.captured_on) >= 7 "
+                  "  AND t.rank IN ('species', 'subspecies', 'variety', 'form', 'hybrid') AND %2")
+                  .arg(filter.needsLocality() ? localityJoin() : QString(), where));
+    for (const QVariant &v : std::as_const(binds))
+        q.addBindValue(v);
     if (!q.exec())
         return months;
     while (q.next()) {

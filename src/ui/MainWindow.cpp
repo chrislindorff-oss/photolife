@@ -107,6 +107,9 @@
 #include "ui/InatTokenGetter.h"
 #include "ui/ServerDialogs.h"
 #include "ui/StatisticsPage.h"
+#include "ui/PlacePicker.h"
+#include "ui/TripsDialog.h"
+#include "coverage/PhotoStats.h"
 #include "ui/StorageDialog.h"
 #include "ui/TargetsPage.h"
 #include "ui/StaleMatchDialog.h"
@@ -127,7 +130,9 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QDateEdit>
 #include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -1763,6 +1768,20 @@ void MainWindow::buildReferenceTreeDock()
         onTreeSelectionChanged();
     });
 
+    // Taken and Where: count only the photos taken then and there.
+    m_takenCombo = new QComboBox(panel);
+    m_takenCombo->setToolTip(tr("Count only the photos taken in a year, between dates you choose, or on a "
+                                "trip. The tree's ticks and counts, its photos, the Life List and Statistics "
+                                "all follow."));
+    m_takenCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    connect(m_takenCombo, &QComboBox::activated, this, &MainWindow::onTakenActivated);
+    m_whereButton = new QToolButton(panel);
+    m_whereButton->setToolTip(tr("Count only the photos taken in a country, state or town (as looked up from "
+                                 "their GPS, or typed in the file name), or inside a place saved from the map."));
+    connect(m_whereButton, &QToolButton::clicked, this, &MainWindow::showPlacePicker);
+    m_whereButton->setText(tr("Anywhere") + QStringLiteral(" ▾"));
+    fillTakenCombo();
+
     m_rankFilterButton = new QToolButton(panel);
     m_rankFilterButton->setText(tr("Ranks…"));
     m_rankFilterButton->setToolTip(tr("Choose which taxonomic ranks to show in the tree"));
@@ -1968,6 +1987,13 @@ void MainWindow::buildReferenceTreeDock()
     filterRow->addStretch();
     filterRow->addWidget(m_coverageFilterCombo);
     layout->addLayout(filterRow);
+    auto *photoRow = new FlowLayout;
+    photoRow->addWidget(new QLabel(tr("Taken:"), panel));
+    photoRow->addWidget(m_takenCombo);
+    photoRow->addWidget(new QLabel(tr("Where:"), panel));
+    photoRow->addWidget(m_whereButton);
+    photoRow->addStretch();
+    layout->addLayout(photoRow);
     auto *treeButtons = new FlowLayout;
     treeButtons->addWidget(m_rankFilterButton);
     treeButtons->addWidget(m_expandAllButton);
@@ -2024,8 +2050,19 @@ void MainWindow::updateTreeFilterBanner()
     case model::TaxonomyTreeModel::CoverageFilter::All:
         break;
     }
+    if (!m_photoFilter.isEmpty())
+        shown << tr("photos from %1").arg(m_photoFilter.describe().toHtmlEscaped());
     if (shown.isEmpty()) {
         m_treeFilterBanner->hide();
+        return;
+    }
+    if (!m_photoFilter.isEmpty() && shown.size() == 1) {
+        // Only Taken and Where: nothing hidden, but every count is of those photos.
+        m_treeFilterBanner->setText(tr("<b>Counting only</b> %1 — <a href=\"clear\">Show all</a>").arg(shown.first()));
+        m_treeFilterBanner->setToolTip(tr("Taken and Where are on: a taxon counts as photographed only with a "
+                                          "photo from then and there, in the tree, its photos, the Life List and "
+                                          "Statistics. Show all clears them."));
+        m_treeFilterBanner->show();
         return;
     }
     const bool countsNarrowed = m_treeModel->introducedOnly() || m_treeModel->threatenedOnly()
@@ -2046,7 +2083,250 @@ void MainWindow::clearTreeFilters()
     applyIntroducedFilter(false);
     m_photographedOnly->setChecked(false);
     m_coverageFilterCombo->setCurrentIndex(0);   // All coverage
+    setPhotoFilter({});
     updateTreeFilterBanner();
+}
+
+namespace {
+// Taken's item for a filter: "all", "year:2025", "trip:3", or "range".
+QString takenKey(Application &app, const coverage::PhotoFilter &f)
+{
+    if (!f.hasPeriod())
+        return QStringLiteral("all");
+    const QStringList trips = trips::names(app);
+    for (int i = 0; i < trips.size(); ++i) {
+        const coverage::PhotoFilter trip = trips::filter(app, i);
+        if (trip.from == f.from && trip.to == f.to && trip.whenLabel == f.whenLabel)
+            return QStringLiteral("trip:%1").arg(i);
+    }
+    if (f.from == QDate(f.from.year(), 1, 1) && f.to == QDate(f.from.year(), 12, 31))
+        return QStringLiteral("year:%1").arg(f.from.year());
+    return QStringLiteral("range");
+}
+
+// "14 March 2025", "March 2025", "2025", or "1 Mar 2025 – 9 Mar 2025".
+QString periodLabel(const QDate &from, const QDate &to)
+{
+    const QLocale locale;
+    if (from == to)
+        return locale.toString(from, QStringLiteral("d MMMM yyyy"));
+    if (from.day() == 1 && to == from.addMonths(1).addDays(-1))
+        return locale.toString(from, QStringLiteral("MMMM yyyy"));
+    if (from == QDate(from.year(), 1, 1) && to == QDate(from.year(), 12, 31))
+        return QString::number(from.year());
+    return QStringLiteral("%1 – %2").arg(locale.toString(from, QStringLiteral("d MMM yyyy")),
+                                         locale.toString(to, QStringLiteral("d MMM yyyy")));
+}
+} // namespace
+
+void MainWindow::setPhotoFilter(const coverage::PhotoFilter &filter)
+{
+    const bool changed = filter != m_photoFilter;
+    m_photoFilter = filter;
+    if (m_whereButton) {
+        const QString where = !filter.hasPlace()           ? tr("Anywhere")
+                              : filter.whereLabel.isEmpty() ? tr("The trip's places")
+                                                            : filter.whereLabel;
+        m_whereButton->setText(where + QStringLiteral(" ▾"));
+    }
+    fillTakenCombo();
+    if (!changed)
+        return;
+    if (m_taxonModel)
+        m_taxonModel->setPhotoFilter(filter);
+    if (m_bestShotModel)
+        m_bestShotModel->setPhotoFilter(filter);
+    updateTreeFilterBanner();
+    refreshCoverage();   // the tree, the coverage box, Unphotographed Taxa, the Life List
+}
+
+void MainWindow::fillTakenCombo()
+{
+    if (!m_takenCombo)
+        return;
+    const QSignalBlocker block(m_takenCombo);
+    m_takenCombo->clear();
+    m_takenCombo->addItem(tr("Any time"), QStringLiteral("all"));
+    const QString current = takenKey(m_app, m_photoFilter);
+    if (current == QLatin1String("range"))
+        m_takenCombo->addItem(m_photoFilter.whenLabel, QStringLiteral("range"));
+    const int pid = currentProjectId();
+    QList<int> years = pid > 0 && m_app.database().isOpen()
+                           ? coverage::photoYears(m_app.database().connectionName(), pid)
+                           : QList<int>{};
+    // A year chosen keeps its place, photos or not (another tree's, say).
+    if (current.startsWith(QLatin1String("year:")) && !years.contains(m_photoFilter.from.year())) {
+        years << m_photoFilter.from.year();
+        std::sort(years.begin(), years.end(), std::greater<int>());
+    }
+    for (int year : std::as_const(years))
+        m_takenCombo->addItem(QString::number(year), QStringLiteral("year:%1").arg(year));
+    const QStringList trips = trips::names(m_app);
+    if (!trips.isEmpty())
+        m_takenCombo->insertSeparator(m_takenCombo->count());
+    for (int i = 0; i < trips.size(); ++i)
+        m_takenCombo->addItem(tr("Trip: %1").arg(trips.at(i)), QStringLiteral("trip:%1").arg(i));
+    m_takenCombo->insertSeparator(m_takenCombo->count());
+    m_takenCombo->addItem(tr("Choose Dates…"), QStringLiteral("dates"));
+    m_takenCombo->addItem(trips.isEmpty() ? tr("New Trip…") : tr("Edit Trips…"), QStringLiteral("trips"));
+    m_takenCombo->setCurrentIndex(std::max(0, m_takenCombo->findData(current)));
+}
+
+void MainWindow::onTakenActivated(int index)
+{
+    const QString key = m_takenCombo->itemData(index).toString();
+    if (key == QLatin1String("all")) {
+        choosePeriod({}, {}, QString());
+    } else if (key.startsWith(QLatin1String("year:"))) {
+        const int year = key.mid(5).toInt();
+        choosePeriod(QDate(year, 1, 1), QDate(year, 12, 31), QString::number(year));
+    } else if (key.startsWith(QLatin1String("trip:"))) {
+        setPhotoFilter(trips::filter(m_app, key.mid(5).toInt()));
+    } else if (key == QLatin1String("dates")) {
+        chooseDates();
+    } else if (key == QLatin1String("trips")) {
+        int added = -1;
+        if (trips::edit(m_app, this, &added) && added >= 0) {
+            setPhotoFilter(trips::filter(m_app, added));
+            return;
+        }
+        // The trip chosen may have gone or changed: Any time then.
+        if (takenKey(m_app, m_photoFilter) == QLatin1String("range") && m_photoFilter.whereLabel.isEmpty()
+            && m_photoFilter.hasPlace())
+            setPhotoFilter({});
+        else
+            fillTakenCombo();
+    }
+}
+
+void MainWindow::choosePeriod(const QDate &from, const QDate &to, const QString &label)
+{
+    coverage::PhotoFilter f = m_photoFilter;
+    // A trip's place goes with the trip.
+    if (takenKey(m_app, f).startsWith(QLatin1String("trip:")) && f.whereLabel.isEmpty()) {
+        f.words.clear();
+        f.area.reset();
+    }
+    f.from = from;
+    f.to = to;
+    f.whenLabel = from.isValid() ? (label.isEmpty() ? periodLabel(from, to) : label) : QString();
+    setPhotoFilter(f);
+}
+
+void MainWindow::choosePlace(const QString &place, const QString &name)
+{
+    coverage::PhotoFilter f = m_photoFilter;
+    f.place = place;
+    f.placeName = name;
+    f.words.clear();
+    f.area.reset();
+    f.noPlace = false;
+    f.whereLabel = name;
+    setPhotoFilter(f);
+}
+
+void MainWindow::showPhotosWithNoPlace()
+{
+    coverage::PhotoFilter f = m_photoFilter;
+    f.place.clear();
+    f.placeName.clear();
+    f.words.clear();
+    f.area.reset();
+    f.noPlace = true;
+    f.whereLabel = tr("No place looked up");
+    setPhotoFilter(f);
+    // The whole tree's photos, not one taxon's.
+    if (m_treeView && m_treeView->selectionModel()) {
+        m_treeView->selectionModel()->clearSelection();
+        m_treeView->selectionModel()->setCurrentIndex(QModelIndex(), QItemSelectionModel::NoUpdate);
+    }
+    switchToTreeTab(m_tabs->widget(0));   // Photos of Tree Selection
+}
+
+void MainWindow::chooseDates()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Choose Dates"));
+    const QDate today = QDate::currentDate();
+    auto *from = new QDateEdit(m_photoFilter.hasPeriod() ? m_photoFilter.from : today.addMonths(-1), &dialog);
+    auto *to = new QDateEdit(m_photoFilter.hasPeriod() && m_photoFilter.to.isValid() ? m_photoFilter.to : today,
+                             &dialog);
+    for (QDateEdit *d : {from, to}) {
+        d->setCalendarPopup(true);
+        d->setDisplayFormat(QStringLiteral("d MMM yyyy"));
+        d->setMaximumDate(today);
+    }
+    auto *oneDay = new QPushButton(tr("Just That Day"), &dialog);
+    oneDay->setToolTip(tr("Only the photos taken on the From day"));
+    auto *month = new QPushButton(tr("Its Month"), &dialog);
+    month->setToolTip(tr("The whole month the From day is in"));
+    for (QPushButton *b : {oneDay, month})
+        b->setAutoDefault(false);
+    connect(oneDay, &QPushButton::clicked, &dialog, [from, to] { to->setDate(from->date()); });
+    connect(month, &QPushButton::clicked, &dialog, [from, to] {
+        const QDate first(from->date().year(), from->date().month(), 1);
+        from->setDate(first);
+        to->setDate(std::min(first.addMonths(1).addDays(-1), QDate::currentDate()));
+    });
+    auto *form = new QFormLayout;
+    form->addRow(tr("From:"), from);
+    form->addRow(tr("To:"), to);
+    auto *quick = new QHBoxLayout;
+    quick->addWidget(oneDay);
+    quick->addWidget(month);
+    quick->addStretch(1);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *intro = new QLabel(tr("Count only the photos taken between these days (both included)."), &dialog);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    layout->addLayout(form);
+    layout->addLayout(quick);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted || from->date() > to->date()) {
+        fillTakenCombo();   // back to what was chosen
+        return;
+    }
+    // This month so far still reads as the month.
+    QDate end = to->date();
+    if (from->date().day() == 1 && end == today && today.month() == from->date().month()
+        && today.year() == from->date().year())
+        end = from->date().addMonths(1).addDays(-1);
+    choosePeriod(from->date(), end, QString());
+}
+
+void MainWindow::showPlacePicker()
+{
+    if (!m_placePicker) {
+        m_placePicker = new PlacePicker(this);
+        connect(m_placePicker, &PlacePicker::chosen, this, [this](const coverage::PhotoFilter &where) {
+            coverage::PhotoFilter f = m_photoFilter;
+            f.place = where.place;
+            f.placeName = where.placeName;
+            f.area = where.area;
+            f.noPlace = where.noPlace;
+            f.words.clear();
+            f.whereLabel = where.whereLabel;
+            setPhotoFilter(f);
+        });
+    }
+    // The places of the photos in the period chosen, if there is one.
+    coverage::PhotoFilter when = m_photoFilter;
+    when.place.clear();
+    when.placeName.clear();
+    when.words.clear();
+    when.area.reset();
+    when.noPlace = false;
+    const int pid = currentProjectId();
+    const QList<coverage::PhotoSighting> sightings =
+        pid > 0 && m_app.database().isOpen()
+            ? coverage::loadSightings(m_app.database().connectionName(), pid, when)
+            : QList<coverage::PhotoSighting>{};
+    m_placePicker->setPlaces(coverage::placeOutline(sightings),
+                             geo::parseSavedPlaces(m_app.settings().savedPlaces()));
+    m_placePicker->popup(m_whereButton);
 }
 
 void MainWindow::fillTreeGaps(int projectId)
@@ -2161,8 +2441,9 @@ void MainWindow::refreshCoverageNow()
         logIfSlow(pid);
         return;
     }
-    m_coverage = coverage::computeCoverage(m_app.database().connectionName(), pid);
+    m_coverage = coverage::computeCoverage(m_app.database().connectionName(), pid, m_photoFilter);
     lap("coverage");
+    fillTakenCombo();   // a year with photos new to this tree
     // Stored only where the catalogue may change; a read-only shared copy
     // has the ones its editor stored.
     if (m_app.catalogueEditable())
@@ -3518,7 +3799,7 @@ void MainWindow::exportReferenceTree()
         path += selectedFilter == csvFilter ? QStringLiteral(".csv") : QStringLiteral(".xlsx");
 
     const coverage::ProjectCoverage coverage =
-        coverage::computeCoverage(m_app.database().connectionName(), pid);
+        coverage::computeCoverage(m_app.database().connectionName(), pid, m_photoFilter);
     const treefile::TreeFile file =
         treefile::exportProject(m_app.taxonomyStore(), pid, treeName, &coverage);
     QString error;
@@ -5289,6 +5570,9 @@ void MainWindow::buildCentralWidget()
     m_tabs->addTab(buildMissingPage(), tr("Unphotographed Taxa"));
     m_tabs->addTab(buildLifeListPage(), tr("Photographic Life List"));
     m_statisticsPage = new StatisticsPage(m_app, this);
+    connect(m_statisticsPage, &StatisticsPage::periodChosen, this, &MainWindow::choosePeriod);
+    connect(m_statisticsPage, &StatisticsPage::placeChosen, this, &MainWindow::choosePlace);
+    connect(m_statisticsPage, &StatisticsPage::noPlaceChosen, this, &MainWindow::showPhotosWithNoPlace);
     m_tabs->addTab(m_statisticsPage, tr("Statistics"));
     m_targetsPage = new TargetsPage(m_app, this);
     connect(m_targetsPage, &TargetsPage::showTaxon, this, [this](qint64 inatId) { selectTaxonInTree(inatId); });
@@ -5349,7 +5633,7 @@ void MainWindow::buildCentralWidget()
         if (m_lifeListPage && m_tabs->widget(i) == m_lifeListPage)
             reloadLifeList();
         if (m_statisticsPage && m_tabs->widget(i) == m_statisticsPage)
-            m_statisticsPage->reload(currentProjectId());
+            m_statisticsPage->reload(currentProjectId(), m_photoFilter);
         if (m_targetsPage && m_tabs->widget(i) == m_targetsPage)
             m_targetsPage->setProject(currentProjectId());
     });
@@ -5788,10 +6072,11 @@ QWidget *MainWindow::buildLifeListPage()
 void MainWindow::reloadLifeList()
 {
     if (m_lifeListPage)
-        m_lifeListPage->reload(currentProjectId(), m_projectCombo ? m_projectCombo->currentText() : QString());
+        m_lifeListPage->reload(currentProjectId(), m_projectCombo ? m_projectCombo->currentText() : QString(),
+                               m_photoFilter);
     // The other pages that follow the life list, when they're what's shown.
     if (m_statisticsPage && m_tabs && m_tabs->currentWidget() == m_statisticsPage)
-        m_statisticsPage->reload(currentProjectId());
+        m_statisticsPage->reload(currentProjectId(), m_photoFilter);
     if (m_targetsPage)
         m_targetsPage->setProject(currentProjectId());
 }

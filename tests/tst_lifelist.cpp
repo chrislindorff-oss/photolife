@@ -215,7 +215,16 @@ void TestLifeList::loadsFromTheCatalogue()
     QCOMPARE(shown[0].locality, QStringLiteral("Steiglitz"));
 
     // A year list: only 2016's photos count.
-    LifeListFilter year2016{QDate(2016, 1, 1), QDate(2016, 12, 31), QString()};
+    const auto filter = [](QDate from, QDate to, const QString &words = {},
+                           std::optional<geo::GeoBox> area = std::nullopt) {
+        LifeListFilter f;
+        f.from = from;
+        f.to = to;
+        f.words = words;
+        f.area = area;
+        return f;
+    };
+    const LifeListFilter year2016 = filter(QDate(2016, 1, 1), QDate(2016, 12, 31));
     QCOMPARE(idsOf(numberedLifeList(loadLifeList(database.connectionName(), project, kToday, year2016), false)),
              (QList<qint64>{10}));
     // Flame Robin again in 2016, somewhere else: in 2016's list, first photographed then.
@@ -226,19 +235,20 @@ void TestLifeList::loadsFromTheCatalogue()
     QCOMPARE(idsOf(y2016), (QList<qint64>{10, 20}));
     QCOMPARE(y2016[1].firstOn, QStringLiteral("2016-03-03"));
     // A trip: a date range and the place's words.
-    LifeListFilter trip{QDate(2016, 1, 1), QDate(2016, 12, 31), QStringLiteral("anakie")};
+    const LifeListFilter trip = filter(QDate(2016, 1, 1), QDate(2016, 12, 31), QStringLiteral("anakie"));
     QCOMPARE(idsOf(numberedLifeList(loadLifeList(database.connectionName(), project, kToday, trip), false)),
              (QList<qint64>{20}));
-    LifeListFilter anywhereInSteiglitz{{}, {}, QStringLiteral("STEIGLITZ")};
+    const LifeListFilter anywhereInSteiglitz = filter({}, {}, QStringLiteral("STEIGLITZ"));
     QCOMPARE(idsOf(numberedLifeList(loadLifeList(database.connectionName(), project, kToday, anywhereInSteiglitz), false)),
              (QList<qint64>{20, 10}));
-    QVERIFY(loadLifeList(database.connectionName(), project, kToday, {QDate(1990, 1, 1), QDate(1990, 12, 31), {}}).isEmpty());
+    QVERIFY(loadLifeList(database.connectionName(), project, kToday, filter(QDate(1990, 1, 1), QDate(1990, 12, 31))).isEmpty());
     // A trip whose place is an area saved from the map: only photos inside it.
     QVERIFY(more.exec(QStringLiteral("UPDATE capture SET latitude = -37.88, longitude = 144.20 WHERE id = %1").arg(again)));
-    LifeListFilter inArea{QDate(2016, 1, 1), QDate(2016, 12, 31), QString(), geo::GeoBox{-38.0, 144.0, -37.8, 144.4}};
+    const LifeListFilter inArea =
+        filter(QDate(2016, 1, 1), QDate(2016, 12, 31), QString(), geo::GeoBox{-38.0, 144.0, -37.8, 144.4});
     QCOMPARE(idsOf(numberedLifeList(loadLifeList(database.connectionName(), project, kToday, inArea), false)),
              (QList<qint64>{20}));
-    LifeListFilter elsewhere{{}, {}, QString(), geo::GeoBox{-36.0, 145.0, -35.0, 146.0}};
+    const LifeListFilter elsewhere = filter({}, {}, QString(), geo::GeoBox{-36.0, 145.0, -35.0, 146.0});
     QVERIFY(loadLifeList(database.connectionName(), project, kToday, elsewhere).isEmpty());
 
     // Statistics: species a month -- February has both, March one (Flame Robin

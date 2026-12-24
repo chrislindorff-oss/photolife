@@ -52,6 +52,7 @@ class StatusTaskWidget;
 
 class LifeListPage;
 class StatisticsPage;
+class PlacePicker;
 class TargetsPage;
 
 class ActivityLogDialog;
@@ -673,6 +674,20 @@ private:
     QLabel *m_treeFilterBanner = nullptr;
     void updateTreeFilterBanner();
     void clearTreeFilters();
+    // Taken and Where: only the photos taken then and there count -- in the
+    // tree's counts, its photo grids, the Life List and Statistics.
+    QComboBox *m_takenCombo = nullptr;
+    QToolButton *m_whereButton = nullptr;
+    PlacePicker *m_placePicker = nullptr;
+    coverage::PhotoFilter m_photoFilter;
+    void setPhotoFilter(const coverage::PhotoFilter &filter);
+    void fillTakenCombo();           // years with photos, trips: refilled as they change
+    void onTakenActivated(int index);
+    void chooseDates();              // Taken > Choose dates…
+    void showPlacePicker();          // Where
+    void choosePeriod(const QDate &from, const QDate &to, const QString &label);
+    void choosePlace(const QString &place, const QString &name);
+    void showPhotosWithNoPlace();
     QToolButton *m_rankFilterButton = nullptr;
     QToolButton *m_expandAllButton = nullptr;   // keeps the whole tree open while on
     // The Columns view of the tree, and the switch between them.

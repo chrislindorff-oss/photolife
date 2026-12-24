@@ -2,6 +2,7 @@
 
 #include "app/Application.h"
 #include "coverage/LifeList.h"
+#include "coverage/PhotoStats.h"
 #include "db/Database.h"
 #include "ui/Theme.h"
 
@@ -11,7 +12,11 @@
 #include <QHash>
 #include <QLabel>
 #include <QLocale>
+#include <QHBoxLayout>
+#include <QHeaderView>
 #include <QMap>
+#include <QMouseEvent>
+#include <QTreeWidget>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScrollArea>
@@ -38,6 +43,42 @@ void BarChart::setData(const QStringList &labels, const QList<int> &values, cons
         setMinimumHeight(40 + int(labels.size()) * 24);
     updateGeometry();
     update();
+}
+
+void BarChart::setTitle(const QString &title)
+{
+    m_title = title;
+    update();
+}
+
+void BarChart::setClickable(bool on)
+{
+    m_clickable = on;
+    setCursor(on ? Qt::PointingHandCursor : Qt::ArrowCursor);
+}
+
+int BarChart::barAt(const QPoint &pos) const
+{
+    if (m_values.isEmpty())
+        return -1;
+    if (m_horizontal) {
+        const int i = (pos.y() - 30) / 24;
+        return pos.y() >= 30 && i < m_values.size() ? i : -1;
+    }
+    const int left = 8, right = width() - (m_line.isEmpty() ? 8 : 48);
+    if (pos.x() < left || pos.x() >= right)
+        return -1;
+    const int i = int((pos.x() - left) / (double(right - left) / m_values.size()));
+    return i >= 0 && i < m_values.size() ? i : -1;
+}
+
+void BarChart::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (m_clickable && event->button() == Qt::LeftButton) {
+        if (const int i = barAt(event->position().toPoint()); i >= 0)
+            emit barClicked(i);
+    }
+    QWidget::mouseReleaseEvent(event);
 }
 
 QSize BarChart::sizeHint() const
@@ -132,24 +173,65 @@ void BarChart::paintEvent(QPaintEvent *)
 }
 
 namespace {
-// The town, so a place typed in file names ("Anakie") and the same place
-// looked up ("Anakie, Victoria, Australia") count together -- but one known
-// only to the state ("Victoria, Australia": a country after it) says so.
-QString placeOf(const QString &locality)
+enum Column { NameColumn, SpeciesColumn, PhotosColumn, NewColumn };
+enum Role { FromRole = Qt::UserRole + 1, ToRole, PlaceRole, LabelRole, NoPlaceRole };
+
+QTreeWidget *makeTable(const QStringList &headers, QWidget *parent)
 {
-    static const QSet<QString> countries = [] {
-        QSet<QString> out;
-        for (int t = 1; t <= int(QLocale::LastTerritory); ++t)
-            out.insert(QLocale::territoryToString(QLocale::Territory(t)).toLower());
-        return out;
-    }();
-    const QStringList parts = locality.split(QLatin1Char(','), Qt::SkipEmptyParts);
-    if (parts.isEmpty())
-        return {};
-    const QString first = parts.first().trimmed();
-    if (parts.size() == 2 && countries.contains(parts.at(1).trimmed().toLower()))
-        return QCoreApplication::translate("pl::StatisticsPage", "%1 (no town)").arg(first);
-    return first;
+    auto *table = new QTreeWidget(parent);
+    table->setHeaderLabels(headers);
+    table->setUniformRowHeights(true);
+    table->setAlternatingRowColors(true);
+    table->setSortingEnabled(false);
+    table->setMinimumHeight(260);
+    table->header()->setStretchLastSection(false);
+    table->header()->setSectionResizeMode(NameColumn, QHeaderView::Stretch);
+    for (int c = 1; c < headers.size(); ++c)
+        table->header()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
+    return table;
+}
+
+QTreeWidgetItem *countItem(const QString &name, int species, int photos, int fresh, bool withNew)
+{
+    auto *item = new QTreeWidgetItem;
+    item->setText(NameColumn, name);
+    item->setText(SpeciesColumn, QLocale().toString(species));
+    item->setText(PhotosColumn, QLocale().toString(photos));
+    if (withNew)
+        item->setText(NewColumn, fresh > 0 ? QLocale().toString(fresh) : QString());
+    for (int c = SpeciesColumn; c <= NewColumn; ++c)
+        item->setTextAlignment(c, Qt::AlignRight | Qt::AlignVCenter);
+    return item;
+}
+
+// Species first photographed at each place (and the places containing it),
+// by the place keys PhotoFilter::place takes.
+QHash<QString, int> firstPhotographedAt(const QList<coverage::LifeListEntry> &entries)
+{
+    QHash<QString, int> out;
+    for (const coverage::LifeListEntry &e : entries) {
+        for (const QString &key : coverage::placeKeys(e.locality))
+            ++out[key];
+    }
+    return out;
+}
+
+void addPlaces(QTreeWidgetItem *parent, QTreeWidget *table, const QList<coverage::PlaceCount> &places,
+               const QHash<QString, int> &firstHere)
+{
+    for (const coverage::PlaceCount &p : places) {
+        QTreeWidgetItem *item = countItem(p.name, p.species, p.photos, firstHere.value(p.key), true);
+        item->setData(NameColumn, PlaceRole, p.key);
+        item->setData(NameColumn, LabelRole, p.name);
+        item->setToolTip(NameColumn, QCoreApplication::translate("pl::StatisticsPage",
+                                                                 "%1 — double-click to count only the photos taken here")
+                                         .arg(p.key));
+        if (parent)
+            parent->addChild(item);
+        else
+            table->addTopLevelItem(item);
+        addPlaces(item, table, p.children, firstHere);
+    }
 }
 } // namespace
 
@@ -158,18 +240,45 @@ StatisticsPage::StatisticsPage(Application &app, QWidget *parent) : QWidget(pare
     m_summary = new QLabel(this);
     m_summary->setWordWrap(true);
     m_summary->setTextFormat(Qt::RichText);
+    m_perYear = new BarChart(tr("Species photographed each year"), false, this);
+    m_perYear->setClickable(true);
+    m_perYear->setToolTip(tr("Click a year to count only its photos."));
+    connect(m_perYear, &BarChart::barClicked, this, [this](int i) {
+        const int year = m_chartYears.value(i);
+        if (year > 0)
+            emit periodChosen(QDate(year, 1, 1), QDate(year, 12, 31), QString::number(year));
+    });
     m_years = new BarChart(tr("New species each year"), false, this);
     m_months = new BarChart(tr("Species photographed in each month (any year)"), false, this);
-    m_places = new BarChart(tr("Where new species were first photographed"), true, this);
+
+    m_yearTable = makeTable({tr("Year"), tr("Species"), tr("Photos"), tr("New")}, this);
+    m_yearTable->headerItem()->setToolTip(NewColumn, tr("Species photographed for the first time ever"));
+    m_placeTable = makeTable({tr("Place"), tr("Species"), tr("Photos"), tr("First here")}, this);
+    m_placeTable->headerItem()->setToolTip(NewColumn, tr("Species whose first photo (in these photos) was taken here"));
+    for (QTreeWidget *table : {m_yearTable, m_placeTable})
+        connect(table, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) { activated(item); });
+    auto *hint = new QLabel(tr("Double-click a year, month or place to count only its photos — everywhere, the "
+                               "reference tree included. Double-click No place looked up to see those photos. "
+                               "Show all, above the tree, counts them all again."),
+                            this);
+    hint->setObjectName(QStringLiteral("muted"));
+    hint->setWordWrap(true);
+
     auto *content = new QWidget(this);
     auto *inner = new QVBoxLayout(content);
     inner->addWidget(m_summary);
     inner->addSpacing(8);
+    inner->addWidget(m_perYear);
+    inner->addSpacing(12);
+    auto *tables = new QHBoxLayout;
+    tables->addWidget(m_yearTable, 2);
+    tables->addWidget(m_placeTable, 3);
+    inner->addLayout(tables);
+    inner->addWidget(hint);
+    inner->addSpacing(12);
     inner->addWidget(m_years);
     inner->addSpacing(12);
     inner->addWidget(m_months);
-    inner->addSpacing(12);
-    inner->addWidget(m_places);
     inner->addStretch(1);
     auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
@@ -180,73 +289,160 @@ StatisticsPage::StatisticsPage(Application &app, QWidget *parent) : QWidget(pare
     layout->addWidget(scroll);
 }
 
-void StatisticsPage::reload(int projectId)
+void StatisticsPage::activated(QTreeWidgetItem *item)
+{
+    if (!item)
+        return;
+    if (item->data(NameColumn, NoPlaceRole).toBool()) {
+        emit noPlaceChosen();
+        return;
+    }
+    const QString place = item->data(NameColumn, PlaceRole).toString();
+    if (!place.isEmpty()) {
+        emit placeChosen(place, item->data(NameColumn, LabelRole).toString());
+        return;
+    }
+    const QDate from = item->data(NameColumn, FromRole).toDate();
+    if (from.isValid())
+        emit periodChosen(from, item->data(NameColumn, ToRole).toDate(), item->data(NameColumn, LabelRole).toString());
+}
+
+void StatisticsPage::reload(int projectId, const coverage::PhotoFilter &filter)
 {
     const bool open = projectId > 0 && m_app.database().isOpen();
-    const QList<coverage::LifeListEntry> all =
-        open ? coverage::numberedLifeList(coverage::loadLifeList(m_app.database().connectionName(), projectId), false)
+    const QString conn = m_app.database().connectionName();
+    const QDate today = QDate::currentDate();
+    const QList<coverage::PhotoSighting> allTime =
+        open ? coverage::loadSightings(conn, projectId, {}, today) : QList<coverage::PhotoSighting>{};
+    const QList<coverage::PhotoSighting> sightings =
+        filter.isEmpty() || !open ? allTime : coverage::loadSightings(conn, projectId, filter, today);
+    // First photos, among these photos: the new-each-year chart and First here.
+    const QList<coverage::LifeListEntry> firsts =
+        open ? coverage::numberedLifeList(coverage::loadLifeList(conn, projectId, today, filter), false)
              : QList<coverage::LifeListEntry>{};
-    QMap<int, int> perYear;
-    QHash<QString, int> perPlace;
-    for (const coverage::LifeListEntry &e : all) {
-        const QDate d = QDate::fromString(e.firstOn.left(10), Qt::ISODate);
-        if (!d.isValid())
-            continue;
-        ++perYear[d.year()];
-        const QString place = placeOf(e.locality);
-        if (!place.isEmpty())
-            ++perPlace[place];
-    }
+
+    // Species each year (bars), the ones new to the list (line).
+    const QList<coverage::YearCount> years = coverage::yearCounts(sightings, allTime);
     QStringList yearLabels;
-    QList<int> yearValues, running;
+    QList<int> yearSpecies, yearNew;
+    m_chartYears.clear();
+    if (!years.isEmpty()) {
+        QHash<int, coverage::YearCount> byYear;
+        for (const coverage::YearCount &y : years)
+            byYear.insert(y.year, y);
+        for (int y = years.first().year; y <= years.last().year; ++y) {
+            m_chartYears << y;
+            yearLabels << QString::number(y);
+            yearSpecies << byYear.value(y).species;
+            yearNew << byYear.value(y).newSpecies;
+        }
+    }
+    m_perYear->setData(yearLabels, yearSpecies, yearNew, tr("new to your list"));
+
+    // New species each year, among these photos, and the running total.
+    QMap<int, int> perYear;
+    for (const coverage::LifeListEntry &e : firsts) {
+        const QDate d = QDate::fromString(e.firstOn.left(10), Qt::ISODate);
+        if (d.isValid())
+            ++perYear[d.year()];
+    }
+    QStringList newLabels;
+    QList<int> newValues, running;
     if (!perYear.isEmpty()) {
         int total = 0;
-        for (int y = perYear.firstKey(); y <= QDate::currentDate().year() && y <= perYear.lastKey() + 0; ++y) {
-            yearLabels << QString::number(y);
-            yearValues << perYear.value(y);
+        for (int y = perYear.firstKey(); y <= today.year() && y <= perYear.lastKey(); ++y) {
+            newLabels << QString::number(y);
+            newValues << perYear.value(y);
             total += perYear.value(y);
             running << total;
         }
     }
-    m_years->setData(yearLabels, yearValues, running, tr("running total"));
+    m_years->setTitle(filter.isEmpty() ? tr("New species each year")
+                                       : tr("New species each year, in these photos"));
+    m_years->setData(newLabels, newValues, running, tr("running total"));
 
-    const QList<int> months = open ? coverage::speciesByMonth(m_app.database().connectionName(), projectId) : QList<int>{};
-    QStringList monthLabels;
-    for (int m = 1; m <= 12; ++m)
-        monthLabels << QLocale().standaloneMonthName(m, QLocale::ShortFormat);
-    m_months->setData(monthLabels, months);
-
-    QList<QPair<QString, int>> places;
-    for (auto it = perPlace.cbegin(); it != perPlace.cend(); ++it)
-        places.append({it.key(), it.value()});
-    std::sort(places.begin(), places.end(), [](const auto &a, const auto &b) {
-        return a.second != b.second ? a.second > b.second : a.first < b.first;
-    });
-    QStringList placeLabels;
-    QList<int> placeValues;
-    for (const auto &[place, n] : places.mid(0, 12)) {
-        placeLabels << place;
-        placeValues << n;
+    // Each calendar month, any year: a species counts once a month.
+    QList<QSet<qint64>> monthSets(12);
+    for (const coverage::PhotoSighting &s : sightings) {
+        const int m = s.day.size() >= 7 ? s.day.mid(5, 2).toInt() : 0;
+        if (m >= 1 && m <= 12)
+            monthSets[m - 1].insert(s.speciesId);
     }
-    m_places->setData(placeLabels, placeValues);
+    QStringList monthLabels;
+    QList<int> months;
+    for (int m = 1; m <= 12; ++m) {
+        monthLabels << QLocale().standaloneMonthName(m, QLocale::ShortFormat);
+        months << int(monthSets.at(m - 1).size());
+    }
+    m_months->setData(monthLabels, open && !sightings.isEmpty() ? months : QList<int>{});
 
-    if (all.isEmpty()) {
-        m_summary->setText(open ? tr("Nothing in this tree photographed yet.") : tr("Select a reference tree."));
+    // Year > Month, newest first.
+    m_yearTable->clear();
+    for (auto it = years.crbegin(); it != years.crend(); ++it) {
+        QTreeWidgetItem *year = countItem(QString::number(it->year), it->species, it->photos, it->newSpecies, true);
+        year->setData(NameColumn, FromRole, QDate(it->year, 1, 1));
+        year->setData(NameColumn, ToRole, QDate(it->year, 12, 31));
+        year->setData(NameColumn, LabelRole, QString::number(it->year));
+        for (int m = 12; m >= 1; --m) {
+            if (it->monthPhotos.at(m - 1) == 0)
+                continue;
+            const QDate first(it->year, m, 1);
+            const QString label = QLocale().toString(first, QStringLiteral("MMMM yyyy"));
+            QTreeWidgetItem *month = countItem(QLocale().standaloneMonthName(m), it->monthSpecies.at(m - 1),
+                                               it->monthPhotos.at(m - 1), 0, false);
+            month->setData(NameColumn, FromRole, first);
+            month->setData(NameColumn, ToRole, first.addMonths(1).addDays(-1));
+            month->setData(NameColumn, LabelRole, label);
+            year->addChild(month);
+        }
+        m_yearTable->addTopLevelItem(year);
+    }
+
+    // Country > State > Town.
+    m_placeTable->clear();
+    addPlaces(nullptr, m_placeTable, coverage::placeOutline(sightings), firstPhotographedAt(firsts));
+    for (int i = 0; i < m_placeTable->topLevelItemCount(); ++i)
+        m_placeTable->topLevelItem(i)->setExpanded(m_placeTable->topLevelItemCount() == 1);
+    const coverage::PhotoTotals totals = coverage::photoTotals(sightings);
+    if (totals.photosWithoutPlace > 0) {
+        auto *item = countItem(tr("No place looked up"), totals.speciesWithoutPlace, totals.photosWithoutPlace, 0,
+                               false);
+        item->setData(NameColumn, NoPlaceRole, true);
+        item->setForeground(NameColumn, themeColors(currentThemeVariant()).mutedText);
+        const QString tip = tr("Photos with no town looked up from their GPS: no GPS, or not looked up yet. "
+                               "Double-click to see them in Photos of Tree Selection.");
+        for (int col = 0; col < m_placeTable->columnCount(); ++col)
+            item->setToolTip(col, tip);
+        m_placeTable->addTopLevelItem(item);
+    }
+
+    if (!open) {
+        m_summary->setText(tr("Select a reference tree."));
+        return;
+    }
+    if (sightings.isEmpty()) {
+        m_summary->setText(filter.isEmpty()
+                               ? tr("Nothing in this tree photographed yet.")
+                               : tr("Nothing in this tree photographed in %1.").arg(filter.describe().toHtmlEscaped()));
         return;
     }
     int best = 0, bestYear = 0;
-    for (auto it = perYear.cbegin(); it != perYear.cend(); ++it) {
-        if (it.value() > best) {
-            best = it.value();
-            bestYear = it.key();
+    for (const coverage::YearCount &y : years) {
+        if (y.species > best) {
+            best = y.species;
+            bestYear = y.year;
         }
     }
-    const int thisYear = perYear.value(QDate::currentDate().year());
-    m_summary->setText(tr("<b>%n species</b> photographed", nullptr, int(all.size()))
-                       + (perYear.isEmpty() ? QString()
-                                            : tr(" over %n year(s)", nullptr, perYear.lastKey() - perYear.firstKey() + 1))
-                       + (bestYear > 0 ? tr("; the best year was %1, with %n new", nullptr, best).arg(bestYear) : QString())
-                       + tr("; %n new so far this year.", nullptr, thisYear));
+    QString text = tr("<b>%n species</b>", nullptr, totals.species) + tr(" in %n photo(s)", nullptr, totals.photos);
+    if (!filter.isEmpty())
+        text += tr(" from %1").arg(filter.describe().toHtmlEscaped());
+    if (!years.isEmpty())
+        text += tr(", over %n year(s)", nullptr, years.last().year - years.first().year + 1);
+    if (years.size() > 1 && bestYear > 0)
+        text += tr("; the most species in a year was %n, in %1", nullptr, best).arg(bestYear);
+    if (filter.isEmpty())
+        text += tr("; %n new so far this year", nullptr, perYear.value(today.year()));
+    m_summary->setText(text + QLatin1Char('.'));
 }
 
 } // namespace pl

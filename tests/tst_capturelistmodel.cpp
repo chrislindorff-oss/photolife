@@ -42,6 +42,7 @@ private slots:
     void gpsFilterKeepsOnlyPhotosWithOrWithoutALocation();
     void todoFilterShowsPhotosNeedingAnyOfTheTicked();
     void areaFilterKeepsPhotosInsideTheBox();
+    void photoFilterKeepsPhotosTakenThenAndThere();
     void confirmedOrAutoStatusFilterIncludesBothStatuses();
     void searchMatchesEveryWordAnywhere();
     void duplicatesAreFilesWithTheSameContent();
@@ -527,6 +528,45 @@ void TestCaptureListModel::areaFilterKeepsPhotosInsideTheBox()
     spy.clear();
     model.setAreaFilter(std::nullopt);
     QVERIFY(spy.wait(2000));
+    QCOMPARE(model.rowCount(), 2);
+}
+
+void TestCaptureListModel::photoFilterKeepsPhotosTakenThenAndThere()
+{
+    QSqlDatabase db = QSqlDatabase::database(m_db->connectionName(), false);
+    // The crow: 2025, in Melbourne (looked up); the orchid: 2024, typed "Anakie".
+    QSqlQuery q(db);
+    QVERIFY(q.exec(QStringLiteral("UPDATE capture SET captured_on = '2025-10-18T09:30:00', latitude = -37.8136, "
+                                  "longitude = 144.9631 WHERE base_name = 'crow'")));
+    QVERIFY(q.exec(QStringLiteral("UPDATE capture SET captured_on = '2024-03-01', locality_text = 'Anakie Gorge' "
+                                  "WHERE base_name = 'orchid'")));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO geocode_cache (lat_round, lon_round, locality) "
+                                  "VALUES (-37.814, 144.963, 'Melbourne, Victoria, Australia')")));
+    CaptureListModel model(*m_db, *m_thumbs, this);
+    model.reload();
+    QCOMPARE(model.rowCount(), 2);
+    QSignalSpy spy(&model, &QAbstractItemModel::modelReset);
+    const auto apply = [&](const coverage::PhotoFilter &f) {
+        spy.clear();
+        model.setPhotoFilter(f);
+        return spy.wait(2000);
+    };
+    coverage::PhotoFilter year;
+    year.from = QDate(2025, 1, 1);
+    year.to = QDate(2025, 12, 31);
+    QVERIFY(apply(year));
+    QCOMPARE(names(model), (QStringList{QStringLiteral("Corvus mellori")}));
+    coverage::PhotoFilter victoria;
+    victoria.place = QStringLiteral("Victoria, Australia");
+    victoria.placeName = QStringLiteral("Victoria");
+    QVERIFY(apply(victoria));
+    QCOMPARE(names(model), (QStringList{QStringLiteral("Corvus mellori")}));
+    coverage::PhotoFilter anakie;   // no GPS: by the place typed in its name
+    anakie.place = QStringLiteral("Anakie, Victoria, Australia");
+    anakie.placeName = QStringLiteral("Anakie");
+    QVERIFY(apply(anakie));
+    QCOMPARE(names(model), (QStringList{QStringLiteral("Caladenia carnea")}));
+    QVERIFY(apply({}));
     QCOMPARE(model.rowCount(), 2);
 }
 

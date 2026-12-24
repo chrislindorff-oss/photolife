@@ -318,6 +318,14 @@ void CaptureListModel::setAreaFilter(std::optional<geo::GeoBox> area)
     reloadAsync();
 }
 
+void CaptureListModel::setPhotoFilter(const coverage::PhotoFilter &filter)
+{
+    if (m_photoFilter == filter)
+        return;
+    m_photoFilter = filter;
+    reloadAsync();
+}
+
 void CaptureListModel::setTodoFilter(int flags)
 {
     if (m_todoFilter == flags)
@@ -435,7 +443,7 @@ void CaptureListModel::reload()
 
     if (m_db.isOpen()) {
         const QueryParams params{m_statusFilter, m_taxonScope, m_projectScope, m_bestShotOnly,
-                                 m_taxonSet, m_gpsFilter, m_search, m_todoFilter, m_area};
+                                 m_taxonSet, m_gpsFilter, m_search, m_todoFilter, m_area, m_photoFilter};
         m_rows = fetchRows(QSqlDatabase::database(m_db.connectionName(), false), params);
         for (int i = 0; i < m_rows.size(); ++i) {
             if (!m_rows[i].previewHash.isEmpty())
@@ -464,7 +472,7 @@ void CaptureListModel::reloadAsync()
     const quint64 generation = ++m_generation;
     emit requestFetch(generation, QueryParams{m_statusFilter, m_taxonScope, m_projectScope,
                                               m_bestShotOnly, m_taxonSet, m_gpsFilter, m_search,
-                                              m_todoFilter, m_area});
+                                              m_todoFilter, m_area, m_photoFilter});
 }
 
 void CaptureListModel::onRowsReady(quint64 generation, QList<Row> rows)
@@ -561,6 +569,18 @@ QList<CaptureListModel::Row> CaptureListModel::fetchRows(QSqlDatabase db,
         if (params.area)
             clauses << geo::boxClause(*params.area, QStringLiteral("latitude"), QStringLiteral("longitude"));
 
+        // When and where the photo was taken; bound after the scope's values.
+        QVariantList photoBinds;
+        if (!params.photo.isEmpty()) {
+            coverage::PhotoFilterColumns columns;
+            columns.capturedOn = QStringLiteral("captured_on");
+            columns.latitude = QStringLiteral("latitude");
+            columns.longitude = QStringLiteral("longitude");
+            columns.locality = QStringLiteral("locality");
+            columns.localityText = QStringLiteral("locality_text");
+            clauses << coverage::photoFilterClause(params.photo, photoBinds, columns);
+        }
+
         // Last: its values are bound after the scope's.
         QStringList searchBinds;
         if (const QString clause = searchClause(params.search, &searchBinds); !clause.isEmpty())
@@ -593,7 +613,7 @@ QList<CaptureListModel::Row> CaptureListModel::fetchRows(QSqlDatabase db,
             "    g.locality AS locality, t.inat_id AS matched_taxon_inat_id, "
             "    (SELECT r.kind FROM rendition r WHERE r.capture_id = c.id "
             "       ORDER BY (r.kind = 'raw'), r.id LIMIT 1) AS preview_kind, "
-            "    t.common_name AS matched_common_name "
+            "    t.common_name AS matched_common_name, c.locality_text AS locality_text "
             "  FROM capture c JOIN folder f ON f.id = c.folder_id "
             "  LEFT JOIN capture_match m ON m.id = ("
             "     SELECT id FROM capture_match WHERE capture_id = c.id "
@@ -617,6 +637,8 @@ QList<CaptureListModel::Row> CaptureListModel::fetchRows(QSqlDatabase db,
             if (taxonScope > 0)
                 q.addBindValue(qlonglong(taxonScope));
         }
+        for (const QVariant &b : std::as_const(photoBinds))
+            q.addBindValue(b);
         for (const QString &b : std::as_const(searchBinds))
             q.addBindValue(b);
         q.exec();

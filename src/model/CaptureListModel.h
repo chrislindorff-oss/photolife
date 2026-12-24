@@ -1,5 +1,6 @@
 #pragma once
 
+#include "coverage/PhotoFilter.h"
 #include "db/CatalogueDescriptor.h"
 #include "geo/GeoBox.h"
 
@@ -140,6 +141,10 @@ public:
     void setAreaFilter(std::optional<geo::GeoBox> area);
     std::optional<geo::GeoBox> areaFilter() const { return m_area; }
     int todoFilter() const { return m_todoFilter; }
+    // Only photos taken when and where `filter` says (the reference tree's
+    // Taken and Where boxes); empty: all. Combines with the other filters.
+    void setPhotoFilter(const coverage::PhotoFilter &filter);
+    const coverage::PhotoFilter &photoFilter() const { return m_photoFilter; }
     // The WHERE clause for `flags` over fetchRows()'s columns (empty: none);
     // exposed for tests.
     static QString todoClause(int flags);
@@ -212,6 +217,7 @@ public:
         QString search;   // words, each matching a name, file, folder, place or date
         int todo = 0;     // TodoFlag bits
         std::optional<geo::GeoBox> area;
+        coverage::PhotoFilter photo;
     };
 
 signals:
@@ -244,6 +250,7 @@ private:
     GpsFilter m_gpsFilter = GpsFilter::Any;
     int m_todoFilter = 0;
     std::optional<geo::GeoBox> m_area;
+    coverage::PhotoFilter m_photoFilter;
     QString m_search;
     QList<qint64> m_taxonSet;
     int m_captionFields = CaptionName;

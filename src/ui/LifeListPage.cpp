@@ -72,25 +72,16 @@ LifeListPage::LifeListPage(Application &app, Hooks hooks, QWidget *parent)
                                     "screen."));
     m_thumbs->setChecked(m_app.settings().lifeListThumbnails());
 
-    // The period: all time, a year, or a trip (a date range and place words).
-    m_period = new QComboBox(this);
-    m_period->setToolTip(tr("All time, a year's list (the species photographed that year), or a trip's."));
-    connect(m_period, &QComboBox::activated, this, [this] {
-        if (m_period->currentData().toString() == QLatin1String("newTrip")) {
-            editTrips();
-            return;
-        }
-        reload(m_projectId, m_treeName);
-    });
+    // Taken and Where above the reference tree narrow the list: say so.
+    m_filterNote = new QLabel(this);
+    m_filterNote->setObjectName(QStringLiteral("treeFilterBanner"));   // styled in theme.qss
+    m_filterNote->setWordWrap(true);
+    m_filterNote->setTextFormat(Qt::RichText);
+    m_filterNote->hide();
     m_onlyNew = new QCheckBox(tr("Only new to my list"), this);
-    m_onlyNew->setToolTip(tr("Only the species first photographed ever in this period."));
+    m_onlyNew->setToolTip(tr("Only the species photographed for the first time ever in these photos."));
     m_onlyNew->hide();
     connect(m_onlyNew, &QCheckBox::toggled, this, [this] { showEntries(); });
-    m_tripsButton = new QToolButton(this);
-    m_tripsButton->setText(tr("Trips…"));
-    m_tripsButton->setToolTip(tr("Name trips -- a date range and, if you like, words from the places -- to see "
-                                 "each one's list."));
-    connect(m_tripsButton, &QToolButton::clicked, this, &LifeListPage::editTrips);
     m_shareButton = new QToolButton(this);
     m_shareButton->setText(tr("Share…"));
     m_shareButton->setPopupMode(QToolButton::InstantPopup);
@@ -98,9 +89,8 @@ LifeListPage::LifeListPage(Application &app, Hooks hooks, QWidget *parent)
     shareMenu->addAction(tr("Save as a Web Page…"), this, [this] { share(false); });
     shareMenu->addAction(tr("Save as a PDF…"), this, [this] { share(true); });
     m_shareButton->setMenu(shareMenu);
-    m_shareButton->setToolTip(tr("The list as shown -- this period, filtered as it is -- with each first photo: a "
-                                 "web page to send or put online, or a PDF to print."));
-    fillPeriods();
+    m_shareButton->setToolTip(tr("The list as shown -- this year, trip or place, filtered as it is -- with each "
+                                 "first photo: a web page to send or put online, or a PDF to print."));
 
     m_counts = new QLabel(this);
     m_counts->setObjectName(QStringLiteral("muted"));
@@ -219,14 +209,13 @@ LifeListPage::LifeListPage(Application &app, Hooks hooks, QWidget *parent)
 
     auto *layout = new QVBoxLayout(this);
     auto *controls = new QHBoxLayout;
-    controls->addWidget(m_period);
-    controls->addWidget(m_tripsButton);
     controls->addWidget(m_onlyNew);
     controls->addWidget(m_search, 1);
     controls->addWidget(m_infra);
     controls->addWidget(m_thumbs);
     controls->addWidget(m_columnsButton);
     controls->addWidget(m_shareButton);
+    layout->addWidget(m_filterNote);
     layout->addLayout(controls);
     layout->addWidget(m_counts);
     layout->addWidget(m_view, 1);
@@ -314,66 +303,23 @@ void LifeListPage::readNextCameraChunk()
     }));
 }
 
-void LifeListPage::reload(int projectId, const QString &treeName)
+void LifeListPage::reload(int projectId, const QString &treeName, const coverage::PhotoFilter &filter)
 {
     m_projectId = projectId;
     if (!treeName.isEmpty())
         m_treeName = treeName;
+    m_filter = filter;
     const int pid = projectId;
     const bool open = pid > 0 && m_app.database().isOpen();
     m_all = open ? coverage::loadLifeList(m_app.database().connectionName(), pid) : QList<coverage::LifeListEntry>{};
-    const coverage::LifeListFilter filter = periodFilter();
     m_entries = filter.isEmpty() || !open
                     ? m_all
                     : coverage::loadLifeList(m_app.database().connectionName(), pid, QDate::currentDate(), filter);
     m_onlyNew->setVisible(!filter.isEmpty());
+    m_filterNote->setVisible(!filter.isEmpty());
+    m_filterNote->setText(tr("<b>Only photos from</b> %1 — set with Taken and Where above the reference tree.")
+                              .arg(filter.describe().toHtmlEscaped()));
     showEntries();
-}
-
-void LifeListPage::fillPeriods()
-{
-    const QVariant current = m_period->currentData();
-    m_period->clear();
-    m_period->addItem(tr("All time"), QStringLiteral("all"));
-    for (int year = QDate::currentDate().year(); year >= QDate::currentDate().year() - 30; --year)
-        m_period->addItem(QString::number(year), QStringLiteral("year:%1").arg(year));
-    const QStringList trips = m_app.settings().lifeListTrips();
-    if (!trips.isEmpty())
-        m_period->insertSeparator(m_period->count());
-    for (int i = 0; i < trips.size(); ++i)
-        m_period->addItem(tr("Trip: %1").arg(trips.at(i).section(QLatin1Char('\t'), 0, 0)), QStringLiteral("trip:%1").arg(i));
-    m_period->addItem(tr("New Trip…"), QStringLiteral("newTrip"));
-    m_period->setCurrentIndex(std::max(0, m_period->findData(current)));
-}
-
-coverage::LifeListFilter LifeListPage::periodFilter() const
-{
-    const QString key = m_period ? m_period->currentData().toString() : QString();
-    if (key.startsWith(QLatin1String("year:"))) {
-        const int year = key.mid(5).toInt();
-        return {QDate(year, 1, 1), QDate(year, 12, 31), QString()};
-    }
-    if (key.startsWith(QLatin1String("trip:"))) {
-        const QString trip = m_app.settings().lifeListTrips().value(key.mid(5).toInt());
-        coverage::LifeListFilter filter{QDate::fromString(trip.section(QLatin1Char('\t'), 1, 1), Qt::ISODate),
-                                        QDate::fromString(trip.section(QLatin1Char('\t'), 2, 2), Qt::ISODate),
-                                        trip.section(QLatin1Char('\t'), 3, 3), std::nullopt};
-        // place:Name -- an area saved from the map -- rather than words.
-        const geo::PlaceQuery query =
-            geo::extractPlace(filter.place, geo::parseSavedPlaces(m_app.settings().savedPlaces()));
-        if (query.place) {
-            filter.area = query.place->box;
-            filter.place = query.rest;
-        }
-        return filter;
-    }
-    return {};
-}
-
-QString LifeListPage::periodLabel() const
-{
-    const QString key = m_period->currentData().toString();
-    return key == QLatin1String("all") || key.isEmpty() ? QString() : m_period->currentText().remove(tr("Trip: "));
 }
 
 void LifeListPage::showEntries()
@@ -381,9 +327,9 @@ void LifeListPage::showEntries()
     const bool showBelow = m_infra->isChecked();
     QList<coverage::LifeListEntry> source = m_entries;
     int newInPeriod = 0;
-    const coverage::LifeListFilter filter = periodFilter();
+    const coverage::PhotoFilter &filter = m_filter;
     if (!filter.isEmpty()) {
-        // New to the list: first photographed ever within the period.
+        // New to the list: first photographed ever among the filter's photos.
         QHash<qint64, QString> firstEver;
         for (const auto &e : std::as_const(m_all))
             firstEver.insert(e.inatId, e.firstOn);
@@ -451,7 +397,7 @@ void LifeListPage::showEntries()
             text += QLatin1Char(' ') + tr("%n of them new to your list.", nullptr, newInPeriod);
     }
     if (shown.isEmpty() && !filter.isEmpty() && m_projectId > 0)
-        text = tr("Nothing in this tree photographed in %1.").arg(periodLabel());
+        text = tr("Nothing in this tree photographed in %1.").arg(filter.describe());
     m_counts->setText(text);
 
     emit countChanged(int(shown.size()));
@@ -510,116 +456,6 @@ QString lifeListWebPage(const QList<coverage::LifeListEntry> &entries, const QLi
     return html;
 }
 
-void LifeListPage::editTrips()
-{
-    QStringList trips = m_app.settings().lifeListTrips();
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Trips"));
-    auto *list = new QListWidget(&dialog);
-    auto describe = [](const QString &trip) {
-        const QStringList f = trip.split(QLatin1Char('\t'));
-        const QLocale locale;
-        QString text = QStringLiteral("%1 — %2 to %3")
-                           .arg(f.value(0),
-                                locale.toString(QDate::fromString(f.value(1), Qt::ISODate), QLocale::ShortFormat),
-                                locale.toString(QDate::fromString(f.value(2), Qt::ISODate), QLocale::ShortFormat));
-        if (!f.value(3).isEmpty())
-            text += QStringLiteral(" · ") + f.value(3);
-        return text;
-    };
-    auto refill = [&] {
-        list->clear();
-        for (const QString &t : std::as_const(trips))
-            list->addItem(describe(t));
-    };
-    refill();
-    auto *name = new QLineEdit(&dialog);
-    name->setPlaceholderText(tr("e.g. Grampians, spring 2025"));
-    auto *from = new QDateEdit(QDate::currentDate().addDays(-7), &dialog);
-    auto *to = new QDateEdit(QDate::currentDate(), &dialog);
-    for (QDateEdit *d : {from, to}) {
-        d->setCalendarPopup(true);
-        d->setDisplayFormat(QStringLiteral("d MMM yyyy"));
-    }
-    auto *place = new QLineEdit(&dialog);
-    place->setPlaceholderText(tr("optional: words in the places, e.g. Grampians, or place:Name"));
-    place->setToolTip(tr("Words that must all be in a photo's place -- or place: and the name of an area "
-                         "saved from the Map tab (Places → Save Area as Place…), for the photos inside it."));
-    {
-        QStringList saved;
-        for (const geo::SavedPlace &p : geo::parseSavedPlaces(m_app.settings().savedPlaces()))
-            saved << QStringLiteral("place:") + p.name;
-        auto *completer = new QCompleter(saved, place);
-        completer->setCaseSensitivity(Qt::CaseInsensitive);
-        place->setCompleter(completer);
-    }
-    auto *add = new QPushButton(tr("Add Trip"), &dialog);
-    auto *remove = new QPushButton(tr("Remove"), &dialog);
-    add->setAutoDefault(false);
-    remove->setAutoDefault(false);
-    QObject::connect(add, &QPushButton::clicked, &dialog, [&] {
-        if (name->text().trimmed().isEmpty() || from->date() > to->date())
-            return;
-        QString clean = name->text().simplified();
-        clean.remove(QLatin1Char('\t'));
-        trips << QStringLiteral("%1\t%2\t%3\t%4")
-                     .arg(clean, from->date().toString(Qt::ISODate), to->date().toString(Qt::ISODate),
-                          place->text().simplified().remove(QLatin1Char('\t')));
-        refill();
-        list->setCurrentRow(int(trips.size()) - 1);
-        name->clear();
-        place->clear();
-    });
-    QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
-        const int row = list->currentRow();
-        if (row >= 0 && row < trips.size()) {
-            trips.removeAt(row);
-            refill();
-        }
-    });
-    auto *form = new QFormLayout;
-    form->addRow(tr("Name:"), name);
-    auto *dates = new QHBoxLayout;
-    dates->addWidget(from);
-    dates->addWidget(new QLabel(tr("to"), &dialog));
-    dates->addWidget(to);
-    dates->addStretch(1);
-    form->addRow(tr("Dates:"), dates);
-    form->addRow(tr("Places:"), place);
-    auto *row = new QHBoxLayout;
-    row->addStretch(1);
-    row->addWidget(remove);
-    row->addWidget(add);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    auto *layout = new QVBoxLayout(&dialog);
-    auto *intro = new QLabel(tr("A trip's list is the species photographed between its dates -- and, with place "
-                                "words, only where the photo's place has them all."),
-                             &dialog);
-    intro->setWordWrap(true);
-    layout->addWidget(intro);
-    layout->addWidget(list, 1);
-    layout->addLayout(form);
-    layout->addLayout(row);
-    layout->addWidget(buttons);
-    dialog.resize(520, 420);
-    const int before = int(trips.size());
-    if (dialog.exec() != QDialog::Accepted) {
-        m_period->setCurrentIndex(std::max(0, m_period->findData(QStringLiteral("all"))));
-        fillPeriods();
-        return;
-    }
-    m_app.settings().setLifeListTrips(trips);
-    fillPeriods();
-    // A trip just added: show it.
-    if (trips.size() > before)
-        m_period->setCurrentIndex(std::max(0, m_period->findData(QStringLiteral("trip:%1").arg(trips.size() - 1))));
-    else if (m_period->currentData().toString() == QLatin1String("newTrip"))
-        m_period->setCurrentIndex(0);
-    reload(m_projectId, m_treeName);
-}
-
 void LifeListPage::share(bool pdf)
 {
     // What's listed, in the order shown.
@@ -628,7 +464,7 @@ void LifeListPage::share(bool pdf)
         entries << m_model->entry(m_proxy->mapToSource(m_proxy->index(r, 0)).row());
     if (entries.isEmpty())
         return;
-    const QString period = periodLabel();
+    const QString period = m_filter.describe();
     const QString title = m_treeName.isEmpty() ? tr("Photographic Life List") : m_treeName;
     const QString subtitle = period.isEmpty() ? tr("Photographic Life List") : tr("Photographed in %1").arg(period);
     const QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);

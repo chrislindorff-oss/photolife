@@ -1,5 +1,7 @@
 #pragma once
 
+#include "coverage/PhotoFilter.h"
+
 #include <QHash>
 #include <QSet>
 #include <QString>
@@ -66,8 +68,10 @@ struct ProjectCoverage
 // (native/introduced), and the auto/confirmed capture_match rows, and rolls
 // counts up every rank. Statuses and origins count only when recorded for the
 // tree's region or a region containing it.
+// With a `filter`, only the photos it lets through count as photographed (a
+// year, a trip, a place): every count follows.
 // Read-only; give it an open connection name.
-ProjectCoverage computeCoverage(const QString &connectionName, int projectId);
+ProjectCoverage computeCoverage(const QString &connectionName, int projectId, const PhotoFilter &filter = {});
 
 // Chooses a cover capture for every project taxon that has photos anywhere in
 // its subtree (best match confidence, then newest capture) and brings the

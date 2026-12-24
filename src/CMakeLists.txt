@@ -20,6 +20,8 @@ qt_add_library(photolife_core STATIC
     collection/ThumbnailWriter.h collection/ThumbnailWriter.cpp
     coverage/CoverageCalculator.h coverage/CoverageCalculator.cpp
     coverage/LifeList.h coverage/LifeList.cpp
+    coverage/PhotoFilter.h coverage/PhotoFilter.cpp
+    coverage/PhotoStats.h coverage/PhotoStats.cpp
     coverage/SeenTally.h coverage/SeenTally.cpp
     db/Database.h           db/Database.cpp
     db/CatalogueBackup.h    db/CatalogueBackup.cpp
@@ -188,6 +190,8 @@ qt_add_library(photolife_core STATIC
     ui/ServerBar.h          ui/ServerBar.cpp
     ui/ServerDialogs.h      ui/ServerDialogs.cpp
     ui/StatisticsPage.h     ui/StatisticsPage.cpp
+    ui/PlacePicker.h        ui/PlacePicker.cpp
+    ui/TripsDialog.h        ui/TripsDialog.cpp
     ui/StorageDialog.h      ui/StorageDialog.cpp
     ui/StaleMatchDialog.h   ui/StaleMatchDialog.cpp
     ui/TargetsPage.h        ui/TargetsPage.cpp

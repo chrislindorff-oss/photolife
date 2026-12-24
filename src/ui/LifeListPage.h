@@ -51,8 +51,9 @@ public:
     LifeListPage(Application &app, Hooks hooks, QWidget *parent = nullptr);
 
     // Reads the life list of the tree `projectId` (0: none) from the catalogue
-    // again; `treeName` titles what's shared.
-    void reload(int projectId, const QString &treeName = QString());
+    // again; `treeName` titles what's shared. With a `filter` (the reference
+    // tree's Taken and Where), only its photos count: a year's list, a trip's.
+    void reload(int projectId, const QString &treeName = QString(), const coverage::PhotoFilter &filter = {});
 
 signals:
     void statusMessage(const QString &text, int timeoutMs);   // empty text: clear it
@@ -61,11 +62,6 @@ signals:
 
 private:
     void showEntries();   // numbers what reload() read and lists it (the subspecies toggle)
-    // The period shown: all time, a year, or a trip.
-    void fillPeriods();
-    coverage::LifeListFilter periodFilter() const;
-    QString periodLabel() const;
-    void editTrips();
     // Share: the entries listed, as a web page or a PDF.
     void share(bool pdf);
     void openPhoto(const QModelIndex &proxyIndex);
@@ -76,11 +72,11 @@ private:
     Hooks m_hooks;
     int m_projectId = 0;
     QList<coverage::LifeListEntry> m_all;       // reload()'s, all time, species and below
-    QList<coverage::LifeListEntry> m_entries;   // what's listed: m_all, or the period's
+    QList<coverage::LifeListEntry> m_entries;   // what's listed: m_all, or the filter's
     QString m_treeName;
-    QComboBox *m_period = nullptr;
-    QCheckBox *m_onlyNew = nullptr;   // in a period: only species first photographed in it
-    QToolButton *m_tripsButton = nullptr;
+    coverage::PhotoFilter m_filter;   // the reference tree's Taken and Where
+    QLabel *m_filterNote = nullptr;   // what the filter is, while there is one
+    QCheckBox *m_onlyNew = nullptr;   // with a filter: only species first photographed in it
     QToolButton *m_shareButton = nullptr;
     QLineEdit *m_search = nullptr;
     QCheckBox *m_infra = nullptr;     // subspecies, varieties and hybrids as entries

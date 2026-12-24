@@ -43,7 +43,7 @@ QString maxDate(const QString &a, const QString &b)
 
 } // namespace
 
-ProjectCoverage computeCoverage(const QString &connectionName, int projectId)
+ProjectCoverage computeCoverage(const QString &connectionName, int projectId, const PhotoFilter &filter)
 {
     ProjectCoverage coverage;
     QSqlDatabase db = QSqlDatabase::database(connectionName, false);
@@ -206,13 +206,17 @@ ProjectCoverage computeCoverage(const QString &connectionName, int projectId)
     {
         QSqlQuery q(db);
         q.setForwardOnly(true);
+        QVariantList binds{projectId};
+        const QString where = photoFilterClause(filter, binds);
         q.prepare(QStringLiteral(
-            "SELECT t.inat_id, COUNT(*), MAX(c.captured_on) "
-            "FROM capture_match m JOIN capture c ON c.id = m.capture_id "
-            "JOIN taxon t ON t.id = m.taxon_id "
-            "JOIN project_taxon pt ON pt.taxon_id = m.taxon_id AND pt.project_id = ? "
-            "WHERE m.status IN ('auto', 'confirmed') GROUP BY t.inat_id"));
-        q.addBindValue(projectId);
+                      "SELECT t.inat_id, COUNT(*), MAX(c.captured_on) "
+                      "FROM capture_match m JOIN capture c ON c.id = m.capture_id "
+                      "JOIN taxon t ON t.id = m.taxon_id "
+                      "JOIN project_taxon pt ON pt.taxon_id = m.taxon_id AND pt.project_id = ? %1 "
+                      "WHERE m.status IN ('auto', 'confirmed') AND %2 GROUP BY t.inat_id")
+                      .arg(filter.needsLocality() ? localityJoin() : QString(), where));
+        for (const QVariant &v : std::as_const(binds))
+            q.addBindValue(v);
         q.exec();
         while (q.next()) {
             const qint64 id = q.value(0).toLongLong();
