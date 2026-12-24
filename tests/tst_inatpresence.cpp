@@ -391,6 +391,11 @@ void TestInatPresence::decisionsByHandAreRemembered()
     QVERIFY(PresenceStore::clearStatus(conn, {m_undated, m_wren}));
     QCOMPARE(linkedTo(m_undated), qint64(0));
     QVERIFY(status(m_wren).isEmpty());
+    // Matched by hand with another observation: a photo uploaded from here
+    // keeps its upload's link.
+    QVERIFY(PresenceStore::markOnInat(conn, {m_uploaded}, 10, PresenceConfidence::None,
+                                      QStringLiteral("Matched by hand"), QStringLiteral("user")));
+    QCOMPARE(linkedTo(m_uploaded), qint64(77));
 }
 
 void TestInatPresence::undoRemovesLinksButNeverUploads()

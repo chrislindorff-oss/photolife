@@ -657,17 +657,17 @@ iNaturalist</a>). Then:</p>
       &mdash; and drops every pending photo in it from the queue in one go.</li>
   <li><b>Attempt to Match with iNat Observation to Fetch Data&hellip;</b> (right-click a
       photo in the list, or <i>Your photo</i>; Ctrl- or Shift-click first to pick several
-      photos of the same observation) &mdash; when a name won't match, perhaps
+      photos, of one observation or many) &mdash; when a name won't match, perhaps
       because iNaturalist has since renamed the species, find your own iNaturalist
-      observation of the photo and take its species and/or coordinates, as in the
+      observation of each photo and take its species and/or coordinates, as in the
       library. It looks first at observations made within <b>10 minutes</b> of each
       photo (iNaturalist usually takes an observation's time from its photo), read from
       the photos' own EXIF time; <b>Taken within</b> widens it to 2 hours or a day either
       side, and each choice shows how many it would find. Photos with no time are matched
       by their date. The dialog shows the name the photo is filed under beside iNaturalist's;
       taking the species confirms the photo and, as Confirm does, teaches PhotoLife
-      that name for it. Your photos are shown on the left of the dialog (its &larr; &rarr; buttons
-      step through several), beside your observations.</li>
+      that name for it. Each photo is paired with its own observation, as in the library
+      (below).</li>
 </ul>
 <p>Most of these have keyboard shortcuts &mdash; see <a href="#shortcuts">Keyboard
 shortcuts</a> &mdash; so you can work through a long queue without reaching for the
@@ -1283,14 +1283,24 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       choose.</li>
   <li><b>Export Photo Collection</b> writes <i>copies</i> into the folder you
       choose.</li>
-  <li><b>Attempt to Match with iNat Observation to Fetch Data</b> (right-click one or
-      more photos) lists your own iNaturalist observations from within a day of the
-      photos &mdash; any species, so it works for unmatched photos too. Pick the one
-      that matches by its photo; its species and coordinates are shown, and you tick
-      which to apply to the selected photos. The species is set as a confirmed match.
-      Coordinates are written as <b>Set Location on Map</b> writes them (below), and
-      photos that already have coordinates keep them
-      unless you tick <b>Also replace</b>. With the species you can also tick <b>Also
+  <li><b>Attempt to Match with iNat Observation to Fetch Data</b> (right-click photos &mdash;
+      a whole outing at once, of any number of species and places) lists your own
+      iNaturalist observations from around the photos' dates &mdash; any species, so it works
+      for unmatched photos too &mdash; and pairs <b>each photo with its own observation</b>:
+      the one nearest it in time, within <b>Taken within</b> (10 minutes, 2 hours or a day
+      either side). A photo's own species, then the nearer place when both have GPS, decides
+      between observations made at nearly the same moment; when nothing does, the photo is
+      left for you. Your photos are on the left, each with a coloured band matching its
+      observation's in the middle, and the two are side by side on the right to compare.
+      To change a pair, select photos (Ctrl- or Shift-click), then double-click their
+      observation or press Enter; <b>Unpair</b> (or Delete) leaves a photo out, and
+      <b>Pair Automatically Again</b> forgets your changes. Then tick what to take, each photo
+      from its own observation, and press <b>Apply</b> once. The species is set as a
+      confirmed match. Coordinates are written as <b>Set Location on Map</b> writes them
+      (below), and photos that already have coordinates keep them unless you tick
+      <b>Also replace</b>. <b>Remember the observation</b> links each photo to it, so
+      Upload Observations won't send it again (a photo uploaded from PhotoLife keeps the
+      link its upload made). With the species you can also tick <b>Also
       rename the photo files</b> and choose its common or scientific name: the name part
       of each file name is replaced and the rest kept (<i>Wasp Gall 1 - Sailors Tk
       14-6-2020 (1).JPG</i> becomes <i>Apiomorpha - Sailors Tk 14-6-2020 (1).JPG</i>), with

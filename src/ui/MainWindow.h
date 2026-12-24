@@ -421,8 +421,8 @@ private:
     void showInViewer(const QVector<ImageViewer::Item> &items, int start);
     QListView *makeCaptureGrid(QAbstractItemModel *model);
     void removeSelectedCaptures(QListView *grid);
-    // Library photos' species and/or coordinates from one of the user's own
-    // iNaturalist observations, chosen by eye.
+    // Library photos' species, coordinates and link from the user's own
+    // iNaturalist observations: each photo paired with its own, checked by eye.
     struct InatMatchTarget
     {
         int captureId = 0;
@@ -465,6 +465,9 @@ private:
     // iNaturalist. `title` heads any warning.
     void withTaxonKnown(qint64 taxonInatId, const QString &name, const QString &title,
                         const std::function<void()> &then);
+    // The same for several taxa (id, name), one after another.
+    void withTaxaKnown(QList<std::pair<qint64, QString>> taxa, const QString &title,
+                       const std::function<void()> &then);
     // The views that show matches, after some changed.
     void reloadAfterMatching();
     // A suggestion from Identify with iNaturalist, picked for a library photo:
@@ -473,7 +476,8 @@ private:
     // A refresh's TreeChangeFinder results: shown, and what the user chose done.
     void reviewTreeChanges(int projectId, const QList<taxonomy::TreeChange> &changes);
     // Renames the photos' files for `name`; says what was done, for the status bar.
-    QString renameCapturesFromInat(const QList<InatMatchTarget> &targets, const QString &name);
+    QString renameCapturesFromInat(const QList<InatMatchTarget> &targets, const QString &name,
+                                   int *renamedCount = nullptr);
     // Rename Files on Drive: the photos selected in `grid` (and their folder).
     void renameOnDrive(QListView *grid);
     // Puts back the names the last Rename Files on Drive gave.

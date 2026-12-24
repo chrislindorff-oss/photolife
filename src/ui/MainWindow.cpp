@@ -188,6 +188,7 @@
 
 #include <cmath>
 #include <functional>
+#include <numeric>
 #include <utility>
 
 #include "db/Database.h"
@@ -4539,7 +4540,7 @@ void MainWindow::matchReviewPhotosWithInat(const QList<qint64> &captureIds, cons
 void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, bool learnAlias,
                                       const QString &photoName)
 {
-    const QString title = tr("Match with iNat Observation");
+    const QString title = tr("Match with iNat Observations");
     const QString username = m_app.settings().inatUsername();
     if (username.isEmpty()) {
         QMessageBox::information(
@@ -4570,31 +4571,41 @@ void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, boo
     selection.photos = int(targets.size());
     selection.photoName = photoName;
     selection.preferCommonName = m_app.settings().inatRenameWithCommonName();
+    selection.anyNeedsSpecies = taxa.contains(0) || taxa.size() > 1;
+    selection.currentTaxonInatId = taxa.size() == 1 ? *taxa.cbegin() : 0;
+    selection.window = m_app.settings().inatMatchWindow();
     {
-        // One of them, to show what renaming would make of its name.
-        QSqlQuery q(QSqlDatabase::database(m_app.database().connectionName(), false));
-        q.prepare(QStringLiteral("SELECT base_name, name_text FROM capture WHERE id = ?"));
-        q.addBindValue(targets.first().captureId);
-        if (q.exec() && q.next()) {
-            selection.sampleBaseName = q.value(0).toString();
-            selection.sampleNameText = q.value(1).toString();
-            selection.sampleExtension = QFileInfo(targets.first().path).suffix();
-        }
-        // The photos themselves, beside the observations, and when each was
-        // taken -- to the minute where it's known, to narrow the search.
-        QSqlQuery when(QSqlDatabase::database(m_app.database().connectionName(), false));
-        when.prepare(QStringLiteral("SELECT captured_on FROM capture WHERE id = ?"));
-        q.prepare(QStringLiteral("SELECT content_hash FROM rendition WHERE path = ?"));
+        // Each photo: when it was taken (to the second where its EXIF says),
+        // where, its species and its name, to pair it and to compare.
+        QSqlDatabase db = QSqlDatabase::database(m_app.database().connectionName(), false);
+        QSqlQuery about(db);
+        about.prepare(QStringLiteral("SELECT captured_on, latitude, longitude, base_name, name_text "
+                                     "FROM capture WHERE id = ?"));
+        QSqlQuery hash(db);
+        hash.prepare(QStringLiteral("SELECT content_hash FROM rendition WHERE path = ?"));
         QApplication::setOverrideCursor(Qt::WaitCursor);
         for (const InatMatchTarget &t : targets) {
             InatObservationMatchDialog::Selection::Photo photo;
+            photo.captureId = t.captureId;
             photo.path = t.path;
             photo.label = QFileInfo(t.path).fileName();
-            q.addBindValue(t.path);
-            if (q.exec() && q.next())
-                photo.contentHash = q.value(0).toString();
-            when.addBindValue(t.captureId);
-            photo.taken = photoTakenAt(t.path, when.exec() && when.next() ? when.value(0).toString() : QString());
+            photo.date = t.date;
+            photo.taxonInatId = t.taxonInatId;
+            hash.addBindValue(t.path);
+            if (hash.exec() && hash.next())
+                photo.contentHash = hash.value(0).toString();
+            QString capturedOn;
+            about.addBindValue(t.captureId);
+            if (about.exec() && about.next()) {
+                capturedOn = about.value(0).toString();
+                if (!about.value(1).isNull() && !about.value(2).isNull()) {
+                    photo.latitude = about.value(1).toDouble();
+                    photo.longitude = about.value(2).toDouble();
+                }
+                photo.baseName = about.value(3).toString();
+                photo.nameText = about.value(4).toString();
+            }
+            photo.taken = photoTakenAt(t.path, capturedOn);
             if (photo.taken.isValid())
                 selection.times << photo.taken;
             else if (t.date.isValid())
@@ -4602,10 +4613,12 @@ void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, boo
             selection.shown << photo;
         }
         QApplication::restoreOverrideCursor();
-        selection.window = m_app.settings().inatMatchWindow();
+        if (!selection.shown.isEmpty()) {
+            selection.sampleBaseName = selection.shown.first().baseName;
+            selection.sampleNameText = selection.shown.first().nameText;
+            selection.sampleExtension = QFileInfo(targets.first().path).suffix();
+        }
     }
-    selection.anyNeedsSpecies = taxa.contains(0) || taxa.size() > 1;
-    selection.currentTaxonInatId = taxa.size() == 1 ? *taxa.cbegin() : 0;
 
     InatObservationMatchDialog dialog(m_app.inat(), m_app.photoCache(), username, selection, this,
                                       &m_app.thumbnails());
@@ -4614,30 +4627,143 @@ void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, boo
         m_app.settings().setInatMatchWindow(dialog.window());
     if (accepted != QDialog::Accepted)
         return;
-    const std::optional<taxonomy::Observation> chosen = dialog.chosenObservation();
-    if (!chosen)
-        return;
 
-    int located = 0;
-    if (dialog.applyCoordinates() && chosen->latitude && chosen->longitude)
-        located = applyCoordinates(targets, *chosen->latitude, *chosen->longitude,
-                                   dialog.replaceExistingCoordinates(), geo::GeotagWriter::RawMode::Sidecar,
-                                   tr("Match with iNat Observation"));
-    // Renaming goes with the species: done once it's set (and its old name
-    // learnt), after the coordinates were written into the files as named.
-    QString renameTo;
-    if (dialog.renameFiles()) {
-        m_app.settings().setInatRenameWithCommonName(dialog.renameWithCommonName());
-        renameTo = dialog.renameName();
+    // The pairs, by observation, in the order the photos were taken.
+    struct Group
+    {
+        taxonomy::Observation observation;
+        QList<InatMatchTarget> targets;
+        QString renameTo;
+    };
+    QList<Group> groups;
+    QHash<int, InatMatchTarget> byId;
+    for (const InatMatchTarget &t : targets)
+        byId.insert(t.captureId, t);
+    const QList<std::optional<taxonomy::Observation>> pairs = dialog.pairs();
+    const QList<InatObservationMatchDialog::Selection::Photo> &photos = dialog.photos();
+    for (int i = 0; i < pairs.size() && i < photos.size(); ++i) {
+        if (!pairs.at(i) || !byId.contains(photos.at(i).captureId))
+            continue;
+        const taxonomy::Observation &obs = *pairs.at(i);
+        auto group = std::find_if(groups.begin(), groups.end(),
+                                  [&obs](const Group &g) { return g.observation.id == obs.id; });
+        if (group == groups.end()) {
+            groups.append({obs, {}, dialog.renameFiles() ? dialog.renameName(obs) : QString()});
+            group = groups.end() - 1;
+        }
+        group->targets << byId.value(photos.at(i).captureId);
     }
-    if (dialog.applySpecies() && chosen->taxonInatId > 0) {
-        applyInatSpecies(targets, *chosen, located, learnAlias ? photoName : QString(), renameTo);
+    if (groups.isEmpty())
+        return;
+    if (dialog.renameFiles())
+        m_app.settings().setInatRenameWithCommonName(dialog.renameWithCommonName());
+    const int matched = int(std::accumulate(groups.cbegin(), groups.cend(), qsizetype(0),
+                                            [](qsizetype n, const Group &g) { return n + g.targets.size(); }));
+
+    // Coordinates: each photo its own observation's.
+    int located = 0;
+    if (dialog.applyCoordinates()) {
+        QList<InatMatchTarget> placed;
+        QHash<int, QPointF> each;
+        for (const Group &g : std::as_const(groups)) {
+            if (!g.observation.latitude || !g.observation.longitude)
+                continue;
+            for (const InatMatchTarget &t : g.targets) {
+                placed << t;
+                each.insert(t.captureId, QPointF(*g.observation.latitude, *g.observation.longitude));
+            }
+        }
+        located = applyCoordinates(placed, 0, 0, dialog.replaceExistingCoordinates(),
+                                   geo::GeotagWriter::RawMode::Sidecar, title, &each);
+    }
+
+    // The link: on iNaturalist as that observation, so Upload leaves them
+    // be. Photos uploaded from here keep the link the upload made.
+    int linked = 0;
+    if (dialog.rememberObservation()) {
+        const QString conn = m_app.database().connectionName();
+        QSqlQuery uploaded(QSqlDatabase::database(conn, false));
+        uploaded.prepare(QStringLiteral("SELECT 1 FROM capture WHERE id = ? AND inat_photo_id > 0"));
+        for (const Group &g : std::as_const(groups)) {
+            QList<int> ids;
+            for (const InatMatchTarget &t : g.targets) {
+                uploaded.addBindValue(t.captureId);
+                if (!(uploaded.exec() && uploaded.next()))
+                    ids << t.captureId;
+            }
+            if (inat::PresenceStore::markOnInat(conn, ids, g.observation.id, inat::PresenceConfidence::None,
+                                                tr("Matched by hand"), QStringLiteral("user")))
+                linked += int(ids.size());
+        }
+        if (m_inatView && m_inatView->presencePage())
+            m_inatView->presencePage()->reload();
+    }
+
+    const auto report = [this, matched, groupCount = int(groups.size()), located, linked](int named, int renamed,
+                                                                                          const QString &extra) {
+        QStringList done;
+        if (named > 0)
+            done << tr("set the species of %n", nullptr, named);
+        if (renamed > 0)
+            done << tr("renamed %n", nullptr, renamed);
+        if (located > 0)
+            done << tr("added coordinates to %n", nullptr, located);
+        if (linked > 0)
+            done << tr("linked %n", nullptr, linked);
+        QString message = tr("Matched %n photo(s) with %1", nullptr, matched)
+                              .arg(tr("%n iNaturalist observation(s)", nullptr, groupCount));
+        if (!done.isEmpty())
+            message += QStringLiteral(": ") + done.join(QStringLiteral(", "));
+        message += QLatin1Char('.');
+        if (!extra.isEmpty())
+            message += QLatin1Char(' ') + extra;
+        statusBar()->showMessage(message, 10000);
+    };
+
+    if (!dialog.applySpecies()) {
+        reloadAfterMatching();
+        report(0, 0, QString());
         return;
     }
-    statusBar()->showMessage(tr("Added coordinates to %n photo(s) from iNaturalist observation %1.",
-                                nullptr, located)
-                                 .arg(chosen->id),
-                             8000);
+    // The species: each group's, once all are in the taxonomy.
+    QList<std::pair<qint64, QString>> needed;
+    for (const Group &g : std::as_const(groups)) {
+        const std::pair<qint64, QString> taxon{g.observation.taxonInatId, g.observation.taxonName};
+        if (taxon.first > 0 && !taxon.second.isEmpty() && !needed.contains(taxon))
+            needed << taxon;
+    }
+    withTaxaKnown(needed, title, [this, groups, learnAlias, photoName, report] {
+        match::MatchReviewer reviewer(m_app.database().connectionName());
+        int named = 0, renamed = 0;
+        QSet<qint64> species;
+        for (const Group &g : groups) {
+            if (g.observation.taxonInatId <= 0 || g.observation.taxonName.isEmpty())
+                continue;
+            species.insert(g.observation.taxonInatId);
+            // An alias only from Review Unmatched (as Confirm there does): in
+            // the library the photo's file or folder name didn't give this species.
+            for (const InatMatchTarget &t : g.targets)
+                if (reviewer.confirm(t.captureId, g.observation.taxonInatId, learnAlias))
+                    ++named;
+            if (!g.renameTo.isEmpty()) {
+                int n = 0;
+                renameCapturesFromInat(g.targets, g.renameTo, &n);
+                renamed += n;
+            }
+        }
+        reloadAfterMatching();
+        QString extra;
+        if (learnAlias && named > 0 && !photoName.isEmpty()) {
+            const Group &first = groups.first();
+            extra = species.size() == 1
+                        ? tr("“%1” will now be recognised as %2.")
+                              .arg(photoName, !first.observation.taxonCommonName.isEmpty()
+                                                  ? first.observation.taxonCommonName
+                                                  : first.observation.taxonName)
+                        : tr("Their names will now be recognised.");
+        }
+        report(named, renamed, extra);
+    });
 }
 
 geo::GeotagWriter::RawMode MainWindow::savedRawMode() const
@@ -4941,7 +5067,8 @@ bool MainWindow::pasteLocation(const QList<int> &captureIds)
     return done > 0;
 }
 
-QString MainWindow::renameCapturesFromInat(const QList<InatMatchTarget> &targets, const QString &name)
+QString MainWindow::renameCapturesFromInat(const QList<InatMatchTarget> &targets, const QString &name,
+                                           int *renamedCount)
 {
     stopScanForFileChange();
     scan::CaptureRenamer renamer(m_app.database().connectionName());
@@ -4959,6 +5086,8 @@ QString MainWindow::renameCapturesFromInat(const QList<InatMatchTarget> &targets
                              tr("%n photo(s) couldn't be renamed and keep their names:\n\n%1", nullptr,
                                 int(failures.size()))
                                  .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
+    if (renamedCount)
+        *renamedCount = renamed;
     return renamed > 0 ? tr("Renamed %n photo(s) \u201c%1\u201d.", nullptr, renamed).arg(name) : QString();
 }
 
@@ -5091,6 +5220,18 @@ void MainWindow::applyInatSpecies(const QList<InatMatchTarget> &targets,
     };
     withTaxonKnown(observation.taxonInatId, observation.taxonName, tr("Match with iNat Observation"),
                    confirmAll);
+}
+
+void MainWindow::withTaxaKnown(QList<std::pair<qint64, QString>> taxa, const QString &title,
+                               const std::function<void()> &then)
+{
+    if (taxa.isEmpty()) {
+        then();
+        return;
+    }
+    const std::pair<qint64, QString> first = taxa.takeFirst();
+    withTaxonKnown(first.first, first.second, title,
+                   [this, taxa, title, then] { withTaxaKnown(taxa, title, then); });
 }
 
 void MainWindow::withTaxonKnown(qint64 taxonInatId, const QString &name, const QString &title,

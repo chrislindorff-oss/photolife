@@ -486,9 +486,9 @@ void ReviewPane::photoMenu(const QModelIndex &leaf, const QPoint &globalPos)
     QAction *match = menu.addAction(
         ids.size() > 1 ? tr("Attempt to Match %1 Photos with iNat Observation to Fetch Data…").arg(ids.size())
                        : tr("Attempt to Match with iNat Observation to Fetch Data…"));
-    match->setToolTip(tr("Find your iNaturalist observation of this photo — its name there may "
+    match->setToolTip(tr("Find your iNaturalist observation of each photo — its name there may "
                          "have changed — and take its species and/or coordinates. Ctrl- or "
-                         "Shift-click to pick several photos of the same observation."));
+                         "Shift-click to pick several photos: each is paired with its own observation."));
     connect(match, &QAction::triggered, this, [this, ids, paths, names] {
         emit inatMatchRequested(ids, paths, names);   // the window checks it may edit
     });
