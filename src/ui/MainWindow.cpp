@@ -1617,6 +1617,11 @@ void MainWindow::refreshKeyboardShortcuts()
         sections += m_organiseView->keySections();
     else if (view == QLatin1String("review"))
         sections += m_reviewPane->keySections();
+    // A photo grid on show: All Library Photos, or a Reference Tree tab with one.
+    if (view == QLatin1String("library")
+        || (view == QLatin1String("tree") && m_tabs && m_tabs->currentWidget()
+            && m_tabs->currentWidget()->findChild<CaptureGridPage *>()))
+        sections.append(CaptureGridPage::keySection(m_advancedFeatures));
     sections.append({tr("Everywhere"), keysFromActions(menuBar()->actions())});
     sections.append({tr("In the full-size viewer"), ImageViewer::keys()});
     m_keysDialog->setSections(sections);
@@ -5883,6 +5888,7 @@ void MainWindow::buildCentralWidget()
 
     m_tabs = new QTabWidget(this);
     m_tabs->setObjectName(QStringLiteral("treeTabs"));   // main.cpp's --screenshot finds it by name
+    connect(m_tabs, &QTabWidget::currentChanged, this, &MainWindow::refreshKeyboardShortcuts);   // grid keys or not
     // Tabs that don't fit (a narrow window, a large text size) scroll.
     m_tabs->setUsesScrollButtons(true);
     m_tabs->setElideMode(Qt::ElideNone);

@@ -2,6 +2,7 @@
 
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QListView>
@@ -87,6 +88,7 @@ CaptureGridPage::CaptureGridPage(QListView *grid, QWidget *gridArea, QWidget *pa
 
     // ---- Ctrl+wheel and Ctrl+= / Ctrl+- size the thumbnails.
     m_grid->viewport()->installEventFilter(this);
+    m_grid->installEventFilter(this);   // single keys (gridKey)
     const auto shortcut = [this](const QKeySequence &seq, int steps) {
         auto *sc = new QShortcut(seq, this);
         sc->setContext(Qt::WidgetWithChildrenShortcut);
@@ -178,7 +180,56 @@ void CaptureGridPage::updatePanelVisibility()
 
 void CaptureGridPage::setAdvanced(bool advanced)
 {
+    m_advanced = advanced;
     m_panel->setAdvanced(advanced);
+}
+
+KeySection CaptureGridPage::keySection(bool advanced)
+{
+    QList<KeyHint> keys{
+        {tr("V or Space"), tr("Full size (a double-click too).")},
+        {QStringLiteral("B"), tr("Star the selected photos as best shots, or take the star off.")},
+        {QStringLiteral("L"), tr("Set their location on a map.")},
+    };
+    if (advanced)
+        keys.append({QStringLiteral("M"), tr("Match them with your iNaturalist observation.")});
+    keys.append({{QStringLiteral("O"), tr("Open the photo in the file manager.")},
+                 {QStringLiteral("P"), tr("Show or hide the photo panel.")},
+                 {tr("Ctrl+wheel"), tr("Bigger or smaller thumbnails (Ctrl+= and Ctrl+\u2212 too).")},
+                 {tr("Shift or Ctrl-click"), tr("Select several: the panel sums them up, and acts on all.")},
+                 {tr("Right-click"), tr("Every action for the selected photos.")}});
+    return {tr("In the photo grids"), keys};
+}
+
+bool CaptureGridPage::gridKey(QKeyEvent *event)
+{
+    if ((event->modifiers() & ~Qt::KeypadModifier) != Qt::NoModifier)
+        return false;
+    switch (event->key()) {
+    case Qt::Key_V:
+    case Qt::Key_Space:
+        emit actionRequested(CapturePanel::Action::FullSize);
+        return true;
+    case Qt::Key_B:
+        emit actionRequested(CapturePanel::Action::BestShot);
+        return true;
+    case Qt::Key_L:
+        emit actionRequested(CapturePanel::Action::SetLocation);
+        return true;
+    case Qt::Key_M:
+        if (!m_advanced)
+            return false;
+        emit actionRequested(CapturePanel::Action::MatchInat);
+        return true;
+    case Qt::Key_O:
+        emit actionRequested(CapturePanel::Action::Reveal);
+        return true;
+    case Qt::Key_P:
+        m_panelButton->toggle();   // and every grid follows
+        return true;
+    default:
+        return false;
+    }
 }
 
 void CaptureGridPage::refreshPanel()
@@ -198,6 +249,9 @@ bool CaptureGridPage::eventFilter(QObject *watched, QEvent *event)
         QScrollBar *bar = m_panelScroll->verticalScrollBar();
         m_panelScroll->setFixedWidth(m_panel->width() + (bar->isVisibleTo(m_panelScroll) ? bar->width() : 0));
     }
+    // Single keys on the photos (they take over the grid's type-ahead).
+    if (watched == m_grid && event->type() == QEvent::KeyPress && gridKey(static_cast<QKeyEvent *>(event)))
+        return true;
     if (watched == m_grid->viewport() && event->type() == QEvent::Wheel) {
         auto *wheel = static_cast<QWheelEvent *>(event);
         if (wheel->modifiers() & Qt::ControlModifier) {

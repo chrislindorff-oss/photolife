@@ -1,10 +1,12 @@
 #pragma once
 
 #include "ui/CapturePanel.h"
+#include "ui/KeysDialog.h"
 
 #include <QWidget>
 
 class QHBoxLayout;
+class QKeyEvent;
 class QListView;
 class QScrollArea;
 class QSlider;
@@ -44,6 +46,8 @@ public:
     // With no photos on show (the Library's empty card), no panel either.
     void setPanelSuppressed(bool suppressed);
     void setAdvanced(bool advanced);
+    // The grids' keys, for the Keys window.
+    static KeySection keySection(bool advanced);
 
 signals:
     // By the user (the slider, Ctrl+wheel, Ctrl+= or Ctrl+-): to remember.
@@ -61,6 +65,7 @@ private:
     void refreshPanel();
     void stepThumb(int steps);
     void updatePanelVisibility();
+    bool gridKey(QKeyEvent *event);   // V, Space, B, L, M, O, P: true when used
 
     QListView *m_grid = nullptr;
     CapturePanel *m_panel = nullptr;
@@ -72,6 +77,7 @@ private:
     int m_captionLines = 1;
     bool m_panelShown = true;
     bool m_suppressed = false;
+    bool m_advanced = true;
 };
 
 } // namespace pl
