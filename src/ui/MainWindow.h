@@ -171,6 +171,9 @@ private:
     QString currentViewKey() const;
     void applyTreePanelForView();
     void updateToolBarForView();
+    // A Reference Tree tab's short name, with `count` after it when there is
+    // one, and its full name and what it holds as the tooltip.
+    void labelTreeTab(QWidget *page, const QString &shortName, const QString &tooltip, int count = 0);
     GettingStartedPanel *m_guide = nullptr;
     QPushButton *m_emptyGuideButton = nullptr;   // on the empty-library screen
     QTimer *m_guideRefresh = nullptr;

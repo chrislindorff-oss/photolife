@@ -2927,11 +2927,8 @@ void MainWindow::updateMissingList()
         m_missingPhotoModel->setTaxonSetScope(shownIds.isEmpty() ? QList<qint64>{-1} : shownIds);
     }
 
-    const int missingTab = m_tabs->indexOf(m_missingPage);
-    if (missingTab >= 0)
-        m_tabs->setTabText(missingTab, missing.isEmpty()
-                                          ? tr("Unphotographed Taxa")
-                                          : tr("Unphotographed Taxa (%1)").arg(missing.size()));
+    labelTreeTab(m_missingPage, tr("Missing"), tr("Unphotographed Taxa: the tree's taxa you haven't photographed yet"),
+                 int(missing.size()));
 }
 
 void MainWindow::reassignPhotos(QListView *grid, model::CaptureListModel *model)
@@ -3087,7 +3084,16 @@ void MainWindow::updateBestShotsTabText()
     if (tab < 0)
         return;
     const int n = m_bestShotModel->captureCount();
-    m_tabs->setTabText(tab, n > 0 ? tr("My Best Shots (%1)").arg(n) : tr("My Best Shots"));
+    labelTreeTab(m_tabs->widget(tab), tr("Best"), tr("My Best Shots: the photos you've starred as a species' best"), n);
+}
+
+void MainWindow::labelTreeTab(QWidget *page, const QString &shortName, const QString &tooltip, int count)
+{
+    const int tab = m_tabs && page ? m_tabs->indexOf(page) : -1;
+    if (tab < 0)
+        return;
+    m_tabs->setTabText(tab, count > 0 ? tr("%1 (%L2)").arg(shortName).arg(count) : shortName);
+    m_tabs->setTabToolTip(tab, tooltip);
 }
 
 void MainWindow::openViewer(QAbstractItemModel *model, const QModelIndex &clicked)
@@ -5757,24 +5763,44 @@ void MainWindow::buildCentralWidget()
 
     m_tabs = new QTabWidget(this);
     m_tabs->setObjectName(QStringLiteral("treeTabs"));   // main.cpp's --screenshot finds it by name
+    // Tabs that don't fit (a narrow window, a large text size) scroll.
+    m_tabs->setUsesScrollButtons(true);
+    m_tabs->setElideMode(Qt::ElideNone);
     // "Photos of Tree Selection" must stay tab 0: several call sites jump to
     // it via m_tabs->widget(0) rather than by name/index lookup.
-    m_tabs->addTab(buildBrowsePage(), tr("Photos of Tree Selection"));
-    m_tabs->addTab(buildMapPage(), tr("Map"));
-    m_tabs->addTab(buildBestShotsPage(), tr("My Best Shots"));
-    m_tabs->addTab(buildMissingPage(), tr("Unphotographed Taxa"));
-    m_tabs->addTab(buildLifeListPage(), tr("Photographic Life List"));
+    // Short names, so all the tabs fit; the full name and what each holds
+    // are in its tooltip (labelTreeTab()).
+    QWidget *browsePage = buildBrowsePage();
+    m_tabs->addTab(browsePage, QString());
+    labelTreeTab(browsePage, tr("Photos"), tr("Photos of Tree Selection: the photos of the taxon chosen in the tree"));
+    QWidget *mapPage = buildMapPage();
+    m_tabs->addTab(mapPage, QString());
+    labelTreeTab(mapPage, tr("Map"), tr("Map: where the photos of the tree selection were taken"));
+    QWidget *bestPage = buildBestShotsPage();
+    m_tabs->addTab(bestPage, QString());
+    labelTreeTab(bestPage, tr("Best"), tr("My Best Shots: the photos you've starred as a species' best"));
+    m_tabs->addTab(buildMissingPage(), QString());
+    labelTreeTab(m_missingPage, tr("Missing"), tr("Unphotographed Taxa: the tree's taxa you haven't photographed yet"));
+    m_tabs->addTab(buildLifeListPage(), QString());
+    labelTreeTab(m_lifeListPage, tr("Life List"),
+                 tr("Photographic Life List: every species, by the date of its first photo"));
     m_statisticsPage = new StatisticsPage(m_app, this);
     connect(m_statisticsPage, &StatisticsPage::periodChosen, this, &MainWindow::choosePeriod);
     connect(m_statisticsPage, &StatisticsPage::placeChosen, this, &MainWindow::choosePlace);
     connect(m_statisticsPage, &StatisticsPage::noPlaceChosen, this, &MainWindow::showPhotosWithNoPlace);
-    m_tabs->addTab(m_statisticsPage, tr("Statistics"));
+    m_tabs->addTab(m_statisticsPage, QString());
+    labelTreeTab(m_statisticsPage, tr("Stats"), tr("Statistics: your photos by year, month, trip and place"));
     m_targetsPage = new TargetsPage(m_app, this);
     connect(m_targetsPage, &TargetsPage::showTaxon, this, [this](qint64 inatId) { selectTaxonInTree(inatId); });
-    m_tabs->addTab(m_targetsPage, tr("Targets"));
+    m_tabs->addTab(m_targetsPage, QString());
+    labelTreeTab(m_targetsPage, tr("Targets"), tr("Targets: species still to find, and where to look"));
     m_untreedPage = buildUntreedPage();
-    m_tabs->addTab(m_untreedPage, tr("Not in Any Tree"));
-    m_tabs->addTab(buildReferencePhotosPage(), tr("Reference Photos"));
+    m_tabs->addTab(m_untreedPage, QString());
+    labelTreeTab(m_untreedPage, tr("Untreed"),
+                 tr("Not in Any Tree: photographed taxa that aren't in any of your reference trees"));
+    m_tabs->addTab(buildReferencePhotosPage(), QString());
+    labelTreeTab(m_refPhotoPage, tr("Reference"),
+                 tr("Reference Photos: iNaturalist photos of the tree's taxa, to compare with yours"));
 
     m_centralStack = new QStackedWidget(this);
     m_centralStack->addWidget(m_tabs);        // Reference Tree mode
@@ -6258,10 +6284,8 @@ QWidget *MainWindow::buildLifeListPage()
         switchToTreeTab(m_tabs->widget(0));   // Photos of Tree Selection
     });
     connect(m_lifeListPage, &LifeListPage::countChanged, this, [this](int shown) {
-        const int tab = m_tabs ? m_tabs->indexOf(m_lifeListPage) : -1;
-        if (tab >= 0)
-            m_tabs->setTabText(tab, shown == 0 ? tr("Photographic Life List")
-                                               : tr("Photographic Life List (%1)").arg(shown));
+        labelTreeTab(m_lifeListPage, tr("Life List"),
+                     tr("Photographic Life List: every species, by the date of its first photo"), shown);
     });
     return m_lifeListPage;
 }
@@ -6391,10 +6415,11 @@ void MainWindow::reloadUntreedTaxa()
             statusBar()->showMessage(tr("Could not list matched taxa: %1").arg(store.error()), 8000);
     }
 
-    QString base;
+    QString base, shortBase;
     switch (mode) {
     case UntreedNotInSelectedTree:
         base = tr("Not in This Tree");
+        shortBase = tr("Not in Tree");
         m_untreedHeader->setText(
             tr("Photos matched to a taxon that isn't in the selected reference tree (other "
                "trees may have it). Select taxa to see their photos; right-click one to add "
@@ -6402,6 +6427,7 @@ void MainWindow::reloadUntreedTaxa()
         break;
     case UntreedAboveSpecies:
         base = tr("Genus or Higher");
+        shortBase = tr("Genus+");
         m_untreedHeader->setText(
             tr("Photos identified only to genus (or family, order…), not to a species — "
                "whether or not the taxon is in a tree. Select taxa to see their photos, then "
@@ -6409,6 +6435,7 @@ void MainWindow::reloadUntreedTaxa()
         break;
     default:
         base = tr("Not in Any Tree");
+        shortBase = tr("Untreed");
         m_untreedHeader->setText(
             tr("Photos matched to a taxon that isn't in any of your reference trees — "
                "for example a subspecies or variety a tree doesn't list, or a species "
@@ -6429,11 +6456,8 @@ void MainWindow::reloadUntreedTaxa()
                "on the left. Right-click a taxon to add it to a different tree."));
     }
 
-    const int tab = m_tabs ? m_tabs->indexOf(m_untreedHeader->parentWidget()) : -1;
-    if (tab >= 0)
-        m_tabs->setTabText(tab, m_untreedTaxa.isEmpty()
-                                    ? base
-                                    : QStringLiteral("%1 (%2)").arg(base).arg(m_untreedTaxa.size()));
+    if (m_tabs)
+        labelTreeTab(m_untreedHeader->parentWidget(), shortBase, base, int(m_untreedTaxa.size()));
 
     updateUntreedList();
 }
@@ -6650,10 +6674,8 @@ void MainWindow::updateReferencePhotoStatus()
                 .arg(total));
     }
 
-    const int tab = m_tabs->indexOf(m_refPhotoPage);
-    if (tab >= 0)
-        m_tabs->setTabText(tab, total > 0 ? tr("Reference Photos (%1)").arg(total)
-                                          : tr("Reference Photos"));
+    labelTreeTab(m_refPhotoPage, tr("Reference"),
+                 tr("Reference Photos: iNaturalist photos of the tree's taxa, to compare with yours"), total);
 }
 
 void MainWindow::maybeFetchReferencePhotos()
