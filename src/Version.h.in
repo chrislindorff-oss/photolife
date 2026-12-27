@@ -6,6 +6,12 @@ inline constexpr const char *kAppName        = "PhotoLife";
 inline constexpr const char *kAppVersion     = "@PROJECT_VERSION@";
 inline constexpr const char *kAppVersionFull = "@PHOTOLIFE_VERSION_FULL@";
 inline constexpr const char *kOrgName        = "PhotoLife";
+// What the desktop and the window title call it. kAppName and kOrgName above
+// name the settings and data folders, so a preview build (PHOTOLIFE_PREVIEW)
+// changes only these and shares its settings and catalogues with the real one.
+inline constexpr const char *kDisplayName    = "@PHOTOLIFE_DISPLAY_NAME@";
+// Its .desktop file (photolife.desktop) and its icon in the icon theme.
+inline constexpr const char *kDesktopId      = "@PHOTOLIFE_DESKTOP_ID@";
 inline constexpr const char *kOrgDomain      = "photolife.local";
 inline constexpr const char *kHomepageUrl    = "@PROJECT_HOMEPAGE_URL@";
 // The website's download section: picks the installer for the visitor's

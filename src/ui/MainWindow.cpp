@@ -286,7 +286,7 @@ private:
 MainWindow::MainWindow(Application &app, QWidget *parent)
     : QMainWindow(parent), m_app(app)
 {
-    setWindowTitle(QString::fromLatin1(kAppName));
+    setWindowTitle(QString::fromLatin1(kDisplayName));
 
     m_model = new model::CaptureListModel(m_app.database(), m_app.thumbnails(), this);
     m_treeModel = new model::TaxonomyTreeModel(m_app.database(), this);
@@ -8061,7 +8061,7 @@ void MainWindow::buildCatalogueCorner()
         m_localBadge->setToolTip(tr("Your own catalogue on this computer — not shared, never "
                                     "synced."));
         layout->addWidget(m_localBadge);
-        setWindowTitle(tr("%1 — Local catalogue").arg(QString::fromLatin1(kAppName)));
+        setWindowTitle(tr("%1 — Local catalogue").arg(QString::fromLatin1(kDisplayName)));
     }
     menuBar()->setCornerWidget(m_catalogueCorner, Qt::TopRightCorner);
     updateCatalogueCorner();
@@ -9326,7 +9326,7 @@ void MainWindow::updateSyncStatus()
     m_reviewChangesAction->setText(v.pending() > 0 ? tr("&Review Changes (%L1)…").arg(v.pending())
                                                    : tr("&Review Changes…"));
 
-    setWindowTitle(QStringLiteral("%1 — %2").arg(QString::fromLatin1(kAppName),
+    setWindowTitle(QStringLiteral("%1 — %2").arg(QString::fromLatin1(kDisplayName),
                                                  v.editing ? tr("Editing shared catalogue")
                                                            : tr("Viewing shared catalogue")));
 }

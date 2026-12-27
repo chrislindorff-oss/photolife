@@ -22,6 +22,18 @@ endif()
 
 option(PHOTOLIFE_BUILD_TESTS "Build the PhotoLife test suite" ON)
 
+# A preview build (e.g. of a redesign on a branch), to run beside the real
+# one: its own applications-menu entry and window title, but the same
+# settings and catalogues.
+option(PHOTOLIFE_PREVIEW "Build as a side-by-side preview: its own menu entry and title" OFF)
+if(PHOTOLIFE_PREVIEW)
+    set(PHOTOLIFE_DESKTOP_ID "photolife-ui-preview")
+    set(PHOTOLIFE_DISPLAY_NAME "PhotoLife (UI Preview)")
+else()
+    set(PHOTOLIFE_DESKTOP_ID "photolife")
+    set(PHOTOLIFE_DISPLAY_NAME "PhotoLife")
+endif()
+
 include(PhotoLifeVersion)
 
 # Qt 6.4 is the floor: the Linux dev box ships 6.4, Windows CI uses 6.5+.

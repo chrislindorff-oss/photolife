@@ -36,7 +36,10 @@ void TestDesktopIntegration::theEntryLaunchesThatCopy()
     QVERIFY2(entry.contains(QStringLiteral(
                  "Exec=\"/home/me/My Apps/PhotoLife-1.0 \\\"x\\\" \\$HOME 50%%.AppImage\" %F\n")),
              qPrintable(entry));
-    QVERIFY(entry.contains(QStringLiteral("Icon=photolife\n")));
+    // Its own name and icon id: a preview build (PHOTOLIFE_PREVIEW) has its
+    // own, so it never takes over the real one's menu entry.
+    QVERIFY(entry.contains(QStringLiteral("Icon=%1\n").arg(QString::fromLatin1(pl::kDesktopId))));
+    QVERIFY(entry.contains(QStringLiteral("Name=%1\n").arg(QString::fromLatin1(pl::kDisplayName))));
     QVERIFY(entry.contains(QStringLiteral("StartupWMClass=PhotoLife\n")));
     QVERIFY(entry.contains(QStringLiteral("X-PhotoLife-Generated=true")));
 }

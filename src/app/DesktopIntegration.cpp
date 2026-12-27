@@ -108,7 +108,7 @@ QString desktopEntry(const QString &executable)
 {
     return QStringLiteral("[Desktop Entry]\n"
                           "Type=Application\n"
-                          "Name=PhotoLife\n"
+                          "Name=%5\n"
                           "GenericName=Nature Photo Catalogue\n"
                           "Comment=Catalogue nature photos against a taxonomic tree\n"
                           "Exec=%1 %F\n"
@@ -120,7 +120,7 @@ QString desktopEntry(const QString &executable)
                           "Keywords=photo;nature;taxonomy;iNaturalist;species;\n"
                           "%4\n")
         .arg(quotedArgument(executable), executable, QString::fromLatin1(kDesktopId),
-             QString::fromLatin1(kMarker));
+             QString::fromLatin1(kMarker), QString::fromLatin1(kDisplayName));
 }
 
 void ensureInApplicationsMenu()

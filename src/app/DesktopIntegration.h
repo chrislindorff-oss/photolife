@@ -1,13 +1,15 @@
 #pragma once
 
+#include "pl/Version.h"
+
 #include <QIcon>
 #include <QString>
 
 namespace pl::DesktopIntegration {
 
-// The name the desktop knows PhotoLife by: its .desktop file (photolife.desktop)
-// and its icon in the icon theme.
-inline constexpr const char *kDesktopId = "photolife";
+// The name the desktop knows PhotoLife by: its .desktop file (photolife.desktop,
+// photolife-ui-preview.desktop for a preview build) and its icon in the icon theme.
+using pl::kDesktopId;
 
 // The app's icon, at every size it carries (":/icons/photolife-<size>.png").
 QIcon appIcon();
