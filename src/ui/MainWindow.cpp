@@ -5771,21 +5771,56 @@ void MainWindow::buildCentralWidget()
     connect(m_grid, &QAbstractItemView::doubleClicked, this,
             [this](const QModelIndex &i) { openViewer(m_model, i); });
 
-    m_emptyHint = new QLabel(this);
-    m_emptyHint->setAlignment(Qt::AlignCenter);
-    m_emptyHint->setWordWrap(true);
-    m_emptyHint->setEnabled(false);
-    // New to PhotoLife: the guide, right where there's nothing yet.
-    m_emptyGuideButton = new QPushButton(tr("Getting Started Guide"), this);
-    m_emptyGuideButton->setToolTip(tr("Step-by-step help setting up PhotoLife"));
-    connect(m_emptyGuideButton, &QPushButton::clicked, this, [this] { showGuide(); });
+    // ---- No photos on show: a card saying why, and what to do (updateEmptyState).
     auto *emptyPage = new QWidget(this);
-    auto *emptyLayout = new QVBoxLayout(emptyPage);
-    emptyLayout->addStretch(1);
-    emptyLayout->addWidget(m_emptyHint);
-    emptyLayout->addSpacing(8);
-    emptyLayout->addWidget(m_emptyGuideButton, 0, Qt::AlignHCenter);
-    emptyLayout->addStretch(1);
+    auto *card = new QFrame(emptyPage);
+    card->setObjectName(QStringLiteral("libraryEmpty"));   // views.qss
+    card->setMaximumWidth(560);
+    m_emptyTitle = new QLabel(card);
+    {
+        QFont f = m_emptyTitle->font();
+        f.setBold(true);
+        f.setPointSizeF(f.pointSizeF() * 1.35);
+        m_emptyTitle->setFont(f);
+    }
+    m_emptyHint = new QLabel(card);
+    m_emptyHint->setWordWrap(true);
+    const auto cardButton = [this, card](const QString &text, auto slot) {
+        auto *b = new QPushButton(text, card);
+        b->setAutoDefault(false);
+        connect(b, &QPushButton::clicked, this, slot);
+        return b;
+    };
+    m_emptyAddButton = cardButton(tr("Add Folder to Library…"), [this] { m_addFolderAction->trigger(); });
+    // New to PhotoLife: the guide, right where there's nothing yet.
+    m_emptyGuideButton = cardButton(tr("Getting Started Guide"), [this] { showGuide(); });
+    m_emptyGuideButton->setToolTip(tr("Step-by-step help setting up PhotoLife"));
+    m_emptyRescanButton = cardButton(tr("Rescan Library"), [this] { m_scanAction->trigger(); });
+    m_emptyStopButton = cardButton(tr("Stop Scan"), [this] { m_cancelAction->trigger(); });
+    m_emptyClearButton = cardButton(tr("Clear Filters"), [this] {
+        // Everything that can hide photos here: the search (and a place in it),
+        // the Show filter and the To do chips.
+        m_librarySearch->clear();
+        m_filterCombo->setCurrentIndex(0);
+        m_libraryTodo->clear();
+    });
+    auto *cardButtons = new QHBoxLayout;
+    for (QPushButton *b : {m_emptyAddButton, m_emptyRescanButton, m_emptyStopButton, m_emptyClearButton,
+                           m_emptyGuideButton})
+        cardButtons->addWidget(b);
+    cardButtons->addStretch(1);
+    auto *cardLayout = new QVBoxLayout(card);
+    cardLayout->setSpacing(10);
+    cardLayout->addWidget(m_emptyTitle);
+    cardLayout->addWidget(m_emptyHint);
+    cardLayout->addSpacing(4);
+    cardLayout->addLayout(cardButtons);
+    auto *centred = new QGridLayout(emptyPage);
+    centred->setRowStretch(0, 1);
+    centred->setRowStretch(2, 3);
+    centred->setColumnStretch(0, 1);
+    centred->setColumnStretch(2, 1);
+    centred->addWidget(card, 1, 1);
 
     m_photoStack = new QStackedWidget(this);
     m_photoStack->addWidget(emptyPage);     // index 0
@@ -7421,25 +7456,47 @@ void MainWindow::updateEmptyState()
         m_libraryGridPage->setPanelSuppressed(count == 0);
     if (count > 0) {
         stack->setCurrentIndex(1);
-    } else if (filtered) {
-        m_emptyGuideButton->hide();
-        m_emptyHint->setText(m_model->search().isEmpty()
-                                 ? (m_model->todoFilter() != 0 && m_model->statusFilter().isEmpty()
-                                        ? tr("Nothing to do here: no photos need that.")
-                                        : tr("No captures match this filter."))
-                                 : tr("No photos match \u201c%1\u201d%2.")
-                                       .arg(m_model->search(), m_model->statusFilter().isEmpty()
-                                                                   ? QString()
-                                                                   : tr(" with the Show filter")));
-        stack->setCurrentIndex(0);
     } else {
+        // Why there's nothing, and the buttons for it.
         const bool haveRoots = !m_app.settings().watchedRoots().isEmpty();
-        m_emptyHint->setText(haveRoots
-                                 ? tr("No photos catalogued yet. Rescan the library to import them.")
-                                 : tr("Add a folder of photos to start building your library — "
-                                      "or let the guide take you through setting PhotoLife up."));
+        const bool scanning = m_cancelAction->isEnabled();
+        enum class Why { NoFolders, Scanning, NotScanned, Filtered } why =
+            filtered      ? Why::Filtered
+            : !haveRoots  ? Why::NoFolders
+            : scanning    ? Why::Scanning
+                          : Why::NotScanned;
+        switch (why) {
+        case Why::NoFolders:
+            m_emptyTitle->setText(tr("Start your library"));
+            m_emptyHint->setText(tr("Add a folder of photos to start building your library \u2014 or let the "
+                                    "guide take you through setting PhotoLife up."));
+            break;
+        case Why::Scanning:
+            m_emptyTitle->setText(tr("Scanning your library\u2026"));
+            m_emptyHint->setText(tr("The photos show here as they're catalogued."));
+            break;
+        case Why::NotScanned:
+            m_emptyTitle->setText(tr("No photos catalogued yet"));
+            m_emptyHint->setText(tr("Rescan the library to bring in the photos in its folders."));
+            break;
+        case Why::Filtered:
+            m_emptyTitle->setText(tr("No photos match"));
+            m_emptyHint->setText(
+                !m_model->search().isEmpty()
+                    ? tr("Nothing matches \u201c%1\u201d%2.")
+                          .arg(m_model->search(), m_model->statusFilter().isEmpty() ? QString()
+                                                                                    : tr(" with the Show filter"))
+                : m_model->todoFilter() != 0 && m_model->statusFilter().isEmpty()
+                    ? tr("Nothing to do here: no photos need that.")
+                    : tr("No photos match the Show filter."));
+            break;
+        }
+        m_emptyAddButton->setVisible(why == Why::NoFolders);
+        m_emptyGuideButton->setVisible(why == Why::NoFolders);
+        m_emptyStopButton->setVisible(why == Why::Scanning);
+        m_emptyRescanButton->setVisible(why == Why::NotScanned);
+        m_emptyClearButton->setVisible(why == Why::Filtered);
         stack->setCurrentIndex(0);
-        m_emptyGuideButton->setVisible(true);
     }
 
     m_statusLabel->setText(count > 0
@@ -7783,6 +7840,7 @@ void MainWindow::setScanUiRunning(bool running)
     m_manageFoldersAction->setEnabled(!running);
     m_scanAction->setEnabled(!running);
     m_cancelAction->setEnabled(running);
+    updateEmptyState();   // the empty card: "Scanning..." or not
 }
 
 void MainWindow::onScanProgress(const scan::ScanProgress &progress)

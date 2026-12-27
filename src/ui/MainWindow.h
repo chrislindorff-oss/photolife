@@ -532,7 +532,12 @@ private:
     // A panel button or a grid's key (CapturePanel::Action), on the grid's selection.
     void gridAction(QListView *grid, QAbstractItemModel *model, int action);
     void uploadSelection(QListView *grid);
-    QLabel *m_emptyHint = nullptr;
+    QLabel *m_emptyHint = nullptr;    // the Library's empty card: why
+    QLabel *m_emptyTitle = nullptr;
+    QPushButton *m_emptyAddButton = nullptr;
+    QPushButton *m_emptyRescanButton = nullptr;
+    QPushButton *m_emptyStopButton = nullptr;
+    QPushButton *m_emptyClearButton = nullptr;
     QLabel *m_statusLabel = nullptr;
     // Background tasks in the status bar: never a window, so never the focus.
     StatusTaskWidget *m_scanTask = nullptr;
