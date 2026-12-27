@@ -224,6 +224,10 @@ public:
     bool lifeListThumbnails() const;
     void setLifeListThumbnails(bool show);
     bool treePanelShown(const QString &view) const;
+    // The view PhotoLife was last showing ("tree", "library", "review",
+    // "inat" or "organise"), to open in again; "library" when not known.
+    QString lastView() const;
+    void setLastView(const QString &view);
     void setTreePanelShown(const QString &view, bool shown);
 
     bool showMapLocality() const;

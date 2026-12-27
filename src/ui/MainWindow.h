@@ -670,6 +670,7 @@ private:
     QList<QAction *> m_toolLibraryItems; // ...shown where library photos are worked on
     QAction *m_toolStopItem = nullptr;   // ...Stop Scan: there, and anywhere while scanning
     QList<QAction *> m_toolFilterItems;  // ...the Show filter, where it filters
+    bool m_startViewChosen = false;      // the last view is open: changes of view are saved from now
     QAction *m_scanAction = nullptr;
     QAction *m_cancelAction = nullptr;
     QAction *m_addFolderAction = nullptr;

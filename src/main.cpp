@@ -434,7 +434,7 @@ int main(int argc, char *argv[])
         QStringLiteral("Open the window, save a PNG to <file>, and exit."),
         QStringLiteral("file"));
     const QCommandLineOption tabOption(
-        QStringLiteral("tab"), QStringLiteral("Tab index for --screenshot."),
+        QStringLiteral("tab"), QStringLiteral("Tab index for --screenshot (-1: the view it opens in)."),
         QStringLiteral("n"), QStringLiteral("1"));
     parser.addOption(screenshotOption);
     parser.addOption(tabOption);
@@ -541,7 +541,7 @@ int main(int argc, char *argv[])
                         if (!folder.isEmpty())
                             organise->openFolder(folder);
                     }
-                } else {
+                } else if (tab >= 0) {   // -1: the view PhotoLife opened in, as it is
                     if (treeAction)
                         treeAction->setChecked(true);
                     if (tabs && tab >= 0 && tab < 10 && kTreeTabIndex[tab] >= 0)

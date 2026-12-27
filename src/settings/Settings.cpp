@@ -704,6 +704,19 @@ void Settings::setTreePanelShown(const QString &view, bool shown)
     m_settings.setValue(QStringLiteral("ui/treePanel/") + view, shown);
 }
 
+QString Settings::lastView() const
+{
+    static const QStringList known = {QStringLiteral("tree"), QStringLiteral("library"), QStringLiteral("review"),
+                                      QStringLiteral("inat"), QStringLiteral("organise")};
+    const QString view = m_settings.value(QStringLiteral("ui/lastView")).toString();
+    return known.contains(view) ? view : QStringLiteral("library");
+}
+
+void Settings::setLastView(const QString &view)
+{
+    m_settings.setValue(QStringLiteral("ui/lastView"), view);
+}
+
 bool Settings::showMapLocality() const
 {
     return m_settings.value(QLatin1String(kShowMapLocality), true).toBool();

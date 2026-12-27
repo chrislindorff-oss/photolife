@@ -904,6 +904,21 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
     setupSync();
     setFeatureMode(m_advancedFeatures, false);   // after setupSync(): it knows about server catalogues
 
+    // The view you were last in -- if it's still there (iNaturalist is
+    // hidden in Basic mode): after setFeatureMode(), which decides that.
+    {
+        const QString last = m_app.settings().lastView();
+        const QList<std::pair<QString, QAction *>> views = {{QStringLiteral("tree"), m_viewTreeAction},
+                                                            {QStringLiteral("library"), m_viewLibraryAction},
+                                                            {QStringLiteral("review"), m_viewReviewAction},
+                                                            {QStringLiteral("inat"), m_viewInatAction},
+                                                            {QStringLiteral("organise"), m_viewOrganiseAction}};
+        for (const auto &[key, action] : views)
+            if (key == last && action->isVisible())
+                action->setChecked(true);
+        m_startViewChosen = true;
+    }
+
     // New to PhotoLife (no library or no tree yet): the Getting Started
     // guide opens by itself -- whatever the saved window layout says.
     if (m_app.settings().guideShowAtStartup() && GettingStartedPanel::basicsMissing(guideState()))
@@ -5833,6 +5848,8 @@ void MainWindow::buildCentralWidget()
             m_centralStack->setCurrentWidget(page);
             applyTreePanelForView();
             updateToolBarForView();
+            if (m_startViewChosen)   // not the placeholder while the window is built
+                m_app.settings().setLastView(currentViewKey());
         });
     };
     showView(m_viewTreeAction, m_tabs);
@@ -5840,7 +5857,7 @@ void MainWindow::buildCentralWidget()
     showView(m_viewReviewAction, m_reviewPane);
     showView(m_viewInatAction, m_inatView);
     showView(m_viewOrganiseAction, m_organiseView);
-    m_viewLibraryAction->setChecked(true);   // start on All Photos
+    m_viewLibraryAction->setChecked(true);   // for now: the last view is opened once all is built
 
     updateReviewTabText();
     updateBestShotsTabText();

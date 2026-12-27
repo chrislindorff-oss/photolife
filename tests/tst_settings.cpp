@@ -24,6 +24,7 @@ private slots:
     void watchedRootsRoundTrip();
     void appearanceDefaultsAndRoundTrip();
     void appearanceCarriesDarkModeOverAndRejectsNonsense();
+    void lastViewRoundTripAndUnknown();
     void settingsFileIsOwnerOnly();
     void databasePathDefaultsToAppData();
     void databasePathHonoursOverride();
@@ -99,6 +100,18 @@ void TestSettings::appearanceDefaultsAndRoundTrip()
     QCOMPARE(Settings().appearance().themeMode, ThemeMode::Dark);   // from ui/darkMode, which stays
     QCOMPARE(Settings().appearance().accent, AccentPreset::Forest);
     QVERIFY(Settings().darkModeEnabled());
+}
+
+void TestSettings::lastViewRoundTripAndUnknown()
+{
+    QCOMPARE(Settings().lastView(), QStringLiteral("library"));   // never set
+    for (const QString &view : {QStringLiteral("tree"), QStringLiteral("review"), QStringLiteral("inat"),
+                                QStringLiteral("organise"), QStringLiteral("library")}) {
+        Settings().setLastView(view);
+        QCOMPARE(Settings().lastView(), view);
+    }
+    Settings().setLastView(QStringLiteral("somewhere else"));
+    QCOMPARE(Settings().lastView(), QStringLiteral("library"));
 }
 
 void TestSettings::appearanceCarriesDarkModeOverAndRejectsNonsense()
