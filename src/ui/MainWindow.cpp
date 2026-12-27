@@ -1657,16 +1657,25 @@ void MainWindow::buildToolBar()
     m_mainToolBar = toolbar;
     toolbar->setObjectName(QStringLiteral("libraryToolBar"));
     toolbar->setMovable(false);
-    toolbar->addAction(m_addFolderAction);
-    toolbar->addAction(m_scanAction);
-    toolbar->addAction(m_cancelAction);
+    // Only what applies to the view you're in shows (updateToolBarForView()).
+    // The buttons are the menus' actions, each in a button of its own here,
+    // so hiding one from the tool bar leaves it in its menu.
+    const auto button = [toolbar](QAction *action) {
+        auto *b = new QToolButton(toolbar);
+        b->setDefaultAction(action);
+        b->setAutoRaise(true);
+        b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        b->setFocusPolicy(Qt::NoFocus);   // as a tool bar's own buttons
+        return toolbar->addWidget(b);
+    };
+    m_toolLibraryItems << button(m_addFolderAction) << button(m_scanAction);
+    m_toolStopItem = button(m_cancelAction);
+    // Stop Scan shows in every view while a scan runs.
+    connect(m_cancelAction, &QAction::changed, this, &MainWindow::updateToolBarForView);
+    m_toolLibraryItems << toolbar->addSeparator() << button(m_matchAction);
 
-    toolbar->addSeparator();
-    toolbar->addAction(m_matchAction);
-
-
-    toolbar->addSeparator();
-    toolbar->addWidget(new QLabel(tr("Show: "), toolbar));
+    m_toolFilterItems << toolbar->addSeparator();
+    m_toolFilterItems << toolbar->addWidget(new QLabel(tr("Show: "), toolbar));
     m_filterCombo = new QComboBox(toolbar);
     m_filterCombo->addItem(tr("All"), QString());
     m_filterCombo->addItem(tr("Auto-matched"), QStringLiteral("auto"));
@@ -1677,15 +1686,19 @@ void MainWindow::buildToolBar()
         m_model->setStatusFilter(m_filterCombo->itemData(i).toString());
         updateEmptyState();
     });
-    toolbar->addWidget(m_filterCombo);
+    m_toolFilterItems << toolbar->addWidget(m_filterCombo);
 
-    // Search the whole library (Ctrl+F): typing shows All Library Photos,
-    // narrowed to photos matching every word.
-    toolbar->addSeparator();
+    // Search the whole library (Ctrl+F), at the right in every view: typing
+    // shows All Library Photos, narrowed to photos matching every word. (On
+    // a server, its buttons go just before it: setupSync().)
+    auto *push = new QWidget(toolbar);
+    push->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    toolbar->addWidget(push);
     m_librarySearch = new QLineEdit(toolbar);
     m_librarySearch->setPlaceholderText(tr("Search the library (Ctrl+F)"));
     m_librarySearch->setClearButtonEnabled(true);
     m_librarySearch->setMinimumWidth(240);
+    m_librarySearch->setMaximumWidth(360);   // not the whole bar where little else shows
     m_librarySearch->setToolTip(tr("Find photos by name, scientific or common name, file name, folder, place or "
                                    "date (2025-10) — every word must match. Searches the whole library, including "
                                    "photos of species in no reference tree."));
@@ -2394,6 +2407,24 @@ QString MainWindow::currentViewKey() const
     if (m_viewTreeAction && m_viewTreeAction->isChecked())
         return QStringLiteral("tree");
     return QStringLiteral("library");
+}
+
+// The tool bar for the view you're in: the library's actions where you work
+// on library photos, the Show filter where it filters, search everywhere.
+void MainWindow::updateToolBarForView()
+{
+    if (!m_mainToolBar || !m_toolStopItem)
+        return;
+    const QString view = currentViewKey();
+    const bool libraryWork = view == QLatin1String("tree") || view == QLatin1String("library")
+                             || view == QLatin1String("review");
+    const bool photosShown = view == QLatin1String("library")
+                             || (view == QLatin1String("tree") && m_tabs && m_tabs->currentIndex() == 0);
+    for (QAction *item : std::as_const(m_toolLibraryItems))
+        item->setVisible(libraryWork);
+    m_toolStopItem->setVisible(libraryWork || m_cancelAction->isEnabled());
+    for (QAction *item : std::as_const(m_toolFilterItems))
+        item->setVisible(photosShown);
 }
 
 // The tree panel as this view has it: hidden where the tree isn't used
@@ -5775,6 +5806,7 @@ void MainWindow::buildCentralWidget()
                 return;
             m_centralStack->setCurrentWidget(page);
             applyTreePanelForView();
+            updateToolBarForView();
         });
     };
     showView(m_viewTreeAction, m_tabs);
@@ -5791,6 +5823,7 @@ void MainWindow::buildCentralWidget()
     // Filling in missing reference photos is a network round-trip, so only do
     // it when the user actually opens the tab.
     connect(m_tabs, &QTabWidget::currentChanged, this, [this](int i) {
+        updateToolBarForView();   // the Show filter is for the Photos tab
         if (m_refPhotoPage && m_tabs->widget(i) == m_refPhotoPage)
             maybeFetchReferencePhotos();
         // Cheap (a few ms), and catches anything that changed it unannounced.

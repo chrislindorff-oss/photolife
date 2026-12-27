@@ -14,7 +14,7 @@ CatalogueTile::CatalogueTile(QWidget *parent) : QToolButton(parent)
     setPopupMode(QToolButton::InstantPopup);
     setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     setAutoRaise(true);
-    setFocusPolicy(Qt::TabFocus);
+    setFocusPolicy(Qt::NoFocus);   // as the rail's other buttons (a tool bar's)
     setIcon(icons::icon(icons::Id::Catalogue));
 }
 
@@ -81,16 +81,12 @@ void NavRail::addView(QAction *action, icons::Id icon, const QString &shortLabel
 {
     prepare(action, icon, shortLabel);
     insertAction(m_spacer, action);
-    if (QToolButton *b = buttonFor(action))
-        b->setFocusPolicy(Qt::TabFocus);
 }
 
 void NavRail::addFootToggle(QAction *action, icons::Id icon, const QString &shortLabel)
 {
     prepare(action, icon, shortLabel);
     insertAction(m_tileAction, action);
-    if (QToolButton *b = buttonFor(action))
-        b->setFocusPolicy(Qt::TabFocus);
 }
 
 void NavRail::setCatalogueVisible(bool visible)

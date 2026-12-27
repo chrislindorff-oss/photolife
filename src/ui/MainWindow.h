@@ -170,6 +170,7 @@ private:
     bool m_applyingTreePanel = false;
     QString currentViewKey() const;
     void applyTreePanelForView();
+    void updateToolBarForView();
     GettingStartedPanel *m_guide = nullptr;
     QPushButton *m_emptyGuideButton = nullptr;   // on the empty-library screen
     QTimer *m_guideRefresh = nullptr;
@@ -663,6 +664,9 @@ private:
     NavRail *m_navRail = nullptr;
     QToolBar *m_mainToolBar = nullptr;   // the tool bar along the top
     QAction *m_searchAction = nullptr;   // ...its library search box, always at its right end
+    QList<QAction *> m_toolLibraryItems; // ...shown where library photos are worked on
+    QAction *m_toolStopItem = nullptr;   // ...Stop Scan: there, and anywhere while scanning
+    QList<QAction *> m_toolFilterItems;  // ...the Show filter, where it filters
     QAction *m_scanAction = nullptr;
     QAction *m_cancelAction = nullptr;
     QAction *m_addFolderAction = nullptr;
