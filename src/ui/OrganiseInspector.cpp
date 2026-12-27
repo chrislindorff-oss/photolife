@@ -3,59 +3,13 @@
 #include "ui/ThemeManager.h"
 
 #include <QGridLayout>
-#include <QLabel>
 #include <QLocale>
 #include <QPushButton>
-#include <QVBoxLayout>
 
 namespace pl {
 
-namespace {
-
-QLabel *heading(const QString &text, QWidget *parent)
+OrganiseInspector::OrganiseInspector(QWidget *parent) : PhotoPanel(parent)
 {
-    auto *label = new QLabel(text, parent);
-    label->setProperty("inspectorHeading", true);   // views.qss: small and muted
-    return label;
-}
-
-QLabel *value(QWidget *parent)
-{
-    auto *label = new QLabel(parent);
-    label->setWordWrap(true);
-    label->setTextFormat(Qt::RichText);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    label->setFocusPolicy(Qt::NoFocus);
-    return label;
-}
-
-} // namespace
-
-OrganiseInspector::OrganiseInspector(QWidget *parent) : QFrame(parent)
-{
-    setObjectName(QStringLiteral("organiseInspector"));
-    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-
-    m_empty = new QLabel(tr("Select a photo"), this);
-    m_empty->setAlignment(Qt::AlignCenter);
-    m_empty->setProperty("keyHint", true);   // muted
-
-    m_details = new QWidget(this);
-    m_title = new QLabel(m_details);
-    {
-        QFont f = m_title->font();
-        f.setBold(true);
-        f.setPointSizeF(f.pointSizeF() * 1.15);
-        m_title->setFont(f);
-    }
-    m_title->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_subtitle = value(m_details);
-    m_subtitle->setProperty("keyHint", true);
-    m_badges = value(m_details);
-    m_name = value(m_details);
-    m_notes = value(m_details);
-    m_where = value(m_details);
-
     const auto add = [this](Action action, const QString &text, const QString &tip) {
         auto *b = new QPushButton(text, this);
         b->setToolTip(tip);
@@ -77,7 +31,8 @@ OrganiseInspector::OrganiseInspector(QWidget *parent) : QFrame(parent)
     add(Action::Notes, tr("Notes…"), tr("Sex, life stage and more, for every photo of the run. (T)"));
     add(Action::FullSize, tr("Full Size"), tr("View it full size. (V)"));
 
-    auto *grid = new QGridLayout;
+    auto *actions = new QWidget(this);
+    auto *grid = new QGridLayout(actions);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setSpacing(4);
     const QList<QList<Action>> rows{{Action::Name, Action::Identify},
@@ -89,31 +44,10 @@ OrganiseInspector::OrganiseInspector(QWidget *parent) : QFrame(parent)
         for (int c = 0; c < rows.at(r).size(); ++c)
             grid->addWidget(m_buttons.value(rows.at(r).at(c)), r, c);
     }
-
-    auto *details = new QVBoxLayout(m_details);
-    details->setContentsMargins(0, 0, 0, 0);
-    details->setSpacing(4);
-    details->addWidget(m_title);
-    details->addWidget(m_subtitle);
-    details->addWidget(m_badges);
-    for (const auto &[title, label] : {std::pair{tr("Name"), m_name}, {tr("Notes"), m_notes}, {tr("Where"), m_where}}) {
-        details->addSpacing(6);
-        details->addWidget(heading(title, m_details));
-        details->addWidget(label);
-    }
-
-    auto *layout = new QVBoxLayout(this);
-    layout->addWidget(m_empty, 1);
-    layout->addWidget(m_details);
-    layout->addSpacing(8);
-    layout->addLayout(grid);
-    layout->addStretch(1);
-
-    // About 30 characters wide: it grows with the text size.
-    followTheme(this, [this] {
-        setFixedWidth(std::max(220, fontMetrics().averageCharWidth() * 32));
-        refresh();
-    });
+    addSection(actions);
+    setWidthChars(32);
+    // "None" and "Not named yet" are in the theme's muted colour.
+    followTheme(this, [this] { refresh(); });
 }
 
 void OrganiseInspector::setPhoto(const InspectorPhoto &photo)
@@ -131,18 +65,15 @@ void OrganiseInspector::setAdvanced(bool advanced)
 void OrganiseInspector::refresh()
 {
     const InspectorPhoto &p = m_photo;
-    m_empty->setVisible(!p.valid);
-    m_details->setVisible(p.valid);
     m_buttons.value(Action::Identify)->setVisible(m_advanced);
     for (QPushButton *b : std::as_const(m_buttons))
         b->setEnabled(p.valid);
-    if (!p.valid)
+    if (!p.valid) {
+        showEmpty(tr("Select a photo"));
         return;
+    }
 
-    const ThemeColors &c = ThemeManager::instance().colors();
     const QLocale locale;
-    m_title->setText(m_title->fontMetrics().elidedText(p.fileName, Qt::ElideMiddle, width() - 24));
-    m_title->setToolTip(p.fileName);
     QString sub = p.kinds;
     if (p.taken.isValid())
         sub += QStringLiteral(" · ") + locale.toString(p.taken, QLocale::ShortFormat).toHtmlEscaped();
@@ -150,38 +81,32 @@ void OrganiseInspector::refresh()
         sub += QStringLiteral(" ") + tr("(file date)");
     if (p.selected > 1)
         sub += QStringLiteral("<br>") + tr("%n photo(s) selected", nullptr, p.selected);
-    m_subtitle->setText(sub);
 
-    QStringList badges;
-    const auto badge = [](const QColor &colour, const QString &text) {
-        return QStringLiteral("<span style='color:%1'>\u25CF</span>&nbsp;%2").arg(colour.name(), text.toHtmlEscaped());
-    };
+    QList<Badge> badges;
     if (p.rejected)
-        badges << badge(c.statusErr, tr("Reject"));
+        badges.append({Tone::Error, tr("Reject")});
     if (p.best)
-        badges << badge(c.bestShotGold, tr("Best shot"));
+        badges.append({Tone::Gold, tr("Best shot")});
     if (p.inBurst)
-        badges << badge(c.accent, p.sharpest ? tr("Burst, the sharpest") : tr("Burst"));
+        badges.append({Tone::Accent, p.sharpest ? tr("Burst, the sharpest") : tr("Burst")});
     if (p.namingEnd)
-        badges << badge(c.textMuted, tr("Last of its taxon"));
-    m_badges->setText(badges.join(QStringLiteral("&nbsp;&nbsp; ")));
-    m_badges->setVisible(!badges.isEmpty());
+        badges.append({Tone::Muted, tr("Last of its taxon")});
+    setHeader(p.fileName, sub, badges);
 
-    const QString muted = QStringLiteral("<span style='color:%1'>%2</span>").arg(c.textMuted.name());
-    m_name->setText(p.runName.isEmpty()
-                        ? muted.arg(tr("Not named yet"))
-                        : QStringLiteral("<b>%1</b>").arg(p.runName.toHtmlEscaped())
-                              + (p.unsure ? QStringLiteral(" ") + muted.arg(tr("(not sure)")) : QString()));
-    m_notes->setText(p.notes.isEmpty() ? muted.arg(tr("None")) : p.notes.toHtmlEscaped());
     QString where;
     if (!p.place.isEmpty())
         where = p.place.toHtmlEscaped();
     if (p.latitude && p.longitude) {
         const QString coords = QStringLiteral("%1, %2").arg(locale.toString(*p.latitude, 'f', 5),
                                                             locale.toString(*p.longitude, 'f', 5));
-        where += (where.isEmpty() ? QString() : QStringLiteral("<br>")) + muted.arg(coords);
+        where += (where.isEmpty() ? QString() : QStringLiteral("<br>")) + muted(coords);
     }
-    m_where->setText(where.isEmpty() ? muted.arg(tr("No location")) : where);
+    setRows({{tr("Name"),
+              p.runName.isEmpty() ? muted(tr("Not named yet"))
+                                  : QStringLiteral("<b>%1</b>").arg(p.runName.toHtmlEscaped())
+                                        + (p.unsure ? QStringLiteral(" ") + muted(tr("(not sure)")) : QString())},
+             {tr("Notes"), p.notes.isEmpty() ? muted(tr("None")) : p.notes.toHtmlEscaped()},
+             {tr("Where"), where.isEmpty() ? muted(tr("No location")) : where}});
 
     // The buttons say what they'd do now.
     const bool named = !p.runName.isEmpty();

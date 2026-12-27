@@ -1,7 +1,8 @@
 #pragma once
 
+#include "ui/PhotoPanel.h"
+
 #include <QDateTime>
-#include <QFrame>
 #include <QMap>
 
 #include <optional>
@@ -33,10 +34,10 @@ struct InspectorPhoto
     bool sharpest = false;     // ...and the sharpest of it
 };
 
-// Beside the photos in Organise New Photos: the photo in focus, and buttons
-// for what the keys do (each asks the view, which does just what the key
+// Beside the photos in Organise New Photos: the photo in focus (a
+// PhotoPanel, as Review has), and buttons for what the keys do (each asks the view, which does just what the key
 // does). The buttons never take the keyboard, so the keys keep working.
-class OrganiseInspector : public QFrame
+class OrganiseInspector : public PhotoPanel
 {
     Q_OBJECT
 
@@ -59,14 +60,6 @@ private:
     InspectorPhoto m_photo;
     bool m_advanced = true;
     QMap<Action, QPushButton *> m_buttons;
-    QWidget *m_details = nullptr;
-    QLabel *m_empty = nullptr;
-    QLabel *m_title = nullptr;
-    QLabel *m_subtitle = nullptr;
-    QLabel *m_badges = nullptr;
-    QLabel *m_name = nullptr;
-    QLabel *m_notes = nullptr;
-    QLabel *m_where = nullptr;
 };
 
 } // namespace pl
