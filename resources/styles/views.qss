@@ -372,3 +372,25 @@ QLabel[inspectorHeading="true"] {
     color: @textMuted@;
     font-weight: 600;
 }
+
+/* With no folder open: the welcome card, and its recent folders as rows. */
+QFrame#organiseWelcome {
+    background: @elevated@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radiusLarge@px;
+    padding: 18px;
+}
+
+QPushButton[recentFolder="true"] {
+    text-align: left;
+    padding: 6px 10px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: @radiusSmall@px;
+    min-height: 0px;
+}
+
+QPushButton[recentFolder="true"]:hover {
+    background: @accentTintTool@;
+    border-color: @borderSubtle@;
+}

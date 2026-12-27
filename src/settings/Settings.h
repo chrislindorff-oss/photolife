@@ -302,6 +302,11 @@ public:
     QString gpxTracksFolder() const;
     void setGpxTracksFolder(const QString &path);
     void setOrganiseFolder(const QString &path);
+    // The folders opened in Organise, newest first, those gone since left
+    // out; at most kRecentOrganiseFolders. Before any is kept, the last one.
+    static constexpr int kRecentOrganiseFolders = 8;
+    QStringList organiseRecentFolders() const;
+    void addOrganiseRecentFolder(const QString &path);
     // Whether Organise shows each photo's place (looked up from its GPS).
     bool organiseShowPlaces() const;
     void setOrganiseShowPlaces(bool on);

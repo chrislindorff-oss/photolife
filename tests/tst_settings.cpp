@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QTemporaryDir>
 #include <QStandardPaths>
 
 #include "db/CatalogueDescriptor.h"
@@ -25,6 +26,7 @@ private slots:
     void appearanceDefaultsAndRoundTrip();
     void appearanceCarriesDarkModeOverAndRejectsNonsense();
     void lastViewRoundTripAndUnknown();
+    void organiseRecentFolders();
     void settingsFileIsOwnerOnly();
     void databasePathDefaultsToAppData();
     void databasePathHonoursOverride();
@@ -112,6 +114,39 @@ void TestSettings::lastViewRoundTripAndUnknown()
     }
     Settings().setLastView(QStringLiteral("somewhere else"));
     QCOMPARE(Settings().lastView(), QStringLiteral("library"));
+}
+
+void TestSettings::organiseRecentFolders()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QStringList dirs;
+    for (int i = 0; i < 10; ++i) {
+        dirs << tmp.filePath(QStringLiteral("day%1").arg(i));
+        QVERIFY(QDir().mkpath(dirs.last()));
+    }
+    Settings s;
+    QVERIFY(s.organiseRecentFolders().isEmpty());
+    // Before any is kept: the last folder opened.
+    s.setOrganiseFolder(dirs[0]);
+    QCOMPARE(s.organiseRecentFolders(), QStringList{dirs[0]});
+
+    s.addOrganiseRecentFolder(dirs[1]);
+    s.addOrganiseRecentFolder(dirs[2]);
+    s.addOrganiseRecentFolder(dirs[1] + QStringLiteral("/"));   // again: to the front, once
+    QCOMPARE(s.organiseRecentFolders(), (QStringList{dirs[1], dirs[2]}));
+
+    for (const QString &d : dirs)
+        s.addOrganiseRecentFolder(d);
+    const QStringList recent = s.organiseRecentFolders();
+    QCOMPARE(recent.size(), Settings::kRecentOrganiseFolders);
+    QCOMPARE(recent.first(), dirs[9]);
+
+    // A folder gone since is left out; the next in line takes its place.
+    QVERIFY(QDir(dirs[8]).removeRecursively());
+    QVERIFY(!s.organiseRecentFolders().contains(dirs[8]));
+    QCOMPARE(s.organiseRecentFolders().size(), Settings::kRecentOrganiseFolders);
+    QCOMPARE(s.organiseRecentFolders().last(), dirs[1]);
 }
 
 void TestSettings::appearanceCarriesDarkModeOverAndRejectsNonsense()

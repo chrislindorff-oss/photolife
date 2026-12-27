@@ -955,6 +955,32 @@ void Settings::setOrganiseFolder(const QString &path)
     m_settings.setValue(QStringLiteral("organise/folder"), path);
 }
 
+QStringList Settings::organiseRecentFolders() const
+{
+    const QString key = QStringLiteral("organise/recentFolders");
+    const QStringList stored = m_settings.contains(key) ? m_settings.value(key).toStringList()
+                                                        : QStringList{organiseFolder()};
+    QStringList out;
+    for (const QString &path : stored) {
+        if (!path.isEmpty() && QFileInfo(path).isDir() && !out.contains(path))
+            out << path;
+        if (out.size() == kRecentOrganiseFolders)
+            break;
+    }
+    return out;
+}
+
+void Settings::addOrganiseRecentFolder(const QString &path)
+{
+    const QString key = QStringLiteral("organise/recentFolders");
+    const QString clean = QDir::cleanPath(path);
+    QStringList list = m_settings.value(key).toStringList();
+    list.removeAll(clean);
+    list.prepend(clean);
+    // Kept a little past the cap, so a folder unplugged for a while comes back.
+    m_settings.setValue(key, list.mid(0, 2 * kRecentOrganiseFolders));
+}
+
 bool Settings::organiseShowPlaces() const
 {
     return m_settings.value(QStringLiteral("organise/showPlaces"), false).toBool();

@@ -135,6 +135,10 @@ private:
     // The inspector: the photo in focus, and its buttons (each does what its key does).
     void updateInspector();
     void runInspectorAction(int action);
+    // With no folder open, a welcome card in place of the photos: import,
+    // open, or one of the recent folders.
+    void updateBodyPage();
+    void updateWelcome();
     QList<int> rowsOnTrackWithoutLocation() const;
     void removeLocation();     // the selected photos' locations, taken out of their files
     // Compare: 2-4 photos side by side (the selection, or the burst of the
@@ -187,6 +191,10 @@ private:
     QPointer<OrganiseKeysDialog> m_keys;
     QVBoxLayout *m_photoColumn = nullptr;    // the photos, their position and the preview
     OrganiseInspector *m_inspector = nullptr;
+    QWidget *m_stageRow = nullptr;          // the chosen stage's tools, chips and Keys…
+    QStackedWidget *m_bodyStack = nullptr;  // the photos, or the welcome card
+    QWidget *m_recentBox = nullptr;         // the welcome card's recent folders
+    bool m_reopenTried = false;             // the last folder, reopened when first shown
     QPushButton *m_compareButton = nullptr;
     QPushButton *m_nextUnsureButton = nullptr;
     QLabel *m_locateNote = nullptr;

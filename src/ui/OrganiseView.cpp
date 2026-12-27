@@ -55,6 +55,8 @@
 #include <QStackedWidget>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QFrame>
+#include <QGridLayout>
 #include <QTimer>
 #include <QStyledItemDelegate>
 #include <QToolButton>
@@ -840,7 +842,9 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
     keys->setToolTip(tr("Every shortcut for sorting photos here. (?)"));
     tabOnly(keys);
     connect(keys, &QToolButton::clicked, this, &OrganiseView::showKeys);
-    auto *stageRow = new QHBoxLayout;
+    m_stageRow = new QWidget(this);
+    auto *stageRow = new QHBoxLayout(m_stageRow);
+    stageRow->setContentsMargins(0, 0, 0, 0);
     stageRow->addWidget(m_stagePages);
     stageRow->addSpacing(16);
     stageRow->addWidget(m_keyChips, 1);
@@ -918,17 +922,66 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
     connect(m_inspector, &OrganiseInspector::actionRequested, this,
             [this](OrganiseInspector::Action action) { runInspectorAction(int(action)); });
     connect(m_list->selectionModel(), &QItemSelectionModel::selectionChanged, this, &OrganiseView::updateInspector);
-    auto *body = new QHBoxLayout;
+    auto *photos = new QWidget(this);
+    auto *body = new QHBoxLayout(photos);
     body->setContentsMargins(0, 0, 0, 0);
     body->addLayout(m_photoColumn, 1);
     body->addWidget(m_inspector);
+
+    // ---- No folder open: a welcome card.
+    auto *welcomePage = new QWidget(this);
+    auto *card = new QFrame(welcomePage);
+    card->setObjectName(QStringLiteral("organiseWelcome"));   // views.qss
+    card->setMaximumWidth(620);
+    auto *title = new QLabel(tr("Sort a day's photos"), card);
+    {
+        QFont f = title->font();
+        f.setBold(true);
+        f.setPointSizeF(f.pointSizeF() * 1.35);
+        title->setFont(f);
+    }
+    auto *intro = new QLabel(tr("Bring the photos in from a camera card or a folder. Name the first photo of "
+                                "each taxon as you go through them (the photos after it go with it), cull the "
+                                "poor ones, and Organise puts each taxon in a folder of its own. It can all be "
+                                "undone."),
+                             card);
+    intro->setWordWrap(true);
+    auto *welcomeCard = new QPushButton(tr("Import from Card…"), card);
+    welcomeCard->setDefault(true);
+    welcomeCard->setAutoDefault(false);
+    connect(welcomeCard, &QPushButton::clicked, this, &OrganiseView::importFromCard);
+    auto *welcomeOpen = new QPushButton(tr("Open Download Folder…"), card);
+    welcomeOpen->setAutoDefault(false);
+    connect(welcomeOpen, &QPushButton::clicked, this, &OrganiseView::chooseFolder);
+    auto *starts = new QHBoxLayout;
+    starts->addWidget(welcomeCard);
+    starts->addWidget(welcomeOpen);
+    starts->addStretch(1);
+    m_recentBox = new QWidget(card);
+    auto *cardLayout = new QVBoxLayout(card);
+    cardLayout->setSpacing(10);
+    cardLayout->addWidget(title);
+    cardLayout->addWidget(intro);
+    cardLayout->addSpacing(4);
+    cardLayout->addLayout(starts);
+    cardLayout->addWidget(m_recentBox);
+    auto *centred = new QGridLayout(welcomePage);
+    centred->setRowStretch(0, 1);
+    centred->setRowStretch(2, 3);
+    centred->setColumnStretch(0, 1);
+    centred->setColumnStretch(2, 1);
+    centred->addWidget(card, 1, 1);
+
+    m_bodyStack = new QStackedWidget(this);
+    m_bodyStack->addWidget(photos);
+    m_bodyStack->addWidget(welcomePage);
 
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(slim);
     layout->addWidget(m_scanProgress);
     layout->addWidget(m_stepper);
-    layout->addLayout(stageRow);
-    layout->addLayout(body, 1);
+    layout->addWidget(m_stageRow);
+    layout->addWidget(m_bodyStack, 1);
 
     // Places are looked up for the photos in view once it settles.
     m_placeScan = new QTimer(this);
@@ -949,6 +1002,7 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
     m_placesButton->setChecked(m_app.settings().organiseShowPlaces());
     updateCounts();
     showStage(organise::Stage::BringIn);
+    updateBodyPage();
 }
 
 OrganiseView::~OrganiseView() = default;
@@ -972,6 +1026,8 @@ void OrganiseView::openFolder(const QString &folder)
     ++m_loadGeneration;
     m_commitWhenLoaded = false;
     m_app.settings().setOrganiseFolder(folder);
+    m_app.settings().addOrganiseRecentFolder(folder);
+    updateBodyPage();
     m_folderText = QDir::toNativeSeparators(folder);
     m_folderButton->setToolTip(m_folderText);
     elideFolderLabel();
@@ -1003,6 +1059,7 @@ void OrganiseView::openFolder(const QString &folder)
         m_scanProgress->hide();
         FirstPage page = watcher->result();
         m_session.setItems(folder, std::move(page.read), std::move(page.pending));
+        updateBodyPage();
         m_session.loadProgress();
         loadGpxTrack();
         m_model->reset();
@@ -1238,6 +1295,22 @@ void OrganiseView::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
     m_placeScan->start();   // places not looked up while away
+    // The first time it's shown, back to the folder last opened, as it was
+    // left (its names and rejects are kept in it). Not before: PhotoLife
+    // starting in another view doesn't read it.
+    if (!m_reopenTried) {
+        m_reopenTried = true;
+        const QString last = m_app.settings().organiseFolder();
+        if (m_session.folder().isEmpty() && !m_loading && !last.isEmpty() && QFileInfo(last).isDir()) {
+            QTimer::singleShot(0, this, [this, last] {
+                if (m_session.folder().isEmpty() && !m_loading)
+                    openFolder(last);
+            });
+            return;
+        }
+    }
+    if (m_bodyStack->currentIndex() == 1)
+        updateWelcome();   // a recent folder may have gone, or come back
 }
 
 void OrganiseView::elideFolderLabel()
@@ -1260,6 +1333,22 @@ void OrganiseView::setCounts(const QString &text)
 void OrganiseView::fillFolderMenu(QMenu *menu)
 {
     menu->clear();
+    // The folders opened lately, but the one that's open.
+    const QString open = QDir::cleanPath(m_session.folder());
+    bool any = false;
+    for (const QString &path : m_app.settings().organiseRecentFolders()) {
+        if (path == open)
+            continue;
+        const QFileInfo info(path);
+        QAction *a = menu->addAction(QStringLiteral("%1  —  %2")
+                                         .arg(info.fileName(), QDir::toNativeSeparators(info.absolutePath()))
+                                         .replace(QLatin1Char('&'), QStringLiteral("&&")),
+                                     this, [this, path] { openFolder(path); });
+        a->setToolTip(QDir::toNativeSeparators(path));
+        any = true;
+    }
+    if (any)
+        menu->addSeparator();
     menu->addAction(tr("Open Download Folder…"), this, &OrganiseView::chooseFolder);
     menu->addAction(tr("Import from Card…"), this, &OrganiseView::importFromCard);
     menu->addSeparator();
@@ -2251,6 +2340,48 @@ void OrganiseView::showKeys()
     }
     m_keys->show();
     m_keys->raise();
+}
+
+void OrganiseView::updateBodyPage()
+{
+    const bool welcome = m_session.folder().isEmpty() && !m_loading;
+    if (welcome)
+        updateWelcome();
+    m_bodyStack->setCurrentIndex(welcome ? 1 : 0);
+    m_stepper->setVisible(!welcome);
+    m_stageRow->setVisible(!welcome);
+    m_filmstripButton->setEnabled(!welcome);
+    m_gridButton->setEnabled(!welcome);
+}
+
+void OrganiseView::updateWelcome()
+{
+    // The recent folders, each its name over where it is; a click opens it.
+    delete m_recentBox->layout();
+    qDeleteAll(m_recentBox->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
+    const QStringList recent = m_app.settings().organiseRecentFolders();
+    auto *list = new QVBoxLayout(m_recentBox);
+    list->setContentsMargins(0, 8, 0, 0);
+    list->setSpacing(2);
+    if (recent.isEmpty())
+        return;
+    auto *heading = new QLabel(tr("Recent folders"), m_recentBox);
+    heading->setProperty("inspectorHeading", true);
+    list->addWidget(heading);
+    for (const QString &path : recent) {
+        const QFileInfo info(path);
+        auto *b = new QPushButton(QStringLiteral("%1\n%2").arg(info.fileName(),
+                                                                QDir::toNativeSeparators(info.absolutePath()))
+                                      .replace(QLatin1Char('&'), QStringLiteral("&&")),
+                                  m_recentBox);
+        b->setProperty("recentFolder", true);   // views.qss: a row, not a button
+        b->setFlat(true);
+        b->setAutoDefault(false);
+        b->setToolTip(QDir::toNativeSeparators(path));
+        b->setCursor(Qt::PointingHandCursor);
+        connect(b, &QPushButton::clicked, this, [this, path] { openFolder(path); });
+        list->addWidget(b);
+    }
 }
 
 void OrganiseView::updateInspector()
