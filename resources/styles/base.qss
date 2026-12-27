@@ -115,6 +115,11 @@ QCheckBox::indicator, QRadioButton::indicator {
     background: @surface@;
 }
 
+/* Radio buttons are round, so they can't be mistaken for checkboxes. */
+QRadioButton::indicator {
+    border-radius: 8px;
+}
+
 QCheckBox::indicator:checked, QRadioButton::indicator:checked {
     background: @accent@;
     border-color: @accent@;

@@ -56,6 +56,7 @@ class PlacePicker;
 class TargetsPage;
 
 class ActivityLogDialog;
+class AppearanceDialog;
 class ReviewChangesDialog;
 class ServerStatusDialog;
 
@@ -609,6 +610,7 @@ private:
     ServerBar *m_serverBar = nullptr;
     ServerView m_serverView;
     QPointer<ServerStatusDialog> m_statusDialog;
+    QPointer<AppearanceDialog> m_appearanceDialog;   // View > Appearance, while open
     QPointer<ReviewChangesDialog> m_reviewDialog;
     QPointer<ActivityLogDialog> m_activityDialog;
     QTimer *m_changesTimer = nullptr;

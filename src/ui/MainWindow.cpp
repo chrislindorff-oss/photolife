@@ -116,6 +116,7 @@
 #include "ui/TaxonConfirmDialog.h"
 #include "ui/TaxonPickerDialog.h"
 #include "ui/TreeChangesDialog.h"
+#include "ui/AppearanceDialog.h"
 #include "ui/Theme.h"
 #include "ui/ThemeManager.h"
 
@@ -1399,13 +1400,44 @@ void MainWindow::buildViewMenu()
             m_mapView->setShowLocality(on);
     });
 
-    m_darkModeAction = m_viewMenu->addAction(tr("&Dark Mode"));
-    m_darkModeAction->setCheckable(true);
+    // View > Theme: System, Light or Dark (the rest is in Appearance...).
+    QMenu *themeMenu = m_viewMenu->addMenu(tr("&Theme"));
+    auto *themeGroup = new QActionGroup(themeMenu);
+    themeGroup->setExclusive(true);
+    QAction *systemTheme = themeMenu->addAction(tr("Same as the &System"));
+    QAction *lightTheme = themeMenu->addAction(tr("&Light"));
+    m_darkModeAction = themeMenu->addAction(tr("&Dark"));
     m_darkModeAction->setObjectName(QStringLiteral("darkModeAction"));
-    m_darkModeAction->setChecked(m_app.settings().darkModeEnabled());
-    connect(m_darkModeAction, &QAction::toggled, this, [this](bool on) {
-        m_app.settings().setDarkModeEnabled(on);
-        pl::applyTheme(*qApp, on ? pl::ThemeVariant::Dark : pl::ThemeVariant::Light);
+    const QList<std::pair<QAction *, ThemeMode>> themeModes = {
+        {systemTheme, ThemeMode::System}, {lightTheme, ThemeMode::Light}, {m_darkModeAction, ThemeMode::Dark}};
+    for (const auto &[action, mode] : themeModes) {
+        action->setCheckable(true);
+        themeGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, mode = mode] {
+            AppearancePrefs p = ThemeManager::instance().prefs();
+            p.themeMode = mode;
+            AppearanceDialog::commit(m_app.settings(), p);
+        });
+    }
+    const auto checkThemeMode = [themeModes] {
+        const ThemeMode now = ThemeManager::instance().prefs().themeMode;
+        for (const auto &[action, mode] : themeModes)
+            action->setChecked(mode == now);
+    };
+    checkThemeMode();
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, checkThemeMode);
+
+    QAction *appearance = m_viewMenu->addAction(tr("&Appearance…"));
+    appearance->setObjectName(QStringLiteral("appearanceAction"));
+    appearance->setToolTip(tr("Theme, accent colour, spacing, text size and the photo background"));
+    connect(appearance, &QAction::triggered, this, [this] {
+        if (!m_appearanceDialog) {
+            m_appearanceDialog = new AppearanceDialog(m_app.settings(), this);
+            m_appearanceDialog->setAttribute(Qt::WA_DeleteOnClose);
+        }
+        m_appearanceDialog->show();
+        m_appearanceDialog->raise();
+        m_appearanceDialog->activateWindow();
     });
 
     m_viewMenu->addSeparator();
