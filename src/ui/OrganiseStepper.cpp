@@ -4,11 +4,8 @@
 #include "ui/ThemeTokens.h"
 
 #include <QButtonGroup>
-#include <QDialogButtonBox>
 #include <QEnterEvent>
-#include <QGridLayout>
 #include <QHBoxLayout>
-#include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QVBoxLayout>
@@ -285,137 +282,37 @@ void OrganiseStepper::paintEvent(QPaintEvent *)
     }
 }
 
-// ------------------------------------------------------------------- KeyChips
+// ------------------------------------------------------------ Keys, by stage
 
-KeyChips::KeyChips(QWidget *parent) : QWidget(parent)
+QList<KeySection> organiseKeySections(bool advanced)
 {
-    setObjectName(QStringLiteral("keyChips"));
-    m_layout = new QHBoxLayout(this);
-    m_layout->setContentsMargins(0, 0, 0, 0);
-    m_layout->setSpacing(12);
-    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);   // never widens the window
-}
-
-void KeyChips::setKeys(const QList<KeyHint> &keys)
-{
-    m_keys = keys;
-    qDeleteAll(m_chips);
-    m_chips.clear();
-    while (QLayoutItem *item = m_layout->takeAt(0))
-        delete item;
-    for (const KeyHint &k : keys) {
-        auto *chip = new QWidget(this);
-        auto *row = new QHBoxLayout(chip);
-        row->setContentsMargins(0, 0, 0, 0);
-        row->setSpacing(4);
-        auto *cap = new QLabel(k.key, chip);
-        cap->setProperty("keycap", true);   // views.qss
-        auto *word = new QLabel(k.what, chip);
-        word->setProperty("keyHint", true);
-        row->addWidget(cap);
-        row->addWidget(word);
-        m_layout->addWidget(chip);
-        m_chips << chip;
-    }
-    m_layout->addStretch(1);
-    fit();
-}
-
-int KeyChips::shownCount() const
-{
-    return int(std::count_if(m_chips.cbegin(), m_chips.cend(), [](QWidget *c) { return !c->isHidden(); }));
-}
-
-void KeyChips::resizeEvent(QResizeEvent *event)
-{
-    QWidget::resizeEvent(event);
-    fit();
-}
-
-void KeyChips::fit()
-{
-    int used = 0;
-    bool room = true;
-    for (QWidget *chip : std::as_const(m_chips)) {
-        used += chip->sizeHint().width();
-        room = room && used <= width();
-        chip->setVisible(room);
-        used += 12;
-    }
-}
-
-// --------------------------------------------------------- OrganiseKeysDialog
-
-QList<KeyHint> OrganiseKeysDialog::allKeys(bool advanced)
-{
-    // A hint with no key starts a section.
-    QList<KeyHint> keys{
-        {{}, tr("Name & cull")},
-        {tr("N or Enter"), tr("Name the photo. The photos after it go with it, up to the next name.")},
+    const auto t = [](const char *s) { return OrganiseStepper::tr(s); };
+    QList<KeyHint> naming{
+        {t("N or Enter"), t("Name the photo. The photos after it go with it, up to the next name.")},
     };
     if (advanced)
-        keys.append({QStringLiteral("I"), tr("Identify it with iNaturalist.")});
-    keys += QList<KeyHint>{
-        {QStringLiteral("E"), tr("Mark it the last photo of its taxon.")},
-        {QStringLiteral("R"), tr("Reject it (or keep it again), and on to the next.")},
-        {tr("Delete"), tr("Reject the selected photos.")},
-        {QStringLiteral("B"), tr("Mark the selected photos best shots.")},
-        {QStringLiteral("U"), tr("Not sure of the run's name.")},
-        {tr("Shift+U"), tr("Go to the next name not sure.")},
-        {QStringLiteral("T"), tr("Notes for the run: sex, life stage and more.")},
-        {QStringLiteral("C"), tr("Compare the selected photos, or a burst, side by side.")},
-        {{}, tr("Locate")},
-        {QStringLiteral("G"), tr("Set the selected photos' location on a map.")},
-        {tr("Shift+G"), tr("Geotag them from the folder's GPX track.")},
-        {{}, tr("Looking")},
-        {tr("V or Space"), tr("Full size (a double-click or \u2922 too). There, A is 1:1 and R rejects.")},
-        {tr("Wheel"), tr("Scrolls the filmstrip.")},
-        {QStringLiteral("F11"), tr("Full screen.")},
-        {tr("Right-click"), tr("Every action for the photo.")},
-        {QStringLiteral("?"), tr("This list.")},
+        naming.append({QStringLiteral("I"), t("Identify it with iNaturalist.")});
+    naming += QList<KeyHint>{
+        {QStringLiteral("E"), t("Mark it the last photo of its taxon.")},
+        {QStringLiteral("R"), t("Reject it (or keep it again), and on to the next.")},
+        {t("Delete"), t("Reject the selected photos.")},
+        {QStringLiteral("B"), t("Mark the selected photos best shots.")},
+        {QStringLiteral("U"), t("Not sure of the run's name.")},
+        {t("Shift+U"), t("Go to the next name not sure.")},
+        {QStringLiteral("T"), t("Notes for the run: sex, life stage and more.")},
+        {QStringLiteral("C"), t("Compare the selected photos, or a burst, side by side.")},
     };
-    return keys;
-}
-
-OrganiseKeysDialog::OrganiseKeysDialog(bool advanced, QWidget *parent) : QDialog(parent)
-{
-    setObjectName(QStringLiteral("organiseKeys"));
-    setWindowTitle(tr("Organise Keys"));
-    // Beside the photos, without taking the keys from them.
-    setAttribute(Qt::WA_ShowWithoutActivating);
-    auto *grid = new QGridLayout;
-    grid->setHorizontalSpacing(12);
-    grid->setColumnStretch(1, 1);
-    int row = 0;
-    for (const KeyHint &k : allKeys(advanced)) {
-        if (k.key.isEmpty()) {
-            auto *heading = new QLabel(k.what, this);
-            QFont f = heading->font();
-            f.setBold(true);
-            heading->setFont(f);
-            if (row > 0)
-                grid->setRowMinimumHeight(row++, 6);
-            grid->addWidget(heading, row++, 0, 1, 2);
-            continue;
-        }
-        auto *cap = new QLabel(k.key, this);
-        cap->setProperty("keycap", true);
-        grid->addWidget(cap, row, 0, Qt::AlignRight | Qt::AlignVCenter);
-        // One line each (a wrapped label in a grid is given too little height).
-        grid->addWidget(new QLabel(k.what, this), row++, 1);
-    }
-    auto *note = new QLabel(tr("Click a photo to preview it. The photos after a named one go with it, up to the "
-                               "next name, or the end."),
-                            this);
-    note->setWordWrap(true);
-    note->setProperty("keyHint", true);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
-    auto *layout = new QVBoxLayout(this);
-    layout->addLayout(grid);
-    layout->addSpacing(6);
-    layout->addWidget(note);
-    layout->addWidget(buttons);
+    return {
+        {t("Organise: Name & cull"), naming},
+        {t("Organise: Locate"),
+         {{QStringLiteral("G"), t("Set the selected photos' location on a map.")},
+          {t("Shift+G"), t("Geotag them from the folder's GPX track.")}}},
+        {t("Organise: looking"),
+         {{t("V or Space"), t("Full size (a double-click or \u2922 too).")},
+          {t("Wheel"), t("Scrolls the filmstrip.")},
+          {t("Right-click"), t("Every action for the photo.")},
+          {QStringLiteral("?"), t("This list.")}}},
+    };
 }
 
 } // namespace pl

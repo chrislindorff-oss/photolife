@@ -59,6 +59,7 @@ class TargetsPage;
 class ActivityLogDialog;
 class NavRail;
 class AppearanceDialog;
+class KeysDialog;
 class ReviewChangesDialog;
 class ServerStatusDialog;
 
@@ -157,6 +158,9 @@ private:
     void showAbout();
     void showHelp();
     void showHelpAt(const QString &anchor);
+    // Help > Keyboard Shortcuts (?): the view's keys, the menus', the viewer's.
+    void showKeyboardShortcuts();
+    void refreshKeyboardShortcuts();
 
     // --- the Getting Started guide ---
     void buildGuideDock();
@@ -619,6 +623,7 @@ private:
     ServerView m_serverView;
     QPointer<ServerStatusDialog> m_statusDialog;
     QPointer<AppearanceDialog> m_appearanceDialog;   // View > Appearance, while open
+    QPointer<KeysDialog> m_keysDialog;               // Help > Keyboard Shortcuts, while open
     QPointer<ReviewChangesDialog> m_reviewDialog;
     QPointer<ActivityLogDialog> m_activityDialog;
     QTimer *m_changesTimer = nullptr;

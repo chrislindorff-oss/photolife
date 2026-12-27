@@ -82,6 +82,7 @@
 #include "ui/InatCheckIdsPage.h"
 #include "ui/InatToolsView.h"
 #include "ui/InatUploadPage.h"
+#include "ui/KeysDialog.h"
 #include "ui/OrganiseView.h"
 #include "ui/TaxonColumnView.h"
 #include "ui/LibraryFoldersDialog.h"
@@ -1594,12 +1595,39 @@ void MainWindow::buildInatMenu(QMenu *inatMenu)
     });
 }
 
+void MainWindow::showKeyboardShortcuts()
+{
+    if (!m_keysDialog) {
+        m_keysDialog = new KeysDialog({}, this);
+        m_keysDialog->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    refreshKeyboardShortcuts();
+    m_keysDialog->show();
+    m_keysDialog->raise();
+}
+
+void MainWindow::refreshKeyboardShortcuts()
+{
+    if (!m_keysDialog)
+        return;
+    QList<KeySection> sections;
+    if (currentViewKey() == QLatin1String("organise"))
+        sections += m_organiseView->keySections();
+    sections.append({tr("Everywhere"), keysFromActions(menuBar()->actions())});
+    sections.append({tr("In the full-size viewer"), ImageViewer::keys()});
+    m_keysDialog->setSections(sections);
+}
+
 void MainWindow::buildHelpMenu(QMenu *helpMenu)
 {
     QAction *helpContents = helpMenu->addAction(
         tr("%1 &Help").arg(QString::fromLatin1(kAppName)), this, &MainWindow::showHelp);
     helpContents->setShortcut(QKeySequence::HelpContents);
     helpMenu->addAction(tr("&Getting Started…"), this, [this] { showGuide(); });
+    // "?" doesn't fire while typing: text boxes take printable keys first.
+    QAction *keys = helpMenu->addAction(tr("&Keyboard Shortcuts…"), this, &MainWindow::showKeyboardShortcuts);
+    keys->setShortcut(QKeySequence(QStringLiteral("?")));
+    keys->setObjectName(QStringLiteral("keyboardShortcutsAction"));
     helpMenu->addSeparator();
     QAction *checkUpdate = helpMenu->addAction(tr("Check for &Updates…"), this, [this] {
         auto &checker = m_app.updateChecker();
@@ -2432,6 +2460,7 @@ QString MainWindow::currentViewKey() const
 // on library photos, the Show filter where it filters, search everywhere.
 void MainWindow::updateToolBarForView()
 {
+    refreshKeyboardShortcuts();   // an open Keys window follows the view
     if (!m_mainToolBar || !m_toolStopItem)
         return;
     const QString view = currentViewKey();
@@ -3080,6 +3109,7 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
     }
     m_reviewPane->setAdvanced(advancedFeatures);
     m_organiseView->setAdvanced(advancedFeatures);
+    refreshKeyboardShortcuts();   // Identify's keys come and go
     m_libraryTodo->setUploadChipVisible(advancedFeatures);
     m_treeTodo->setUploadChipVisible(advancedFeatures);
     m_guide->setAdvanced(advancedFeatures);
@@ -5837,6 +5867,7 @@ void MainWindow::buildCentralWidget()
     connect(m_organiseView, &OrganiseView::addToLibraryRequested, this, &MainWindow::catalogueOrganisedFolder);
     m_organiseView->setBeforeFileChange([this] { stopScanForFileChange(); });
     connect(m_organiseView, &OrganiseView::cardImportFinished, this, &MainWindow::showImportReady);
+    connect(m_organiseView, &OrganiseView::keysRequested, this, &MainWindow::showKeyboardShortcuts);
     m_centralStack->addWidget(m_organiseView);   // Organise mode
     // Each view needs only its own minimum width, not the widest view's --
     // so showing the Reference Trees panel (F9) doesn't widen the window.

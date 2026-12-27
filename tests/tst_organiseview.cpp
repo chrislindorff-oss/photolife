@@ -141,7 +141,7 @@ private slots:
 
         // ? opens the list of keys, beside the photos.
         press(list, Qt::Key_Question);
-        auto *keys = view.findChild<OrganiseKeysDialog *>();
+        auto *keys = view.findChild<KeysDialog *>();
         QVERIFY(keys);
         QVERIFY(keys->isVisible());
         keys->close();

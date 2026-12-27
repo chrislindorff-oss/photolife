@@ -648,6 +648,23 @@ bool ImageViewer::eventFilter(QObject *watched, QEvent *event)
     return QDialog::eventFilter(watched, event);
 }
 
+QList<KeyHint> ImageViewer::keys()
+{
+    return {
+        {tr("← or →"), tr("The previous or next photo (↑, ↓, PgUp, PgDn too).")},
+        {QStringLiteral("Space"), tr("The next photo.")},
+        {tr("Home, End"), tr("The first or last photo.")},
+        {QStringLiteral("A"), tr("Actual pixels at the pointer, or back to fit.")},
+        {QStringLiteral("+ or −"), tr("Zoom in or out (the wheel too).")},
+        {tr("0 or F"), tr("Fit the photo to the window.")},
+        {QStringLiteral("R"), tr("Reject it, or keep it again (in Organise).")},
+        {QStringLiteral("N"), tr("Name it (in Organise).")},
+        {QStringLiteral("I"), tr("Identify it with iNaturalist.")},
+        {QStringLiteral("F11"), tr("Full screen, or back.")},
+        {QStringLiteral("Esc"), tr("Clear the selection box, then close.")},
+    };
+}
+
 void ImageViewer::keyPressEvent(QKeyEvent *event)
 {
     switch (event->key()) {

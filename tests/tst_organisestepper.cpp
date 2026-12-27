@@ -102,18 +102,19 @@ private slots:
 
     void keysListHasEveryKey()
     {
-        const QList<KeyHint> all = OrganiseKeysDialog::allKeys(true);
-        QStringList keys;
-        for (const KeyHint &k : all)
-            keys << k.key;
-        for (const char *k : {"E", "R", "B", "U", "T", "C", "G", "I", "F11", "?"})
+        const auto keysOf = [](bool advanced) {
+            QStringList keys;
+            for (const KeySection &section : organiseKeySections(advanced))
+                for (const KeyHint &k : section.keys)
+                    keys << k.key;
+            return keys;
+        };
+        const QStringList keys = keysOf(true);
+        for (const char *k : {"E", "R", "B", "U", "T", "C", "G", "I", "?"})
             QVERIFY2(keys.contains(QString::fromLatin1(k)), k);
-        QStringList basic;
-        for (const KeyHint &k : OrganiseKeysDialog::allKeys(false))
-            basic << k.key;
-        QVERIFY(!basic.contains(QStringLiteral("I")));
+        QVERIFY(!keysOf(false).contains(QStringLiteral("I")));
 
-        OrganiseKeysDialog dialog(true);
+        KeysDialog dialog(organiseKeySections(true));
         QVERIFY(!dialog.isModal());
         QVERIFY(dialog.testAttribute(Qt::WA_ShowWithoutActivating));
     }
@@ -205,7 +206,7 @@ private slots:
             QCoreApplication::processEvents();
             QDir().mkpath(out);
             QVERIFY(w.grab().save(out + (mode == ThemeMode::Dark ? "/stepper-dark.png" : "/stepper-light.png")));
-            OrganiseKeysDialog keys(true);
+            KeysDialog keys(organiseKeySections(true));
             keys.show();
             QCoreApplication::processEvents();
             QVERIFY(keys.grab().save(out + (mode == ThemeMode::Dark ? "/keys-dark.png" : "/keys-light.png")));

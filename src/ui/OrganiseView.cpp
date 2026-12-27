@@ -39,6 +39,7 @@
 #include <QListView>
 #include <QListWidget>
 #include <QMenu>
+#include <QMetaMethod>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
@@ -2357,10 +2358,20 @@ void OrganiseView::showStage(organise::Stage stage)
     m_keyChips->setKeys(keysFor(stage, m_advanced));
 }
 
+QList<KeySection> OrganiseView::keySections() const
+{
+    return organiseKeySections(m_advanced);
+}
+
 void OrganiseView::showKeys()
 {
+    if (isSignalConnected(QMetaMethod::fromSignal(&OrganiseView::keysRequested))) {
+        emit keysRequested();
+        return;
+    }
     if (!m_keys) {
-        m_keys = new OrganiseKeysDialog(m_advanced, this);
+        m_keys = new KeysDialog(keySections() + QList<KeySection>{{tr("In the full-size viewer"), ImageViewer::keys()}},
+                                this);
         m_keys->setAttribute(Qt::WA_DeleteOnClose);
     }
     m_keys->show();

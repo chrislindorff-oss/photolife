@@ -1,6 +1,7 @@
 #pragma once
 
 #include "taxonomy/TaxonomyTypes.h"
+#include "ui/KeysDialog.h"
 
 #include <QDate>
 #include <QDialog>
@@ -57,6 +58,9 @@ public:
     };
 
     explicit ImageViewer(QWidget *parent = nullptr);
+
+    // The viewer's keys, for the Keys window (kept beside keyPressEvent).
+    static QList<KeyHint> keys();
 
     void setItems(const QVector<Item> &items, int startIndex);
     Item item(int index) const { return m_items.value(index); }

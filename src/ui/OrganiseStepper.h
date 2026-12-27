@@ -1,23 +1,15 @@
 #pragma once
 
 #include "organise/OrganiseStages.h"
+#include "ui/KeysDialog.h"
 
 #include <QAbstractButton>
-#include <QDialog>
 #include <QList>
 #include <QWidget>
 
 class QButtonGroup;
-class QHBoxLayout;
 
 namespace pl {
-
-// One key and what it does there: {"N", "name"}.
-struct KeyHint
-{
-    QString key;
-    QString what;
-};
 
 // The keys worth showing while at `stage` (I only with Advanced features).
 QList<KeyHint> keysFor(organise::Stage stage, bool advanced);
@@ -74,37 +66,7 @@ private:
     organise::Stage m_stage = organise::Stage::BringIn;
 };
 
-// A row of key caps and their words: "[N] name  [R] reject ...".
-class KeyChips : public QWidget
-{
-    Q_OBJECT
-
-public:
-    explicit KeyChips(QWidget *parent = nullptr);
-    void setKeys(const QList<KeyHint> &keys);
-    const QList<KeyHint> &keys() const { return m_keys; }
-    int shownCount() const;   // how many fit
-
-protected:
-    void resizeEvent(QResizeEvent *event) override;
-
-private:
-    void fit();   // as many as fit, in order; the rest hidden (Keys… lists them all)
-
-    QHBoxLayout *m_layout = nullptr;
-    QList<KeyHint> m_keys;
-    QList<QWidget *> m_chips;
-};
-
-// Keys…: every shortcut of Organise New Photos, by stage. Not modal, so it
-// can stay open beside the photos.
-class OrganiseKeysDialog : public QDialog
-{
-    Q_OBJECT
-
-public:
-    OrganiseKeysDialog(bool advanced, QWidget *parent = nullptr);
-    static QList<KeyHint> allKeys(bool advanced);
-};
+// Every key of Organise New Photos, by stage (I only with Advanced features).
+QList<KeySection> organiseKeySections(bool advanced);
 
 } // namespace pl

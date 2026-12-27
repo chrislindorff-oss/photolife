@@ -5,6 +5,7 @@
 #include "organise/OrganiseSession.h"
 #include "organise/OrganiseStages.h"
 #include "ui/ImageViewer.h"
+#include "ui/KeysDialog.h"
 
 #include <QHash>
 #include <QPointer>
@@ -30,7 +31,6 @@ class Application;
 class CardImportJob;
 class KeyChips;
 class OrganiseInspector;
-class OrganiseKeysDialog;
 class OrganiseStepper;
 
 namespace ui_organise {
@@ -66,8 +66,13 @@ public:
     // Basic features (false): no Identify or Identify Runs (they need an
     // iNaturalist token).
     void setAdvanced(bool advanced);
+    // Organise's keys, for the Keys window.
+    QList<KeySection> keySections() const;
 
 signals:
+    // ? or Keys…: MainWindow shows the Keys window (Organise's keys and the
+    // app's). Without a listener, Organise shows its own.
+    void keysRequested();
     void statusMessage(const QString &text, int timeoutMs);
     // Files were moved in `folder` (organised or undone).
     void organised(const QString &folder);
@@ -188,7 +193,7 @@ private:
     OrganiseStepper *m_stepper = nullptr;
     QStackedWidget *m_stagePages = nullptr;  // the chosen stage's tools
     KeyChips *m_keyChips = nullptr;
-    QPointer<OrganiseKeysDialog> m_keys;
+    QPointer<KeysDialog> m_keys;   // only when no one listens to keysRequested
     QVBoxLayout *m_photoColumn = nullptr;    // the photos, their position and the preview
     OrganiseInspector *m_inspector = nullptr;
     QWidget *m_stageRow = nullptr;          // the chosen stage's tools, chips and Keys…
