@@ -15,6 +15,7 @@
 
 class QButtonGroup;
 class QCheckBox;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -46,6 +47,8 @@ class ReviewQueueFilterProxy;
 namespace pl {
 
 class IdentifyPanel;
+class KeyChips;
+struct KeySection;
 class ImageViewer;
 class PhotoPanel;
 
@@ -93,6 +96,8 @@ public:
     // Basic features (false): no Identify or Suggest Names (they need an
     // iNaturalist token), here or in the viewer.
     void setAdvanced(bool advanced);
+    // Review's keys, for the Keys window.
+    QList<KeySection> keySections() const;
 
 signals:
     void queueChanged();   // a decision was applied; refresh coverage / other views
@@ -142,6 +147,8 @@ private:
     void selectGroup(const QModelIndex &group);
     void groupMenu(const QModelIndex &group, const QPoint &globalPos);
     void updateDecisionButtons();
+    void updateKeyChips();
+    bool queueKey(QKeyEvent *event);   // C, R, G, N, S, U, I, /, V: true when used
     void organiseCurrentFolder();
     void identifyCurrent();
     pl::inat::IdentifyRequest identifyRequest(qint64 captureId, const QString &path) const;
@@ -224,6 +231,7 @@ private:
     qint64 m_treeTaxonInatId = 0;
     QString m_treeTaxonName;
     QPushButton *m_undoButton;
+    QList<KeyChips *> m_keyChips;      // C R G / N S U / (I) / V
     QList<qint64> m_lastDecided;   // what Undo puts back
     QLabel *m_empty;
     ImageViewer *m_viewer = nullptr;

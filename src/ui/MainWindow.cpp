@@ -1611,8 +1611,11 @@ void MainWindow::refreshKeyboardShortcuts()
     if (!m_keysDialog)
         return;
     QList<KeySection> sections;
-    if (currentViewKey() == QLatin1String("organise"))
+    const QString view = currentViewKey();
+    if (view == QLatin1String("organise"))
         sections += m_organiseView->keySections();
+    else if (view == QLatin1String("review"))
+        sections += m_reviewPane->keySections();
     sections.append({tr("Everywhere"), keysFromActions(menuBar()->actions())});
     sections.append({tr("In the full-size viewer"), ImageViewer::keys()});
     m_keysDialog->setSections(sections);

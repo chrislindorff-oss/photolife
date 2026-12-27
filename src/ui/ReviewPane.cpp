@@ -11,6 +11,7 @@
 #include "thumb/ThumbnailCache.h"
 #include "ui/IdentifyPanel.h"
 #include "ui/ImageViewer.h"
+#include "ui/KeysDialog.h"
 #include "ui/PhotoPanel.h"
 #include "ui/Theme.h"
 #include "ui/ThemeManager.h"
@@ -33,6 +34,7 @@
 #include <QHBoxLayout>
 #include <QItemSelection>
 #include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -161,6 +163,7 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     // Several photos can be picked (Ctrl/Shift-click) for matching with one
     // iNaturalist observation; the form shows the current one.
     m_queueView->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    m_queueView->installEventFilter(this);   // single keys decide (queueKey)
     connect(m_queueView->selectionModel(), &QItemSelectionModel::currentChanged, this,
             [this] { showCurrent(); });
     connect(m_queueView->selectionModel(), &QItemSelectionModel::selectionChanged, this,
@@ -254,6 +257,8 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     m_search = new QLineEdit(this);
     m_search->setPlaceholderText(tr("Search for a taxon…"));
     connect(m_search, &QLineEdit::textEdited, this, &ReviewPane::runSearch);
+    m_search->setToolTip(tr("Search for a taxon by name (/ from the queue; Esc goes back to it)"));
+    m_search->installEventFilter(this);   // Esc: back to the queue
 
     m_useTreeTaxon = new QPushButton(this);
     m_useTreeTaxon->setToolTip(tr("Confirm this photo as the taxon currently "
@@ -370,6 +375,14 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     decideGrid->addWidget(notTaxonBtn, 1, 1);
     decideGrid->addWidget(skipBtn, 2, 0);
     decideGrid->addWidget(m_undoButton, 2, 1);
+    // The keys, while the queue has the keyboard: the buttons' underlined letters.
+    for (int row = 0; row < 3; ++row) {
+        auto *chips = new KeyChips(decide);
+        chips->setToolTip(tr("Single keys work while the queue has the keyboard. ? lists them all."));
+        decideGrid->addWidget(chips, 3 + row, 0, 1, 2);
+        m_keyChips << chips;
+    }
+    updateKeyChips();
     m_panel->addSection(decide, tr("Decide"));
 
     // This folder: what's left in it, and what can be done with all of it.
@@ -629,6 +642,7 @@ void ReviewPane::setAdvanced(bool advanced)
 {
     m_advanced = advanced;
     m_identifyButton->setVisible(m_makePanel && advanced);
+    updateKeyChips();
     if (!advanced && m_identify) {
         m_identify->clear();
         m_identify->hide();
@@ -671,8 +685,90 @@ bool ReviewPane::askConfirmMany(const QList<qint64> &captureIds, qint64 taxonIna
         == QMessageBox::Yes;
 }
 
+void ReviewPane::updateKeyChips()
+{
+    // Three to a row: the panel is narrow, and none is left off.
+    m_keyChips.at(0)->setKeys({{QStringLiteral("C"), tr("confirm")},
+                               {QStringLiteral("R"), tr("reject")},
+                               {QStringLiteral("G"), tr("genus only")}});
+    m_keyChips.at(1)->setKeys({{QStringLiteral("N"), tr("not a taxon")},
+                               {QStringLiteral("S"), tr("skip")},
+                               {QStringLiteral("U"), tr("undo")}});
+    QList<KeyHint> more;
+    if (m_advanced && m_makePanel)
+        more.append({QStringLiteral("I"), tr("identify")});
+    more.append({{QStringLiteral("/"), tr("search")}, {QStringLiteral("V"), tr("full size")}});
+    m_keyChips.at(2)->setKeys(more);
+}
+
+QList<KeySection> ReviewPane::keySections() const
+{
+    QList<KeyHint> deciding{
+        {tr("C or Ctrl+Enter"), tr("Confirm the selected photos as the chosen taxon.")},
+        {tr("R or Ctrl+Backspace"), tr("Reject the engine's guess.")},
+        {tr("G or Ctrl+G"), tr("Genus only: the folder's genus.")},
+        {tr("N or Ctrl+Shift+N"), tr("Not a taxon: leave them out of the queue.")},
+        {tr("S or Ctrl+→"), tr("Skip to the next photo.")},
+        {tr("U or Ctrl+Z"), tr("Undo the last decision.")},
+    };
+    if (m_advanced && m_makePanel)
+        deciding.append({tr("I or Ctrl+Shift+I"), tr("Identify it with iNaturalist.")});
+    deciding.append({{tr("V or Space"), tr("Full size (a double-click too).")},
+                     {QStringLiteral("/"), tr("Search for a taxon.")},
+                     {tr("Esc"), tr("From the search, back to the queue.")}});
+    const QList<KeyHint> more{
+        {tr("↑ or ↓"), tr("The previous or next photo.")},
+        {tr("Shift or Ctrl-click"), tr("Select several: a decision covers them all.")},
+        {tr("Click a heading"), tr("Select the whole group.")},
+        {tr("Double-click"), tr("A candidate: confirm it.")},
+        {QStringLiteral("Ctrl+T"), tr("Use the taxon selected on the Reference Tree.")},
+        {QStringLiteral("Ctrl+Shift+F"), tr("Apply the chosen taxon to the folder.")},
+        {tr("Right-click"), tr("Every action for the photo, or the group.")},
+    };
+    return {{tr("Review: in the queue"), deciding}, {tr("Review: anywhere in it"), more}};
+}
+
+bool ReviewPane::queueKey(QKeyEvent *event)
+{
+    const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
+    if (event->key() == Qt::Key_Slash && !(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+        m_search->setFocus(Qt::ShortcutFocusReason);
+        m_search->selectAll();
+        return true;
+    }
+    if (mods != Qt::NoModifier)
+        return false;
+    switch (event->key()) {
+    case Qt::Key_C: confirm(); return true;
+    case Qt::Key_R: reject(); return true;
+    case Qt::Key_G: genusOnly(); return true;
+    case Qt::Key_N: notATaxon(); return true;
+    case Qt::Key_S: skip(); return true;
+    case Qt::Key_U: undo(); return true;
+    case Qt::Key_I:
+        if (!m_advanced || !m_makePanel)
+            return false;
+        identifyCurrent();
+        return true;
+    case Qt::Key_V:
+    case Qt::Key_Space:
+        openViewerAt(m_queueView->currentIndex());
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool ReviewPane::eventFilter(QObject *watched, QEvent *event)
 {
+    // Single keys on the queue (they take over its type-ahead; the filter box does that).
+    if (watched == m_queueView && event->type() == QEvent::KeyPress)
+        return queueKey(static_cast<QKeyEvent *>(event)) || QWidget::eventFilter(watched, event);
+    if (watched == m_search && event->type() == QEvent::KeyPress
+        && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+        m_queueView->setFocus(Qt::ShortcutFocusReason);
+        return true;
+    }
     // The panel's column: its width, and the scroll bar's when it shows.
     if (m_panelScroll
         && ((watched == m_panel && event->type() == QEvent::Resize)
@@ -1208,6 +1304,7 @@ void ReviewPane::setIdentify(std::function<IdentifyPanel *()> makePanel, EnsureK
         useIdentified(currentCaptureId(), taxon);
     });
     m_identifyButton->setVisible(m_advanced);
+    updateKeyChips();
 }
 
 pl::inat::IdentifyRequest ReviewPane::identifyRequest(qint64 captureId, const QString &path) const
