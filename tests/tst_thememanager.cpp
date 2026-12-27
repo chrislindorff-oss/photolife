@@ -4,9 +4,11 @@
 
 #include "settings/Appearance.h"
 #include "ui/Theme.h"
+#include "ui/NavRail.h"
 #include "ui/ThemeManager.h"
 #include "ui/ThemeTokens.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -55,8 +57,33 @@ AppearancePrefs prefsFor(ThemeMode mode, AccentPreset accent = AccentPreset::For
 QWidget *makeGallery()
 {
     auto *root = new QWidget;
-    root->resize(760, 520);
-    auto *outer = new QVBoxLayout(root);
+    root->resize(840, 520);
+    auto *sides = new QHBoxLayout(root);
+    sides->setContentsMargins(0, 0, 0, 0);
+    // The nav rail, as down the main window's edge.
+    auto *rail = new NavRail(root);
+    auto *views = new QActionGroup(rail);
+    for (const auto &[icon, name] : {std::pair{icons::Id::Tree, QStringLiteral("Tree")},
+                                     std::pair{icons::Id::Library, QStringLiteral("Library")},
+                                     std::pair{icons::Id::Review, QStringLiteral("Review")},
+                                     std::pair{icons::Id::Organise, QStringLiteral("Organise")}}) {
+        auto *a = new QAction(name, rail);
+        a->setCheckable(true);
+        views->addAction(a);
+        rail->addView(a, icon, name);
+        if (icon == icons::Id::Tree)
+            a->setChecked(true);
+    }
+    auto *guide = new QAction(QStringLiteral("Getting Started"), rail);
+    guide->setCheckable(true);
+    rail->addFootToggle(guide, icons::Id::Guide, QStringLiteral("Guide"));
+    rail->setCatalogueVisible(true);
+    rail->catalogueTile()->setCatalogue(false, QStringLiteral("Local"), currentThemeColors().secondaryAccent,
+                                        QStringLiteral("Local catalogue"));
+    sides->addWidget(rail);
+    auto *body = new QWidget(root);
+    sides->addWidget(body, 1);
+    auto *outer = new QVBoxLayout(body);
 
     auto *buttons = new QHBoxLayout;
     auto *plain = new QPushButton(QStringLiteral("Button"));

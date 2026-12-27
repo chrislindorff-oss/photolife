@@ -101,7 +101,11 @@ QToolButton *NavRail::buttonFor(QAction *action) const
 
 void NavRail::applyDensity()
 {
-    setIconSize(QSize(24, 24));
+    // Smaller when compact: again whenever the appearance changes.
+    followTheme(this, [this] {
+        const int side = ThemeManager::instance().colors().iconRail;
+        setIconSize(QSize(side, side));
+    });
 }
 
 } // namespace pl

@@ -443,7 +443,7 @@ private:
     static void drawPill(QPainter *p, const ThemeColors &t, QPoint at, const QFont &base, const QString &text)
     {
         QFont font = base;
-        font.setPointSize(7);
+        font.setPointSizeF(7 * t.fontScale);   // grows with the text size
         font.setBold(true);
         const QFontMetrics fm(font);
         constexpr int padH = 6, pillH = 16;
@@ -463,7 +463,7 @@ private:
     static void drawGeoPill(QPainter *p, const ThemeColors &t, const QRect &picture, const QFont &base)
     {
         QFont font = base;
-        font.setPointSize(7);
+        font.setPointSizeF(7 * t.fontScale);   // grows with the text size
         font.setBold(true);
         const QFontMetrics fm(font);
         const QString text = QStringLiteral("GEO");

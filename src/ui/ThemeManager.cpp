@@ -267,6 +267,11 @@ QString ThemeManager::buildStyleSheet(const ThemeColors &c, QStringList *unknown
         {QStringLiteral("padMenuBar"), c.padMenuBar},
         {QStringLiteral("padCombo"), c.padCombo},
         {QStringLiteral("buttonMinHeight"), px(c.buttonMinHeight)},
+        {QStringLiteral("padRail"), c.padRail},
+        {QStringLiteral("padToolbar"), c.padToolbar},
+        {QStringLiteral("padToolButton"), c.padToolButton},
+        {QStringLiteral("padDockTitle"), c.padDockTitle},
+        {QStringLiteral("padChip"), c.padChip},
         // Older names.
         {QStringLiteral("background"), c.background.name()},
         {QStringLiteral("panel"), c.panel.name()},

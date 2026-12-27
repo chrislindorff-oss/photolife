@@ -1,6 +1,7 @@
 #include "ui/HelpWindow.h"
 
 #include "pl/Version.h"
+#include "ui/ThemeManager.h"
 
 #include <QAction>
 #include <QDesktopServices>
@@ -21,14 +22,23 @@ HelpWindow::HelpWindow(QWidget *parent)
     m_browser = new QTextBrowser(this);
     m_browser->setOpenExternalLinks(false);
     m_browser->setSearchPaths({QStringLiteral(":/help")});
-    m_browser->document()->setDefaultStyleSheet(QStringLiteral(
-        "body { font-size: 10.5pt; }"
-        "h1 { font-size: 17pt; }"
-        "h2 { font-size: 13pt; margin-top: 18px; }"
-        "tt, pre { font-family: monospace; }"
-        "pre { background: palette(alternate-base); padding: 8px; }"
-        "table { margin: 6px 0; }"
-        "a { text-decoration: none; }"));
+    // Sized by View > Appearance's text size: again, and the page reloaded,
+    // when it changes.
+    followTheme(this, [this] {
+        const double scale = ThemeManager::instance().colors().fontScale;
+        const auto pt = [scale](double size) { return QString::number(size * scale, 'f', 1); };
+        m_browser->document()->setDefaultStyleSheet(
+            QStringLiteral("body { font-size: %1pt; }"
+                           "h1 { font-size: %2pt; }"
+                           "h2 { font-size: %3pt; margin-top: 18px; }"
+                           "tt, pre { font-family: monospace; }"
+                           "pre { background: palette(alternate-base); padding: 8px; }"
+                           "table { margin: 6px 0; }"
+                           "a { text-decoration: none; }")
+                .arg(pt(10.5), pt(17), pt(13)));
+        if (!m_browser->source().isEmpty())
+            m_browser->reload();
+    });
 
     // Open http(s) links in the system browser; keep qrc: navigation in-window.
     connect(m_browser, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {

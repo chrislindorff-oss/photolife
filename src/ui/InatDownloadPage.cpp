@@ -112,7 +112,7 @@ public:
                 badges.append({QStringLiteral("NO TREE"), theme.warning});
             if (!badges.isEmpty()) {
                 QFont font = painter->font();
-                font.setPointSize(7);
+                font.setPointSizeF(7 * theme.fontScale);   // grows with the text size
                 font.setBold(true);
                 const QFontMetrics fm(font);
                 const int padH = 6, pillH = 16, gap = 4;

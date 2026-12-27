@@ -139,6 +139,12 @@ private slots:
         QVERIFY(compact.spacing < comfy.spacing);
         QVERIFY(compact.buttonMinHeight < comfy.buttonMinHeight);
         QVERIFY(compact.padButton != comfy.padButton);
+        QVERIFY(compact.iconRail < comfy.iconRail);
+        QVERIFY(compact.iconToolbar < comfy.iconToolbar);
+        for (const ThemeColors *c : {&comfy, &compact})
+            for (const QString &pad : {c->padRail, c->padToolbar, c->padToolButton, c->padDockTitle, c->padChip})
+                QVERIFY(!pad.isEmpty());
+        QVERIFY(compact.padToolButton != comfy.padToolButton);
         QCOMPARE(comfy.padButton, QStringLiteral("6px 14px"));   // as before the redesign
 
         p.fontScale = 1.25;

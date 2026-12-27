@@ -54,6 +54,10 @@ struct ThemeColors {
     // Density: QSS padding values ("3px 4px") for the parts that grow or shrink.
     QString padItem, padHeader, padTab, padButton, padInput, padMenuItem, padMenuBar, padCombo;
     int buttonMinHeight = 20;
+    // The rail, tool bars, dock titles and chips.
+    QString padRail, padToolbar, padToolButton, padDockTitle, padChip;
+    int iconRail = 24;      // the nav rail's icons
+    int iconToolbar = 18;   // tool bars' icons
 
     // --- Older names, kept so existing call sites and QSS tokens work ------
     // Chrome

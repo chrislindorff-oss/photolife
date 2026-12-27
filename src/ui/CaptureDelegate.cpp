@@ -151,7 +151,7 @@ void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
 
     if (!badges.isEmpty()) {
         QFont font = painter->font();
-        font.setPointSize(7);
+        font.setPointSizeF(7 * theme.fontScale);   // small, but grows with View > Appearance's text size
         font.setBold(true);
         QFontMetrics fm(font);
 

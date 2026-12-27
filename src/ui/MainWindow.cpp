@@ -1672,6 +1672,10 @@ void MainWindow::buildToolBar()
     m_mainToolBar = toolbar;
     toolbar->setObjectName(QStringLiteral("libraryToolBar"));
     toolbar->setMovable(false);
+    followTheme(toolbar, [toolbar] {   // icon size follows Comfortable / Compact
+        const int side = currentThemeColors().iconToolbar;
+        toolbar->setIconSize(QSize(side, side));
+    });
     // Only what applies to the view you're in shows (updateToolBarForView()).
     // The buttons are the menus' actions, each in a button of its own here,
     // so hiding one from the tool bar leaves it in its menu.

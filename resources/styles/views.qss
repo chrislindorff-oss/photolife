@@ -11,7 +11,7 @@ QDockWidget {
 QDockWidget::title {
     background: @surface@;
     border-bottom: 1px solid @borderSubtle@;
-    padding: 6px 8px;
+    padding: @padDockTitle@;
     font-weight: 600;
 }
 
@@ -168,7 +168,7 @@ QToolBar {
     background: @surface@;
     border: none;
     border-bottom: 1px solid @borderSubtle@;
-    padding: 4px 6px;
+    padding: @padToolbar@;
     spacing: 4px;
 }
 
@@ -181,7 +181,7 @@ QToolButton {
     background: transparent;
     border: 1px solid transparent;
     border-radius: @radius@px;
-    padding: 4px 8px;
+    padding: @padToolButton@;
     color: @textPrimary@;
 }
 
@@ -214,7 +214,7 @@ QToolButton[toggle="true"]:checked {
 QToolButton[chip="true"] {
     border: 1px solid @borderSubtle@;
     border-radius: 11px;
-    padding: 2px 10px;
+    padding: @padChip@;
 }
 
 QToolButton[chip="true"]:checked {
@@ -241,7 +241,7 @@ QToolBar#navRail {
 /* As wide as the widest label needs (it grows with the text size). */
 QToolBar#navRail QToolButton {
     min-width: 62px;
-    padding: 7px 2px 6px 2px;
+    padding: @padRail@;
     border: 1px solid transparent;
     border-radius: @radius@px;
     color: @textMuted@;

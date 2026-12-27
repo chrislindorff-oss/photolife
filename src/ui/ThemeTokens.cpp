@@ -173,6 +173,13 @@ ThemeColors resolveTokens(ThemeVariant variant, const AppearancePrefs &prefs)
         c.padMenuBar = QStringLiteral("3px 8px");
         c.padCombo = QStringLiteral("3px 6px");
         c.buttonMinHeight = 16;
+        c.padRail = QStringLiteral("4px 2px 3px 2px");
+        c.padToolbar = QStringLiteral("2px 4px");
+        c.padToolButton = QStringLiteral("2px 6px");
+        c.padDockTitle = QStringLiteral("4px 6px");
+        c.padChip = QStringLiteral("1px 8px");
+        c.iconRail = 20;
+        c.iconToolbar = 16;
     } else {
         c.spacing = 8;
         c.padItem = QStringLiteral("3px 4px");
@@ -184,6 +191,13 @@ ThemeColors resolveTokens(ThemeVariant variant, const AppearancePrefs &prefs)
         c.padMenuBar = QStringLiteral("5px 10px");
         c.padCombo = QStringLiteral("5px 8px");
         c.buttonMinHeight = 20;
+        c.padRail = QStringLiteral("7px 2px 6px 2px");
+        c.padToolbar = QStringLiteral("4px 6px");
+        c.padToolButton = QStringLiteral("4px 8px");
+        c.padDockTitle = QStringLiteral("6px 8px");
+        c.padChip = QStringLiteral("2px 10px");
+        c.iconRail = 24;
+        c.iconToolbar = 18;
     }
 
     // The older names, from the tokens.
