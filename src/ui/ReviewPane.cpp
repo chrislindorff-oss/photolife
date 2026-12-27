@@ -9,13 +9,15 @@
 #include "taxonomy/TaxonomyStore.h"
 #include "taxonomy/TaxonomyTypes.h"
 #include "thumb/ThumbnailCache.h"
-#include "ui/FlowLayout.h"
 #include "ui/IdentifyPanel.h"
 #include "ui/ImageViewer.h"
+#include "ui/PhotoPanel.h"
 #include "ui/Theme.h"
 #include "ui/ThemeManager.h"
 
+#include <QDateTime>
 #include <QFileInfo>
+#include <QLocale>
 
 #include <algorithm>
 #include <QContextMenuEvent>
@@ -38,6 +40,8 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
 #include <QSqlDatabase>
@@ -56,7 +60,17 @@ using model::ReviewQueueGroupModel;
 using model::ReviewQueueModel;
 constexpr int kQueueThumb = 128;   // longest edge of each queue-list thumbnail
 constexpr int kMinPhoto = 150;     // each comparison photo's minimum box
-constexpr int kMaxPhoto = 420;     // and its maximum, so the candidate list keeps room
+constexpr int kPanelChars = 44;    // the photo panel's width, in characters: candidate names fit
+
+// The candidate list asks for little height: the panel scrolls when the
+// window is short (to its preferred height), so the decisions stay near; it
+// takes the spare height when there is some.
+class CandidateList : public QListWidget
+{
+public:
+    using QListWidget::QListWidget;
+    QSize sizeHint() const override { return {QListWidget::sizeHint().width(), 96}; }
+};
 
 void boldize(QLabel *label)
 {
@@ -189,7 +203,6 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     auto makePhoto = [this] {
         auto *lbl = new QLabel(this);
         lbl->setMinimumSize(kMinPhoto, kMinPhoto);
-        lbl->setMaximumHeight(kMaxPhoto);
         lbl->setAlignment(Qt::AlignCenter);
         lbl->setFrameShape(QFrame::StyledPanel);
         lbl->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -224,17 +237,16 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     connect(m_refDebounce, &QTimer::timeout, this, &ReviewPane::updateReferencePhoto);
     connect(&m_photos, &pl::net::PhotoCache::ready, this, &ReviewPane::onRefPhotoReady);
 
-    m_info = new QLabel(this);
-    m_info->setTextFormat(Qt::RichText);
-    m_info->setWordWrap(true);   // only a freakishly long name would wrap; the path is pre-elided
-
     m_guess = new QLabel(this);
     m_guess->setTextFormat(Qt::RichText);
     m_guess->setWordWrap(true);
 
-    m_candidates = new QListWidget(this);
+    m_candidates = new CandidateList(this);
     m_candidates->setAlternatingRowColors(true);
     m_candidates->setUniformItemSizes(true);
+    m_candidates->setTextElideMode(Qt::ElideRight);   // the panel is narrow: the tooltip has it all
+    m_candidates->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_candidates->setMinimumHeight(72);
     connect(m_candidates, &QListWidget::itemDoubleClicked, this, [this] { confirm(); });
     connect(m_candidates, &QListWidget::currentItemChanged, this,
             [this](QListWidgetItem *, QListWidgetItem *) { m_refDebounce->start(); });
@@ -272,14 +284,9 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     connect(skipBtn, &QPushButton::clicked, this, &ReviewPane::skip);
     connect(m_undoButton, &QPushButton::clicked, this, &ReviewPane::undo);
 
-    auto *actions = new FlowLayout;
-    actions->addWidget(m_confirmButton);
-    actions->addWidget(rejectBtn);
-    actions->addWidget(genusBtn);
-    actions->addWidget(notTaxonBtn);
-    actions->addWidget(skipBtn);
-    actions->addStretch();
-    actions->addWidget(m_undoButton);
+    // Clicked, they leave the keyboard with the queue (Tab still reaches them).
+    for (QPushButton *b : {m_confirmButton, rejectBtn, genusBtn, notTaxonBtn, skipBtn, m_undoButton})
+        b->setFocusPolicy(Qt::TabFocus);
 
     auto shortcut = [this](QKeySequence seq, void (ReviewPane::*slot)()) {
         auto *sc = new QShortcut(seq, this);
@@ -301,12 +308,12 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     m_bulkLabel->setEnabled(false);   // greyed secondary text, house style
     m_recursiveCheck = new QCheckBox(tr("Include subfolders"), this);
     connect(m_recursiveCheck, &QCheckBox::toggled, this, [this] { showCurrent(); });
-    m_bulkButton = new QPushButton(tr("Apply to folder"), this);
+    m_bulkButton = new QPushButton(tr("Apply to Folder"), this);
     m_bulkButton->setToolTip(tr("Apply to folder (Ctrl+Shift+F)"));
     connect(m_bulkButton, &QPushButton::clicked, this, &ReviewPane::applyToFolder);
     m_ignoreFolderButton = new QPushButton(tr("Ignore Folder…"), this);
     connect(m_ignoreFolderButton, &QPushButton::clicked, this, &ReviewPane::ignoreFolder);
-    m_organiseButton = new QPushButton(tr("Open Folder in Organise"), this);
+    m_organiseButton = new QPushButton(tr("Open in Organise"), this);
     m_organiseButton->setToolTip(tr("Name this folder's photos in Organise, a run of shots at a "
                                     "time; organising them into species folders matches them."));
     connect(m_organiseButton, &QPushButton::clicked, this, &ReviewPane::organiseCurrentFolder);
@@ -320,52 +327,78 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
         if (!ids.isEmpty() && editAllowed())
             emit suggestNamesRequested(ids);
     });
-    // Wraps onto a second line when the window is narrow.
-    auto *bulk = new FlowLayout;
-    m_bulkLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);   // pushes the buttons right
-    bulk->addWidget(m_bulkLabel);
-    bulk->addWidget(m_recursiveCheck);
-    bulk->addWidget(m_suggestButton);
-    bulk->addWidget(m_organiseButton);
-    bulk->addWidget(m_ignoreFolderButton);
-    bulk->addWidget(m_bulkButton);
-
-    // --- comparison strip: your photo | reference photo, equal columns ---
-    auto *compare = new QGridLayout;
-    compare->addWidget(m_yourPhotoTitle, 0, 0);
-    compare->addWidget(m_refPhotoTitle, 0, 1);
-    compare->addWidget(m_thumb, 1, 0);
-    compare->addWidget(m_refThumb, 1, 1);
-    compare->addWidget(m_refCaption, 2, 1);
-    compare->setRowStretch(1, 1);
-    compare->setColumnStretch(0, 1);
-    compare->setColumnStretch(1, 1);
-
-    auto *chooseHeading = new QLabel(tr("Choose the taxon"), this);
-    boldize(chooseHeading);
     m_identifyButton = new QPushButton(tr("Identify (iNaturalist)"), this);
     m_identifyButton->setToolTip(tr("Ask iNaturalist's computer vision what this photo shows "
                                     "(Ctrl+Shift+I). The photo is sent to be scored, not posted; "
                                     "a suggestion picked goes to the top of the list below."));
     m_identifyButton->hide();   // until setIdentify()
     connect(m_identifyButton, &QPushButton::clicked, this, &ReviewPane::identifyCurrent);
-    auto *chooseRow = new QHBoxLayout;
-    chooseRow->addWidget(chooseHeading);
-    chooseRow->addStretch(1);
-    chooseRow->addWidget(m_identifyButton);
+
+    // --- the middle column: your photo over the reference photo ---
+    auto *photoColumn = new QWidget(this);
+    auto *photosLayout = new QVBoxLayout(photoColumn);
+    photosLayout->setContentsMargins(6, 0, 6, 0);
+    photosLayout->addWidget(m_yourPhotoTitle);
+    photosLayout->addWidget(m_thumb, 1);
+    photosLayout->addSpacing(6);
+    photosLayout->addWidget(m_refPhotoTitle);
+    photosLayout->addWidget(m_refThumb, 1);
+    photosLayout->addWidget(m_refCaption);
+
+    // --- the right column: the photo panel ---
+    m_panel = new PhotoPanel(this);
+    m_panel->setWidthChars(kPanelChars);
+
+    // Choose the taxon: the guess, the candidates, a search, the tree's taxon.
+    auto *choose = new QWidget(this);
+    auto *chooseLayout = new QVBoxLayout(choose);   // setIdentify() puts its panel above the list
+    chooseLayout->setContentsMargins(0, 0, 0, 0);
+    chooseLayout->addWidget(m_guess);
+    chooseLayout->addWidget(m_candidates, 2);
+    chooseLayout->addWidget(m_search);
+    chooseLayout->addWidget(m_useTreeTaxon);
+    chooseLayout->addWidget(m_identifyButton);
+    m_panel->addSection(choose, tr("Choose the taxon"), 1);
+
+    // Decide: Confirm and the rest, for every selected photo.
+    auto *decide = new QWidget(this);
+    auto *decideGrid = new QGridLayout(decide);
+    decideGrid->setContentsMargins(0, 0, 0, 0);
+    decideGrid->addWidget(m_confirmButton, 0, 0);
+    decideGrid->addWidget(rejectBtn, 0, 1);
+    decideGrid->addWidget(genusBtn, 1, 0);
+    decideGrid->addWidget(notTaxonBtn, 1, 1);
+    decideGrid->addWidget(skipBtn, 2, 0);
+    decideGrid->addWidget(m_undoButton, 2, 1);
+    m_panel->addSection(decide, tr("Decide"));
+
+    // This folder: what's left in it, and what can be done with all of it.
+    auto *folderPart = new QWidget(this);
+    auto *folderLayout = new QGridLayout(folderPart);
+    folderLayout->setContentsMargins(0, 0, 0, 0);
+    m_bulkLabel->setWordWrap(true);
+    folderLayout->addWidget(m_bulkLabel, 0, 0, 1, 2);
+    folderLayout->addWidget(m_recursiveCheck, 1, 0, 1, 2);
+    folderLayout->addWidget(m_bulkButton, 2, 0);
+    folderLayout->addWidget(m_ignoreFolderButton, 2, 1);
+    folderLayout->addWidget(m_organiseButton, 3, 0, 1, 2);
+    folderLayout->addWidget(m_suggestButton, 4, 0, 1, 2);
+    m_panel->addSection(folderPart, tr("This folder"));
+
+    m_panelScroll = new QScrollArea(this);
+    m_panelScroll->setWidget(m_panel);
+    m_panelScroll->setWidgetResizable(true);
+    m_panelScroll->setFrameShape(QFrame::NoFrame);
+    m_panelScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_panelScroll->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+    m_panel->installEventFilter(this);   // its width (the text size) sets the column's
+    m_panelScroll->verticalScrollBar()->installEventFilter(this);
 
     auto *detail = new QWidget(this);
-    auto *detailLayout = new QVBoxLayout(detail);
-    detailLayout->setContentsMargins(6, 0, 0, 0);
-    detailLayout->addLayout(compare, 3);
-    detailLayout->addWidget(m_info);
-    detailLayout->addWidget(m_guess);
-    detailLayout->addLayout(chooseRow);
-    detailLayout->addWidget(m_candidates, 2);
-    detailLayout->addWidget(m_search);
-    detailLayout->addWidget(m_useTreeTaxon);
-    detailLayout->addLayout(bulk);
-    detailLayout->addLayout(actions);
+    auto *detailLayout = new QHBoxLayout(detail);
+    detailLayout->setContentsMargins(0, 0, 0, 0);
+    detailLayout->addWidget(photoColumn, 1);
+    detailLayout->addWidget(m_panelScroll);
 
     m_empty = new QLabel(tr("The review queue is empty. Run Match Library, or everything is decided."),
                          this);
@@ -582,6 +615,8 @@ void ReviewPane::updateDecisionButtons()
     m_suggestButton->setVisible(identifying && m_advanced);
     m_suggestButton->setText(n > 1 ? tr("Suggest Names for %1").arg(n) : tr("Suggest Name"));
     m_suggestButton->setEnabled(n > 0 && !m_suggesting);
+    if (!m_captureName.isEmpty() || !m_captureFolder.isEmpty())
+        renderCaptureInfo();   // "3 selected"
 }
 
 void ReviewPane::setSuggesting(bool running)
@@ -638,6 +673,16 @@ bool ReviewPane::askConfirmMany(const QList<qint64> &captureIds, qint64 taxonIna
 
 bool ReviewPane::eventFilter(QObject *watched, QEvent *event)
 {
+    // The panel's column: its width, and the scroll bar's when it shows.
+    if (m_panelScroll
+        && ((watched == m_panel && event->type() == QEvent::Resize)
+            || (watched == m_panelScroll->verticalScrollBar()
+                && (event->type() == QEvent::Show || event->type() == QEvent::Hide)))) {
+        QScrollBar *bar = m_panelScroll->verticalScrollBar();
+        m_panelScroll->setFixedWidth(m_panel->width() + (bar->isVisibleTo(m_panelScroll) ? bar->width() : 0));
+    }
+    if ((watched == m_thumb || watched == m_refThumb) && event->type() == QEvent::Resize)
+        QTimer::singleShot(0, this, &ReviewPane::rescalePhotos);   // the column moved
     if (watched == m_thumb && event->type() == QEvent::ContextMenu) {
         const QModelIndex cur = m_queueView->currentIndex();
         if (cur.isValid() && !m_queueGroup->isGroup(cur))
@@ -804,6 +849,24 @@ void ReviewPane::showCurrent()
     const QString baseName = idx.data(ReviewQueueModel::BaseNameRole).toString();
     m_captureName = nameText.isEmpty() ? baseName : nameText;
     m_captureFolder = folder;
+    m_captureTaken.clear();
+    m_captureWhere.clear();
+    {
+        QSqlQuery q(QSqlDatabase::database(m_db.connectionName(), false));
+        q.prepare(QStringLiteral("SELECT captured_on, latitude, longitude FROM capture WHERE id = ?"));
+        q.addBindValue(currentCaptureId());
+        if (q.exec() && q.next()) {
+            QString when = q.value(0).toString().left(19);
+            when.replace(QLatin1Char(' '), QLatin1Char('T'));
+            if (const QDateTime dt = QDateTime::fromString(when, Qt::ISODate); dt.isValid())
+                m_captureTaken = QLocale().toString(dt, QLocale::ShortFormat);
+            else if (const QDate d = QDate::fromString(when.left(10), Qt::ISODate); d.isValid())
+                m_captureTaken = QLocale().toString(d, QLocale::ShortFormat);
+            if (!q.value(1).isNull() && !q.value(2).isNull())
+                m_captureWhere = QStringLiteral("%1, %2").arg(q.value(1).toDouble(), 0, 'f', 5)
+                                     .arg(q.value(2).toDouble(), 0, 'f', 5);
+        }
+    }
     renderCaptureInfo();
 
     const QString guessName = idx.data(ReviewQueueModel::GuessNameRole).toString();
@@ -886,6 +949,7 @@ void ReviewPane::populateCandidates(const QList<pl::match::TaxonCandidate> &cand
         label += QLatin1Char(']');
 
         auto *item = new QListWidgetItem(label, m_candidates);
+        item->setToolTip(label);
         item->setData(Qt::UserRole, c.inatId);
         if (c.inatId == preselectInatId)
             m_candidates->setCurrentItem(item);
@@ -927,19 +991,23 @@ void ReviewPane::rescalePhotos()
 void ReviewPane::renderCaptureInfo()
 {
     if (m_captureName.isEmpty() && m_captureFolder.isEmpty()) {
-        m_info->clear();
-        m_info->setToolTip(QString());
+        m_panel->showEmpty(tr("Select a photo in the queue"));
         return;
     }
-    const int w = qMax(80, m_info->width() - 4);
-    const QString shortFolder =
-        QFontMetrics(m_info->font()).elidedText(m_captureFolder, Qt::ElideLeft, w);
-    m_info->setText(
-        QStringLiteral("<b>%1</b><br><span style='color:%2'>%3</span>")
-            .arg(m_captureName.toHtmlEscaped(),
-                 pl::themeColors(pl::currentThemeVariant()).mutedText.name(),
-                 shortFolder.toHtmlEscaped()));
-    m_info->setToolTip(m_captureFolder);
+    using Tone = PhotoPanel::Tone;
+    const bool identifying = m_queueProxy->bucket() == ReviewQueueFilterProxy::Bucket::NoCandidate;
+    QList<PhotoPanel::Badge> badges{{identifying ? Tone::Warn : Tone::Accent,
+                                     identifying ? tr("Needs identifying") : tr("To confirm")}};
+    if (const int n = int(selectedCaptureIds().size()); n > 1)
+        badges.append({Tone::Muted, tr("%1 selected").arg(n)});
+    m_panel->setHeader(m_captureName, {}, badges);
+    const int w = qMax(80, m_panel->width() - 32);
+    const QString shortFolder = m_panel->fontMetrics().elidedText(m_captureFolder, Qt::ElideLeft, w);
+    m_panel->setRows({
+        {tr("Taken"), m_captureTaken.isEmpty() ? PhotoPanel::muted(tr("Not known")) : m_captureTaken.toHtmlEscaped(), {}},
+        {tr("Where"), m_captureWhere.isEmpty() ? PhotoPanel::muted(tr("No location")) : m_captureWhere.toHtmlEscaped(), {}},
+        {tr("Folder"), shortFolder.toHtmlEscaped(), m_captureFolder},
+    });
 }
 
 void ReviewPane::resizeEvent(QResizeEvent *event)
@@ -1220,9 +1288,17 @@ void ReviewPane::setTreeTaxon(qint64 inatId, const QString &name)
 void ReviewPane::updateTreeTaxonButton()
 {
     const bool haveTaxon = m_treeTaxonInatId > 0;
-    m_useTreeTaxon->setText(haveTaxon && !m_treeTaxonName.isEmpty()
-                                ? tr("Use Selected Taxon on Tree — %1").arg(m_treeTaxonName)
-                                : tr("Use Selected Taxon on Tree"));
+    const QString text = haveTaxon && !m_treeTaxonName.isEmpty()
+                             ? tr("Use Selected Taxon on Tree — %1").arg(m_treeTaxonName)
+                             : tr("Use Selected Taxon on Tree");
+    // The panel is narrow: a long name is shortened, and in full on the tooltip.
+    const int room = qMax(120, m_panel->width() - 56);
+    m_useTreeTaxon->setText(m_useTreeTaxon->fontMetrics().elidedText(text, Qt::ElideRight, room));
+    m_useTreeTaxon->setToolTip(tr("Confirm this photo as the taxon currently selected in the Reference "
+                                  "Trees panel%1. (Ctrl+T; F9 shows the panel)")
+                                   .arg(haveTaxon && !m_treeTaxonName.isEmpty()
+                                            ? QStringLiteral(" (%1)").arg(m_treeTaxonName)
+                                            : QString()));
     m_useTreeTaxon->setEnabled(haveTaxon && currentCaptureId() > 0);
 }
 

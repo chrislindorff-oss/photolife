@@ -86,12 +86,12 @@ PhotoPanel::PhotoPanel(QWidget *parent) : QFrame(parent)
     m_sections->setContentsMargins(0, 0, 0, 0);
     m_sections->setSpacing(6);
 
-    auto *layout = new QVBoxLayout(this);
+    auto *layout = m_layout = new QVBoxLayout(this);
     layout->addWidget(m_empty, 1);
     layout->addWidget(m_details);
     layout->addSpacing(8);
-    layout->addLayout(m_sections);
-    layout->addStretch(1);
+    layout->addLayout(m_sections);   // index 3
+    layout->addStretch(1);           // index 4: gives way to a stretching section
 
     showEmpty();
     // The marks' colours, and the width, follow the theme and text size.
@@ -167,12 +167,16 @@ void PhotoPanel::setRows(const QList<Row> &rows)
     render();
 }
 
-void PhotoPanel::addSection(QWidget *section, const QString &title)
+void PhotoPanel::addSection(QWidget *section, const QString &title, int stretch)
 {
     if (!title.isEmpty())
         m_sections->addWidget(heading(title, this));
     section->setParent(this);
-    m_sections->addWidget(section);
+    m_sections->addWidget(section, stretch);
+    if (stretch > 0) {
+        m_layout->setStretch(3, 1);
+        m_layout->setStretch(4, 0);
+    }
 }
 
 QString PhotoPanel::badgesText() const

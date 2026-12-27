@@ -42,7 +42,8 @@ public:
     void setHeader(const QString &title, const QString &subtitleHtml, const QList<Badge> &badges = {});
     void setRows(const QList<Row> &rows);
     // A view's own part, below the details (and a heading over it, if given).
-    void addSection(QWidget *section, const QString &heading = {});
+    // A section with a stretch takes the panel's spare height (a list).
+    void addSection(QWidget *section, const QString &heading = {}, int stretch = 0);
     // About `chars` average characters wide; it follows the text size.
     void setWidthChars(int chars);
 
@@ -69,6 +70,7 @@ private:
     QLabel *m_badges = nullptr;
     QVBoxLayout *m_rowsLayout = nullptr;
     QVBoxLayout *m_sections = nullptr;
+    QVBoxLayout *m_layout = nullptr;
     QList<QLabel *> m_rowLabels;   // heading, value, heading, value...
     QString m_titleText;
     QString m_subtitleHtml;

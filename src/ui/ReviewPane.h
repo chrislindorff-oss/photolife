@@ -21,6 +21,7 @@ class QListWidget;
 class QListWidgetItem;
 class QPushButton;
 class QResizeEvent;
+class QScrollArea;
 class QStackedWidget;
 class QTimer;
 class QToolButton;
@@ -46,11 +47,13 @@ namespace pl {
 
 class IdentifyPanel;
 class ImageViewer;
+class PhotoPanel;
 
-// The reconciliation screen: the pending-match queue on the left, and on the
-// right the selected capture with the engine's guess, ranked alternatives, a
-// taxon search box, and Confirm / Reject / Genus only / Not a taxon / Skip —
-// plus a "apply to the whole folder" bulk action.
+// The reconciliation screen, in three columns: the pending-match queue; the
+// selected photo over the iNaturalist reference for the chosen taxon; and a
+// photo panel with its details, the engine's guess, ranked alternatives, a
+// taxon search box, Confirm / Reject / Genus only / Not a taxon / Skip, and
+// what can be done with the whole folder.
 //
 // The queue is split in two: To Confirm (the engine has a guess; grouped by
 // the guess) and Needs Identifying (no guess at all; grouped by folder and
@@ -198,9 +201,12 @@ private:
     QString m_refPendingName;
     QString m_refPendingAttr;
     QSet<qint64> m_refNoPhoto;       // taxa iNat has no default_photo for; don't re-ask
-    QLabel *m_info;
+    PhotoPanel *m_panel = nullptr;
+    QScrollArea *m_panelScroll = nullptr;   // the panel scrolls when the window is short
     QString m_captureName;           // raw capture name / folder, kept for re-eliding
     QString m_captureFolder;
+    QString m_captureTaken;          // "27 Dec 2026, 14:03" (empty: unknown)
+    QString m_captureWhere;          // "-37.81234, 144.96321" (empty: unknown)
     QLabel *m_guess;
     QListWidget *m_candidates;
     QPushButton *m_confirmButton;
