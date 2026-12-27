@@ -211,16 +211,41 @@ private slots:
         QVERIFY(currentId(queue) != first);
         QCOMPARE(pane->queueCount(), 5);
 
+        QPushButton *undo = nullptr;
+        for (QPushButton *b : pane->findChildren<QPushButton *>())
+            if (b->text().startsWith(QStringLiteral("&Undo")))
+                undo = b;
+        QVERIFY(undo);
+        QVERIFY(!undo->isEnabled());
+        const int toConfirm = chipCount(pane.get(), QStringLiteral("To Confirm"));
+        const int toIdentify = chipCount(pane.get(), QStringLiteral("Needs Identifying"));
+        QCOMPARE(toConfirm + toIdentify, 5);
+
         // N decides (not a taxon): one fewer, and counted.
         press(queue, Qt::Key_N);
         QCOMPARE(pane->queueCount(), 4);
         QCOMPARE(pane->sessionDecided(), 1);
         QCOMPARE(progress(pane.get()), QStringLiteral("1 decided this session \u00B7 4 left"));
+        QVERIFY(undo->isEnabled());
+        QCOMPARE(undo->text(), QStringLiteral("&Undo"));
 
-        // U puts it back.
+        // A second decision: Undo counts them.
+        press(queue, Qt::Key_N);
+        QCOMPARE(pane->queueCount(), 3);
+        QCOMPARE(pane->undoCount(), 2);
+        QCOMPARE(undo->text(), QStringLiteral("&Undo (2)"));
+
+        // U puts them back one at a time, each with its guess.
+        press(queue, Qt::Key_U);
+        QCOMPARE(pane->queueCount(), 4);
+        QCOMPARE(pane->sessionDecided(), 1);
+        QCOMPARE(undo->text(), QStringLiteral("&Undo"));
         press(queue, Qt::Key_U);
         QCOMPARE(pane->queueCount(), 5);
         QCOMPARE(pane->sessionDecided(), 0);
+        QVERIFY(!undo->isEnabled());
+        QCOMPARE(chipCount(pane.get(), QStringLiteral("To Confirm")), toConfirm);
+        QCOMPARE(chipCount(pane.get(), QStringLiteral("Needs Identifying")), toIdentify);
 
         // / goes to the search, and Esc comes back.
         pane->activateWindow();
@@ -243,10 +268,8 @@ private slots:
         QVERIFY(filter->text().isEmpty());
         QVERIFY(!card->isVisible());
 
-        // Every guess decided: the card offers the other list. (Undo dropped
-        // that photo's guess -- MatchReviewer::resetToPending -- so count.)
-        const int identifying = chipCount(pane.get(), QStringLiteral("Needs Identifying"));
-        QCOMPARE(identifying + chipCount(pane.get(), QStringLiteral("To Confirm")), 5);
+        // Every guess decided: the card offers the other list.
+        const int identifying = toIdentify;
         queue->setFocus();
         queue->selectAll();
         press(queue, Qt::Key_N);

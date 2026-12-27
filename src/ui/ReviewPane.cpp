@@ -282,8 +282,7 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     genusBtn->setToolTip(tr("Genus only (Ctrl+G) — every selected photo"));
     notTaxonBtn->setToolTip(tr("Not a taxon (Ctrl+Shift+N) — every selected photo"));
     skipBtn->setToolTip(tr("Skip (Ctrl+Right)"));
-    m_undoButton->setToolTip(tr("Undo the last decision (Ctrl+Z)"));
-    m_undoButton->setEnabled(false);
+    updateUndoButton();
     connect(m_confirmButton, &QPushButton::clicked, this, &ReviewPane::confirm);
     connect(rejectBtn, &QPushButton::clicked, this, &ReviewPane::reject);
     connect(genusBtn, &QPushButton::clicked, this, &ReviewPane::genusOnly);
@@ -702,12 +701,17 @@ void ReviewPane::setAdvanced(bool advanced)
 void ReviewPane::decideEach(const QList<qint64> &captureIds, const std::function<bool(qint64)> &decide)
 {
     QList<qint64> decided;
+    QList<match::DecisionSnapshot> before;
     for (qint64 cid : captureIds) {
-        if (decide(cid))
+        // Read just before deciding it: what Undo puts back.
+        match::DecisionSnapshot snap = m_reviewer.snapshot(cid);
+        if (decide(cid)) {
             decided << cid;
+            before << std::move(snap);
+        }
     }
     if (!decided.isEmpty())
-        afterDecisions(decided);
+        afterDecisions(decided, before);
 }
 
 bool ReviewPane::askConfirmMany(const QList<qint64> &captureIds, qint64 taxonInatId)
@@ -758,7 +762,7 @@ QList<KeySection> ReviewPane::keySections() const
         {tr("G or Ctrl+G"), tr("Genus only: the folder's genus.")},
         {tr("N or Ctrl+Shift+N"), tr("Not a taxon: leave them out of the queue.")},
         {tr("S or Ctrl+→"), tr("Skip to the next photo.")},
-        {tr("U or Ctrl+Z"), tr("Undo the last decision.")},
+        {tr("U or Ctrl+Z"), tr("Undo the last decision, and the one before (up to 50).")},
     };
     if (m_advanced && m_makePanel)
         deciding.append({tr("I or Ctrl+Shift+I"), tr("Identify it with iNaturalist.")});
@@ -910,8 +914,7 @@ void ReviewPane::openViewerAt(const QModelIndex &groupIndex)
                 if (cid <= 0 || !editAllowed())
                     return;
                 m_ensureKnown(taxon, [this, cid, taxon] {
-                    if (m_reviewer.confirm(cid, taxon.inatId))
-                        afterDecision(cid);
+                    decideEach({cid}, [this, taxon](qint64 id) { return m_reviewer.confirm(id, taxon.inatId); });
                 });
             });
         }
@@ -1265,11 +1268,14 @@ void ReviewPane::onRefPhotoReady(const QString &url)
     m_refCaption->setText(m_refPendingAttr);
 }
 
-void ReviewPane::afterDecisions(const QList<qint64> &captureIds)
+void ReviewPane::afterDecisions(const QList<qint64> &captureIds,
+                                const QList<match::DecisionSnapshot> &before)
 {
-    m_lastDecided = captureIds;
+    m_undoStack.append(before);
+    while (m_undoStack.size() > kUndoDepth)
+        m_undoStack.removeFirst();
+    updateUndoButton();
     m_sessionDecided += int(captureIds.size());
-    m_undoButton->setEnabled(true);
     int pos = m_queueGroup->captureNumberOf(m_queueView->currentIndex());
     // Several decided: carry on from the first of them in the list.
     for (int r = 0; r < visibleQueueCount() && captureIds.size() > 1; ++r) {
@@ -1292,17 +1298,18 @@ void ReviewPane::undo()
 {
     if (!editAllowed())
         return;
-    if (m_lastDecided.isEmpty())
+    if (m_undoStack.isEmpty())
         return;
-    const QList<qint64> ids = std::exchange(m_lastDecided, {});
-    m_undoButton->setEnabled(false);
-    int back = 0;
-    for (qint64 id : ids)
-        back += m_reviewer.resetToPending(id) ? 1 : 0;
-    if (back == 0)
+    const QList<match::DecisionSnapshot> entry = m_undoStack.takeLast();
+    updateUndoButton();
+    const int back = m_reviewer.restore(entry);
+    if (back == 0) {
+        if (!m_reviewer.error().isEmpty())
+            qWarning().noquote() << "Couldn't undo the decision -" << m_reviewer.error();
         return;
+    }
     m_sessionDecided = qMax(0, m_sessionDecided - back);
-    const qint64 cid = ids.first();
+    const qint64 cid = entry.first().captureId;
     m_queue->reload();
     for (int r = 0; r < visibleQueueCount(); ++r) {
         const QModelIndex idx = visibleQueueIndex(r);
@@ -1313,6 +1320,17 @@ void ReviewPane::undo()
     }
     showCurrent();
     emit queueChanged();
+}
+
+void ReviewPane::updateUndoButton()
+{
+    const int n = int(m_undoStack.size());
+    m_undoButton->setText(n > 1 ? tr("&Undo (%1)").arg(n) : tr("&Undo"));
+    m_undoButton->setEnabled(n > 0);
+    m_undoButton->setToolTip(
+        n > 0 ? tr("Undo the last decision (U or Ctrl+Z): its photos go back as they were, with "
+                   "the engine's guess. %n decision(s) can be undone.", nullptr, n)
+              : tr("Undo the last decision (U or Ctrl+Z)"));
 }
 
 void ReviewPane::setBucket(int bucket)

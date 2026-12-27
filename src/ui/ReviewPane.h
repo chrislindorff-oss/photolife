@@ -107,6 +107,10 @@ public:
     void setNextStepActions(const QList<QAction *> &actions);
     // Photos decided since PhotoLife started (Undo takes them back off).
     int sessionDecided() const { return m_sessionDecided; }
+    // Decisions Undo can still take back (the last 50 this session; a
+    // catalogue switch or a server's latest copy restarts PhotoLife, so they
+    // always belong to the catalogue open).
+    int undoCount() const { return int(m_undoStack.size()); }
 
 signals:
     void queueChanged();   // a decision was applied; refresh coverage / other views
@@ -145,8 +149,9 @@ private:
     qint64 currentCaptureId() const;
     int currentFolderId() const;
     qint64 chosenTaxonInatId() const;
-    void afterDecision(qint64 captureId) { afterDecisions({captureId}); }
-    void afterDecisions(const QList<qint64> &captureIds);
+    void afterDecisions(const QList<qint64> &captureIds,
+                        const QList<pl::match::DecisionSnapshot> &before);
+    void updateUndoButton();
     // The photos a decision applies to: every selected one, or just the one
     // on show when the selection doesn't include it.
     QList<qint64> selectedCaptureIds() const;
@@ -243,7 +248,10 @@ private:
     QString m_treeTaxonName;
     QPushButton *m_undoButton;
     QList<KeyChips *> m_keyChips;      // C R G / N S U / (I) / V
-    QList<qint64> m_lastDecided;   // what Undo puts back
+    // What Undo puts back, newest last: each entry is one decision (one
+    // photo or several), as it was before.
+    QList<QList<pl::match::DecisionSnapshot>> m_undoStack;
+    static constexpr int kUndoDepth = 50;
     QWidget *m_empty = nullptr;          // the empty card's page
     QLabel *m_emptyTitle = nullptr;
     QLabel *m_emptyText = nullptr;
