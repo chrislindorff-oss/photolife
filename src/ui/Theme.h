@@ -1,14 +1,15 @@
 #pragma once
 
 #include <QColor>
+#include <QString>
 
 class QApplication;
 
 namespace pl {
 
-// Which built-in palette to apply. Light is the default and the only one
-// applied automatically at startup; Dark is reachable via the View menu's
-// "Dark Mode" toggle in MainWindow, persisted through Settings.
+// Which palette is showing: Light ("Field Daylight") or Dark ("Darkroom
+// Slate"). The user picks System, Light or Dark (View > Theme, kept by
+// Settings::appearance()); ThemeManager resolves System to one of these.
 enum class ThemeVariant {
     Light,
     Dark,
@@ -29,6 +30,32 @@ enum class ThemeVariant {
 //    all places QSS cannot reach because the color is baked into a paint()
 //    call or an inline rich-text HTML string rather than a QWidget property.
 struct ThemeColors {
+    // --- Semantic tokens (ThemeTokens::resolveTokens) ----------------------
+    // New code should use these; the older names below are filled from them.
+    QColor canvas;          // bg.canvas: window background
+    QColor surface;         // bg.surface: lists, inputs, panels
+    QColor elevated;        // bg.elevated: menus, popups, cards
+    QColor borderSubtle;    // border.subtle
+    QColor textPrimary;     // text.primary
+    QColor textMuted;       // text.muted
+    QColor accent;          // accent.primary
+    QColor accentText;      // accent.text: text on the accent
+    QColor statusOk;        // status.ok
+    QColor statusWarn;      // status.warn
+    QColor statusErr;       // status.err
+    QColor viewerCanvas;    // viewer.canvas: behind a photo in the viewer and Compare
+    QColor viewerText;      // ...and messages drawn on it
+    QColor placeholder;     // a thumbnail not loaded yet
+    QColor shadow;          // a hairline round a thumbnail
+    int radiusSmall = 4;
+    int radiusLarge = 10;
+    int spacing = 8;        // the layout unit; smaller when compact
+    double fontScale = 1.0;
+    // Density: QSS padding values ("3px 4px") for the parts that grow or shrink.
+    QString padItem, padHeader, padTab, padButton, padInput, padMenuItem, padMenuBar, padCombo;
+    int buttonMinHeight = 20;
+
+    // --- Older names, kept so existing call sites and QSS tokens work ------
     // Chrome
     QColor background;
     QColor panel;
@@ -62,9 +89,13 @@ struct ThemeColors {
     QColor introduced;         // introduced species under the introduced filter
 };
 
-// Returns the fixed color set for a variant. The returned reference is to
-// a static, program-lifetime value -- safe to keep around, no ownership.
+// The colours for a variant, as the current appearance (accent, density,
+// text size, viewer background) resolves them -- see ThemeManager. The
+// reference stays valid for the program's lifetime; its values change when
+// the appearance does (ThemeManager::themeChanged()).
 const ThemeColors &themeColors(ThemeVariant variant);
+// The colours showing now: themeColors(currentThemeVariant()).
+const ThemeColors &currentThemeColors();
 
 // The variant most recently applied via applyTheme(), so call sites outside
 // Theme.cpp (delegates, models, panes) can pick up the *current* theme's
@@ -73,14 +104,9 @@ const ThemeColors &themeColors(ThemeVariant variant);
 // widgets without a full app startup).
 ThemeVariant currentThemeVariant();
 
-// Applies Fusion style + palette + QSS for the given variant to the whole
-// application, and records it as currentThemeVariant(). Safe to call once,
-// early in main(), before any windows are constructed, and safe to call
-// again later (e.g. from the "Dark Mode" menu toggle) to re-theme live.
-// Also safe for headless CLI invocations (scan/build/match) that still
-// construct a QApplication but never show a window -- it only sets
-// style/palette/stylesheet properties on the QApplication object, which
-// cost nothing if unused.
+// Shows `variant` (Light or Dark), keeping the rest of the appearance:
+// ThemeManager::apply() with that theme mode. Safe before any window
+// exists, again later to re-theme live, and in headless runs.
 void applyTheme(QApplication &app, ThemeVariant variant);
 
 } // namespace pl

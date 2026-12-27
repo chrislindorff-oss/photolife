@@ -22,6 +22,7 @@
 
 #include "app/DesktopIntegration.h"
 #include "app/Application.h"
+#include "ui/ThemeManager.h"
 #include "ui/MainWindow.h"
 #include "ui/OrganiseView.h"
 #include "checklist/ChecklistImporter.h"
@@ -370,10 +371,9 @@ int main(int argc, char *argv[])
     pl::DesktopIntegration::applyToApplication();
 
     // Cheap, local Settings peek (same pattern as the catalogueDescriptor()
-    // peek below) to pick the persisted light/dark preference before any
-    // window is built.
-    pl::applyTheme(qtApp, pl::Settings().darkModeEnabled() ? pl::ThemeVariant::Dark
-                                                            : pl::ThemeVariant::Light);
+    // peek below) to pick the persisted appearance before any window --
+    // the splash and the server dialogs included -- is built.
+    pl::ThemeManager::instance().apply(qtApp, pl::Settings().appearance());
 
     QCommandLineParser parser;
     parser.setApplicationDescription(

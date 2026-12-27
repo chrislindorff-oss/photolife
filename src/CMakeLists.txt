@@ -200,6 +200,8 @@ qt_add_library(photolife_core STATIC
     ui/TaxonConfirmDialog.h ui/TaxonConfirmDialog.cpp
     ui/TaxonPickerDialog.h  ui/TaxonPickerDialog.cpp
     ui/Theme.h              ui/Theme.cpp
+    ui/ThemeManager.h   ui/ThemeManager.cpp
+    ui/ThemeTokens.h    ui/ThemeTokens.cpp
     util/Csv.h              util/Csv.cpp
     util/PathSanitize.h     util/PathSanitize.cpp
 )
