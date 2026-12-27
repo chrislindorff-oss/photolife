@@ -629,8 +629,33 @@ with iNat Observation to Fetch Data</b>, or <b>Set Location on Map&hellip;</b> t
 selected photos a location or move theirs, as in Organise (see <a href="#writes">below</a>).</p>
 
 <h2 id="review">5. Review the uncertain matches</h2>
-<p>Switch to the <b>Review Unmatched</b> view. The list on the left shows everything
-PhotoLife was unsure about, in two lists:</p>
+<p>Switch to the <b>Review Unmatched</b> view. It has three columns:</p>
+<ul>
+  <li><b>The queue</b>, on the left: everything PhotoLife was unsure about. A line
+      above it shows how far you are (&ldquo;42 decided this session &middot; 118
+      left&rdquo;); Undo takes decisions back off it.</li>
+  <li><b>Your photo</b> over <b>the iNaturalist reference</b> photo of the highlighted
+      candidate, in the middle. Double-click your photo for full size, or the reference
+      for the taxon's page on iNaturalist.</li>
+  <li><b>The photo panel</b>, on the right, as in Organise: the photo's name, when and
+      where it was taken and its folder; then <b>Choose the taxon</b> (the engine's
+      guess, the ranked candidates, a taxon search, <b>Use Selected Taxon on Tree</b>,
+      <b>Identify</b>); <b>Decide</b> (Confirm, Reject, Genus only, Not a taxon, Skip,
+      Undo); and <b>This folder</b> (how many more are pending in it, <b>Apply to
+      Folder</b>, <b>Ignore Folder&hellip;</b>, <b>Open in Organise</b>, <b>Suggest
+      Names</b>). On a short screen the panel scrolls.</li>
+</ul>
+<p><b>Single keys</b> decide while the queue has the keyboard (click a photo in it):
+<b>C</b> confirm, <b>R</b> reject, <b>G</b> genus only, <b>N</b> not a taxon,
+<b>S</b> skip, <b>U</b> undo, <b>I</b> identify, <b>V</b> or <b>Space</b> full size
+&mdash; the buttons' underlined letters, shown as key chips under them. <b>/</b> goes
+to the taxon search, and <b>Esc</b> comes back to the queue. The Ctrl shortcuts work
+anywhere in the view. <b>?</b> lists them all.</p>
+<p>When there's nothing to show, a card says why: nothing at all to review (with
+<b>Rescan Library</b>, <b>Match Library</b> and <b>Organise New Photos</b> to bring
+more in), nothing that matches the filter (<b>Clear Filter</b>), or nothing in this
+list but some in the other (a button to show it).</p>
+<p>The queue is in two lists:</p>
 <ul>
   <li><b>To Confirm</b> &mdash; photos the engine has a guess for, waiting for a yes or
       no. They're grouped by the guess, so thirty photos guessed as the same species sit
@@ -639,7 +664,7 @@ PhotoLife was unsure about, in two lists:</p>
   <li><b>Needs Identifying</b> &mdash; photos with no guess at all, usually named only by
       the camera (DSC_0001) in an unsorted folder. They're grouped by folder and the day
       they were taken. Name them here with <b>Identify (iNaturalist)</b> or a taxon search,
-      or press <b>Open Folder in Organise</b> (also on the right-click menu) to name them
+      or press <b>Open in Organise</b> (<b>Open Folder in Organise</b> on the right-click menu) to name them
       there a run of shots at a time; organising them into species folders inside the
       library matches them.</li>
 </ul>
@@ -680,7 +705,7 @@ iNaturalist</a>). Then:</p>
   <li><b>Use Selected Taxon on Tree</b> &mdash; confirms the photo as whatever taxon
       is currently selected in the Reference Trees panel on the left, so you can
       browse the tree with one hand and confirm matches with the other.</li>
-  <li><b>Apply to folder</b> &mdash; gives the chosen taxon to every remaining
+  <li><b>Apply to Folder</b> &mdash; gives the chosen taxon to every remaining
       pending photo in the same folder. Tick <b>Include subfolders</b> first to
       extend that to the whole subtree. Always asks you to confirm how many photos
       will change before doing it.</li>
@@ -1658,21 +1683,29 @@ where a RAW file's GPS hemisphere (north/south, east/west) could be read incorre
 It only re-reads location data; nothing else about your catalogue changes.</p>
 
 <h2 id="shortcuts">Keyboard shortcuts</h2>
+<p><b>Help &rarr; Keyboard Shortcuts&hellip;</b> (or <b>?</b>, when you're not typing in
+a box) opens a window listing the keys of the view you're in, those that work
+everywhere (from the menus, so Basic hides the Advanced ones), and the full-size
+viewer's. It doesn't take the keyboard, so it can stay open beside your work, and it
+follows you from view to view. The main ones:</p>
 <table border="1" cellpadding="4" cellspacing="0">
   <tr><td><b>Ctrl+O</b></td><td>Add Folder to Library</td></tr>
   <tr><td><b>F5</b></td><td>Rescan Library</td></tr>
   <tr><td><b>F1</b></td><td>This help</td></tr>
   <tr><td><b>Ctrl+Q</b></td><td>Quit</td></tr>
-  <tr><td colspan="2"><i>In Review Unmatched:</i></td></tr>
-  <tr><td><b>Ctrl+Enter</b></td><td>Confirm</td></tr>
-  <tr><td><b>Ctrl+Backspace</b></td><td>Reject</td></tr>
-  <tr><td><b>Ctrl+G</b></td><td>Genus only</td></tr>
-  <tr><td><b>Ctrl+Shift+N</b></td><td>Not a taxon</td></tr>
-  <tr><td><b>Ctrl+Right</b></td><td>Skip</td></tr>
-  <tr><td><b>Ctrl+Shift+F</b></td><td>Apply to folder</td></tr>
+  <tr><td><b>?</b></td><td>Keyboard Shortcuts</td></tr>
+  <tr><td colspan="2"><i>In Review Unmatched (single keys while the queue has the keyboard):</i></td></tr>
+  <tr><td><b>C</b> or <b>Ctrl+Enter</b></td><td>Confirm</td></tr>
+  <tr><td><b>R</b> or <b>Ctrl+Backspace</b></td><td>Reject</td></tr>
+  <tr><td><b>G</b> or <b>Ctrl+G</b></td><td>Genus only</td></tr>
+  <tr><td><b>N</b> or <b>Ctrl+Shift+N</b></td><td>Not a taxon</td></tr>
+  <tr><td><b>S</b> or <b>Ctrl+Right</b></td><td>Skip</td></tr>
+  <tr><td><b>V</b> or <b>Space</b></td><td>Full size</td></tr>
+  <tr><td><b>/</b>, then <b>Esc</b></td><td>To the taxon search, and back to the queue</td></tr>
+  <tr><td><b>Ctrl+Shift+F</b></td><td>Apply to Folder</td></tr>
   <tr><td><b>Ctrl+T</b></td><td>Use Selected Taxon on Tree</td></tr>
-  <tr><td><b>Ctrl+Z</b></td><td>Undo the last decision</td></tr>
-  <tr><td><b>Ctrl+Shift+I</b></td><td>Identify with iNaturalist</td></tr>
+  <tr><td><b>U</b> or <b>Ctrl+Z</b></td><td>Undo the last decision</td></tr>
+  <tr><td><b>I</b> or <b>Ctrl+Shift+I</b></td><td>Identify with iNaturalist</td></tr>
   <tr><td colspan="2"><i>In the image viewer:</i></td></tr>
   <tr><td><b>&larr; / &rarr;</b></td><td>Previous / next photo</td></tr>
   <tr><td><b>Home / End</b></td><td>First / last photo</td></tr>

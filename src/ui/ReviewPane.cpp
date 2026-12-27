@@ -316,7 +316,7 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     m_recursiveCheck = new QCheckBox(tr("Include subfolders"), this);
     connect(m_recursiveCheck, &QCheckBox::toggled, this, [this] { showCurrent(); });
     m_bulkButton = new QPushButton(tr("Apply to Folder"), this);
-    m_bulkButton->setToolTip(tr("Apply to folder (Ctrl+Shift+F)"));
+    m_bulkButton->setToolTip(tr("Give the chosen taxon to every photo pending in this folder (Ctrl+Shift+F)"));
     connect(m_bulkButton, &QPushButton::clicked, this, &ReviewPane::applyToFolder);
     m_ignoreFolderButton = new QPushButton(tr("Ignore Folder…"), this);
     connect(m_ignoreFolderButton, &QPushButton::clicked, this, &ReviewPane::ignoreFolder);
