@@ -195,6 +195,7 @@ private:
     QStackedWidget *m_bodyStack = nullptr;  // the photos, or the welcome card
     QWidget *m_recentBox = nullptr;         // the welcome card's recent folders
     bool m_reopenTried = false;             // the last folder, reopened when first shown
+    bool m_stageAuto = false;               // the stage showing was chosen on opening, not by you
     QPushButton *m_compareButton = nullptr;
     QPushButton *m_nextUnsureButton = nullptr;
     QLabel *m_locateNote = nullptr;

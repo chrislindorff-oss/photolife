@@ -19,6 +19,7 @@
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest>
 
 using namespace pl;
@@ -151,6 +152,19 @@ private slots:
         auto *pages = view.findChildren<QStackedWidget *>().first();
         QCOMPARE(pages->currentIndex(), int(Stage::Locate));
         QCOMPARE(list->currentIndex().row(), row);
+
+        // SHOT_OUT=<dir>: the grid, to look at.
+        const QString out = qEnvironmentVariable("SHOT_OUT");
+        if (!out.isEmpty()) {
+            for (QToolButton *b : view.findChildren<QToolButton *>()) {
+                if (b->text() == QStringLiteral("Grid"))
+                    b->click();
+            }
+            QTest::mouseClick(stepper->buttonFor(Stage::NameCull), Qt::LeftButton);
+            QCoreApplication::processEvents();
+            QDir().mkpath(out);
+            QVERIFY(view.grab().save(out + QStringLiteral("/organise-grid.png")));
+        }
     }
 };
 

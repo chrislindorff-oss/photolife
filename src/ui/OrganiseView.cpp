@@ -70,6 +70,30 @@ namespace pl {
 
 namespace ui_organise {
 
+// A stage page's line: one line, shortened with "…" when the row is narrow
+// (all of it in its tooltip), so the row never grows taller.
+class NoteLabel : public QLabel
+{
+public:
+    explicit NoteLabel(QWidget *parent) : QLabel(parent) {}
+    void setNote(const QString &text, const QString &more = {})
+    {
+        setText(text);
+        setToolTip(more.isEmpty() ? text : text + QStringLiteral("\n\n") + more);
+        updateGeometry();
+    }
+    QSize minimumSizeHint() const override { return {60, QLabel::minimumSizeHint().height()}; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setPen(palette().color(foregroundRole()));
+        const QRect r = contentsRect();
+        p.drawText(r, Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text(), Qt::ElideRight, r.width()));
+    }
+};
+
 constexpr int kThumbPx = 512;   // sharp enough for the largest filmstrip frames
 
 enum Role {
@@ -747,7 +771,10 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
 
     // ---- The stages, and the chosen one's tools.
     m_stepper = new OrganiseStepper(this);
-    connect(m_stepper, &OrganiseStepper::stageChosen, this, &OrganiseView::showStage);
+    connect(m_stepper, &OrganiseStepper::stageChosen, this, [this](organise::Stage stage) {
+        m_stageAuto = false;   // yours now: it stays until you choose another
+        showStage(stage);
+    });
     m_stagePages = new QStackedWidget(this);
     m_stagePages->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     const auto addPage = [this](const QList<QWidget *> &widgets) {
@@ -760,13 +787,7 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
         }
         m_stagePages->addWidget(page);
     };
-    const auto note = [this] {
-        auto *label = new QLabel(this);
-        label->setTextFormat(Qt::RichText);
-        label->setWordWrap(true);
-        label->setMinimumWidth(160);
-        return label;
-    };
+    const auto note = [this] { return new NoteLabel(this); };
 
     // Bring in
     auto *fromCard = new QPushButton(tr("Import from Card…"), this);
@@ -1068,6 +1089,7 @@ void OrganiseView::openFolder(const QString &folder)
         updateCounts();
         // Where the job's got to: the first stage not done.
         showStage(updateStages().firstUnfinished);
+        m_stageAuto = true;
         if (m_session.count() > 0) {
             // Carry on from the last photo named.
             int at = 0;
@@ -1487,6 +1509,7 @@ void OrganiseView::identifyRuns()
 
 void OrganiseView::changed(int row)
 {
+    m_stageAuto = false;   // you've started: the stage stays put
     m_model->runChanged(row);
     m_session.saveProgress();
     updateCounts();
@@ -1712,7 +1735,9 @@ void OrganiseView::loadGpxTrack()
             return;
         m_track = watcher->result();
         updateGpxButton();
-        updateStages();
+        const organise::StageReport report = updateStages();
+        if (m_stageAuto)
+            showStage(report.firstUnfinished);   // the track may have photos to place
     });
     watcher->setFuture(QtConcurrent::run([path] { return geo::GpxTrack::load(path); }));
 }
@@ -2457,30 +2482,28 @@ void OrganiseView::runInspectorAction(int action)
 void OrganiseView::updateLocatePage(const QList<int> &onTrack)
 {
     // Geotag on arrival: the photos that have no location but fall on the track.
+    auto *note = static_cast<NoteLabel *>(m_locateNote);
     m_geotagTrackButton->setVisible(!onTrack.isEmpty());
     if (m_session.folder().isEmpty() || m_session.count() == 0) {
-        m_locateNote->clear();
+        note->setNote(QString());
         return;
     }
     if (!onTrack.isEmpty()) {
-        const QString track = QFileInfo(m_session.gpxPath()).fileName().toHtmlEscaped();
-        m_locateNote->setText(
-            tr("<b>%n photo(s)</b> without a location were taken while your GPS track (%1) was recording.",
-               nullptr, int(onTrack.size()))
-                .arg(m_session.gpxChosen() || QFileInfo(m_session.gpxPath()).absolutePath() == m_session.folder()
-                         ? track
-                         : tr("%1, from your tracks folder").arg(track)));
-        m_locateNote->setToolTip(tr("Each gets the position the track recorded at the time it was taken, written as "
-                                    "Create Geotag from GPX writes it. Photos more than 5 minutes from any track "
-                                    "point aren't counted."));
+        const QString track = QFileInfo(m_session.gpxPath()).fileName();
+        note->setNote(tr("%n photo(s) without a location were taken while your GPS track (%1) was recording.",
+                         nullptr, int(onTrack.size()))
+                          .arg(m_session.gpxChosen() || QFileInfo(m_session.gpxPath()).absolutePath() == m_session.folder()
+                                   ? track
+                                   : tr("%1, from your tracks folder").arg(track)),
+                      tr("Each gets the position the track recorded at the time it was taken, written as Create "
+                         "Geotag from GPX writes it. Photos more than 5 minutes from any track point aren't counted."));
         m_geotagTrackButton->setText(tr("Geotag %n from the Track", nullptr, int(onTrack.size())));
         return;
     }
     int without = 0;
     for (int i = 0; i < m_session.count(); ++i)
         without += !m_session.isRejected(i) && !m_session.items().at(i).hasGps() ? 1 : 0;
-    m_locateNote->setToolTip(QString());
-    m_locateNote->setText(
+    note->setNote(
         without == 0        ? tr("Every photo kept has a location.")
         : m_track.hasTimes() ? tr("%n photo(s) without a location, none of them on the track: select them and "
                                   "press G to place them on a map.", nullptr, without)
@@ -2490,8 +2513,9 @@ void OrganiseView::updateLocatePage(const QList<int> &onTrack)
 
 void OrganiseView::updateOrganisePage(const organise::OrganisePlan &plan)
 {
+    auto *note = static_cast<NoteLabel *>(m_organiseNote);
     if (m_session.folder().isEmpty()) {
-        m_organiseNote->clear();
+        note->setNote(QString());
         return;
     }
     if (!plan.folders.isEmpty() || !plan.rejects.isEmpty()) {
@@ -2501,9 +2525,9 @@ void OrganiseView::updateOrganisePage(const organise::OrganisePlan &plan)
                            .arg(folders);
         if (plan.unnamed > 0)
             text += QStringLiteral(" ") + tr("%Ln before the first name stay where they are.", nullptr, plan.unnamed);
-        m_organiseNote->setText(text);
+        note->setNote(text);
     } else {
-        m_organiseNote->setText(m_organisedHere ? tr("Organised. Undo Organise puts it all back.")
+        note->setNote(m_organisedHere ? tr("Organised. Undo Organise puts it all back.")
                                                 : tr("Name the photos first: each named run goes into a folder "
                                                      "of its name."));
     }
@@ -2512,18 +2536,19 @@ void OrganiseView::updateOrganisePage(const organise::OrganisePlan &plan)
 void OrganiseView::updateLibraryPage(const organise::StageFacts &facts)
 {
     // "Not in the library until organised", for an imported folder in the library.
+    auto *note = static_cast<NoteLabel *>(m_libraryNote);
     const bool waiting = facts.awaiting && facts.inLibrary;
     m_addToLibraryButton->setVisible(waiting);
     if (m_session.folder().isEmpty())
-        m_libraryNote->clear();
+        note->setNote(QString());
     else if (waiting)
-        m_libraryNote->setText(tr("Imported from a card: these photos join the library when you organise them, "
+        note->setNote(tr("Imported from a card: these photos join the library when you organise them, "
                                   "so they're only catalogued once."));
     else if (facts.inLibrary)
-        m_libraryNote->setText(tr("This folder is in the library: what's organised here is catalogued, and "
+        note->setNote(tr("This folder is in the library: what's organised here is catalogued, and "
                                   "matched by the names given."));
     else
-        m_libraryNote->setText(tr("This folder isn't inside one of the library's folders, so organising it doesn't "
+        note->setNote(tr("This folder isn't inside one of the library's folders, so organising it doesn't "
                                   "add it to the library. Library → Manage Library Folders adds one."));
 }
 
@@ -2559,7 +2584,9 @@ void OrganiseView::findTrackInTracksFolder()
         m_session.useFoundGpx(best.path);
         m_track = best.track;
         updateGpxButton();
-        updateStages();
+        const organise::StageReport report = updateStages();
+        if (m_stageAuto)
+            showStage(report.firstUnfinished);
     });
     watcher->setFuture(QtConcurrent::run([tracksFolder, times] {
         Best best;
