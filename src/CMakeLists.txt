@@ -76,6 +76,7 @@ qt_add_library(photolife_core STATIC
     organise/Sharpness.h    organise/Sharpness.cpp
     organise/OrganiseMover.h organise/OrganiseMover.cpp
     organise/OrganiseSession.h organise/OrganiseSession.cpp
+    organise/OrganiseStages.h organise/OrganiseStages.cpp
     match/MatchEngine.h     match/MatchEngine.cpp
     match/MatchReviewer.h   match/MatchReviewer.cpp
     match/MatchService.h    match/MatchService.cpp
