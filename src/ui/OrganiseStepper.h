@@ -83,10 +83,17 @@ public:
     explicit KeyChips(QWidget *parent = nullptr);
     void setKeys(const QList<KeyHint> &keys);
     const QList<KeyHint> &keys() const { return m_keys; }
+    int shownCount() const;   // how many fit
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
+    void fit();   // as many as fit, in order; the rest hidden (Keys… lists them all)
+
     QHBoxLayout *m_layout = nullptr;
     QList<KeyHint> m_keys;
+    QList<QWidget *> m_chips;
 };
 
 // Keys…: every shortcut of Organise New Photos, by stage. Not modal, so it

@@ -1,6 +1,5 @@
 #include "ui/OrganiseView.h"
 
-#include "ui/FlowLayout.h"
 
 #include "app/Application.h"
 #include "db/Database.h"
@@ -11,6 +10,7 @@
 #include "settings/Settings.h"
 #include "thumb/ThumbnailCache.h"
 #include "ui/ImageViewer.h"
+#include "ui/OrganiseStepper.h"
 #include "scan/FileScanner.h"
 #include "organise/Sharpness.h"
 #include "ui/AnnotationsDialog.h"
@@ -51,6 +51,7 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QTimer>
@@ -672,91 +673,179 @@ using namespace ui_organise;
 
 OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent), m_app(app)
 {
-    // Elided to fit (full path in its tooltip): a label sized to a long path
-    // would make the window's minimum width wider than the screen, and the
-    // window manager then can't maximise it.
+    // Buttons here can be reached with Tab, but a click leaves the keyboard
+    // with the photos, so N, R, B and the rest carry on working.
+    const auto tabOnly = [](QWidget *w) {
+        w->setFocusPolicy(Qt::TabFocus);
+        return w;
+    };
+
+    // ---- The slim line: the folder, its counts, how it's shown, Organise.
+    // The folder, elided to fit (full path in its tooltip): sized to a long
+    // path it would make the window's minimum width wider than the screen,
+    // and the window manager then couldn't maximise it. Its menu opens
+    // another.
     m_folderText = tr("No folder open");
-    m_folderLabel = new QLabel(m_folderText, this);
-    m_folderLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_folderLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_folderLabel->setMinimumWidth(80);
-    auto *open = new QPushButton(tr("Open Download Folder…"), this);
-    connect(open, &QPushButton::clicked, this, &OrganiseView::chooseFolder);
-    auto *fromCard = new QPushButton(tr("Import from Card…"), this);
-    fromCard->setToolTip(tr("Copy the photos from a camera card into a folder for each day they were taken, "
-                            "each copy checked against the original, then sort them here. The card is "
-                            "never changed, and photos imported before are skipped."));
-    connect(fromCard, &QPushButton::clicked, this, &OrganiseView::importFromCard);
+    m_folderButton = new QToolButton(this);
+    m_folderButton->setObjectName(QStringLiteral("organiseFolder"));
+    m_folderButton->setPopupMode(QToolButton::InstantPopup);
+    m_folderButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_folderButton->setMinimumWidth(60);
+    tabOnly(m_folderButton);
+    {
+        QFont f = m_folderButton->font();
+        f.setBold(true);
+        m_folderButton->setFont(f);
+    }
+    auto *folderMenu = new QMenu(m_folderButton);
+    connect(folderMenu, &QMenu::aboutToShow, this, [this, folderMenu] { fillFolderMenu(folderMenu); });
+    m_folderButton->setMenu(folderMenu);
+
+    m_counts = new QLabel(this);
+    m_counts->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_counts->setMinimumWidth(40);
 
     m_filmstripButton = new QToolButton(this);
     m_filmstripButton->setText(tr("Filmstrip"));
     m_filmstripButton->setCheckable(true);
     m_filmstripButton->setChecked(true);
+    m_filmstripButton->setProperty("toggle", true);
     m_gridButton = new QToolButton(this);
     m_gridButton->setText(tr("Grid"));
     m_gridButton->setCheckable(true);
+    m_gridButton->setProperty("toggle", true);
+    tabOnly(m_filmstripButton);
+    tabOnly(m_gridButton);
     connect(m_filmstripButton, &QToolButton::clicked, this, [this] { setFilmstrip(true); });
     connect(m_gridButton, &QToolButton::clicked, this, [this] { setFilmstrip(false); });
-    m_placesButton = new QToolButton(this);
-    m_placesButton->setText(tr("Places"));
-    m_placesButton->setCheckable(true);
-    m_placesButton->setToolTip(tr("Show where each photo with GPS was taken — the town or locality, "
-                                  "looked up on OpenStreetMap for the photos in view. Photos with "
-                                  "GPS are marked GEO."));
-    connect(m_placesButton, &QToolButton::toggled, this, &OrganiseView::setShowPlaces);
-    m_gpxButton = new QToolButton(this);
-    m_gpxButton->setText(tr("GPX Track…"));
-    m_gpxButton->setCheckable(true);
-    m_gpxButton->setProperty("toggle", true);   // marked while a track is loaded (theme.qss)
-    connect(m_gpxButton, &QToolButton::clicked, this, &OrganiseView::chooseGpxTrack);
-    updateGpxButton();
 
-    m_counts = new QLabel(this);
+    m_commitButton = new QPushButton(tr("Organise into Folders…"), this);
+    m_commitButton->setToolTip(tr("Move each named run of photos into a folder of its name inside "
+                                  "this folder, and rejects into \"Rejects\". File names are kept; "
+                                  "it can be undone."));
+    m_commitButton->setDefault(true);   // the job's last step: filled
+    m_commitButton->setAutoDefault(false);
+    tabOnly(m_commitButton);
+    connect(m_commitButton, &QPushButton::clicked, this, &OrganiseView::commit);
+
+    auto *slim = new QHBoxLayout;
+    slim->addWidget(m_folderButton);
+    slim->addWidget(m_counts, 1);
+    slim->addWidget(m_filmstripButton);
+    slim->addWidget(m_gridButton);
+    slim->addSpacing(8);
+    slim->addWidget(m_commitButton);
+
     m_scanProgress = new QProgressBar(this);
     m_scanProgress->setTextVisible(true);
     m_scanProgress->setFormat(tr("Finding photos…"));
     m_scanProgress->setRange(0, 0);
     m_scanProgress->hide();
-    m_commitButton = new QPushButton(tr("Organise into Folders…"), this);
-    m_commitButton->setToolTip(tr("Move each named run of photos into a folder of its name inside "
-                                  "this folder, and rejects into \"Rejects\". File names are kept; "
-                                  "it can be undone."));
-    connect(m_commitButton, &QPushButton::clicked, this, &OrganiseView::commit);
-    m_undoButton = new QPushButton(tr("Undo Organise…"), this);
-    connect(m_undoButton, &QPushButton::clicked, this, &OrganiseView::undoLast);
+
+    // ---- The stages, and the chosen one's tools.
+    m_stepper = new OrganiseStepper(this);
+    connect(m_stepper, &OrganiseStepper::stageChosen, this, &OrganiseView::showStage);
+    m_stagePages = new QStackedWidget(this);
+    m_stagePages->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    const auto addPage = [this](const QList<QWidget *> &widgets) {
+        auto *page = new QWidget(m_stagePages);
+        auto *row = new QHBoxLayout(page);
+        row->setContentsMargins(0, 0, 0, 0);
+        for (QWidget *w : widgets) {
+            w->setParent(page);
+            row->addWidget(w);
+        }
+        m_stagePages->addWidget(page);
+    };
+    const auto note = [this] {
+        auto *label = new QLabel(this);
+        label->setTextFormat(Qt::RichText);
+        label->setWordWrap(true);
+        label->setMinimumWidth(160);
+        return label;
+    };
+
+    // Bring in
+    auto *fromCard = new QPushButton(tr("Import from Card…"), this);
+    fromCard->setToolTip(tr("Copy the photos from a camera card into a folder for each day they were taken, "
+                            "each copy checked against the original, then sort them here. The card is "
+                            "never changed, and photos imported before are skipped."));
+    connect(fromCard, &QPushButton::clicked, this, &OrganiseView::importFromCard);
+    auto *open = new QPushButton(tr("Open Download Folder…"), this);
+    connect(open, &QPushButton::clicked, this, &OrganiseView::chooseFolder);
+    addPage({tabOnly(fromCard), tabOnly(open)});
+
+    // Name & cull
     m_identifyRunsButton = new QPushButton(tr("Identify Runs…"), this);
     m_identifyRunsButton->setToolTip(tr("Find where new runs start (a gap between shots) among the "
                                         "unnamed photos loaded so far, and name them from iNaturalist's "
                                         "computer vision suggestions — checked by you first."));
     connect(m_identifyRunsButton, &QPushButton::clicked, this, &OrganiseView::identifyRuns);
+    m_compareButton = new QPushButton(tr("Compare"), this);
+    m_compareButton->setToolTip(tr("Two to four selected photos side by side (or the burst of the one "
+                                   "selected), zoomed and panned together, to choose the sharpest. (C)"));
+    connect(m_compareButton, &QPushButton::clicked, this, &OrganiseView::compare);
+    m_nextUnsureButton = new QPushButton(tr("Next Not Sure"), this);
+    m_nextUnsureButton->setToolTip(tr("Go to the next run whose name is marked not sure. (Shift+U)"));
+    connect(m_nextUnsureButton, &QPushButton::clicked, this, &OrganiseView::goToNextUnsure);
+    addPage({tabOnly(m_identifyRunsButton), tabOnly(m_compareButton), tabOnly(m_nextUnsureButton)});
 
-    // Wraps onto a second line when the window is narrow, rather than
-    // making the window wider than the screen.
-    auto *bar = new FlowLayout;
-    bar->addWidget(fromCard);
-    bar->addWidget(open);
-    bar->addWidget(m_folderLabel);
-    bar->addWidget(m_counts);
-    bar->addSpacing(12);
-    bar->addWidget(m_filmstripButton);
-    bar->addWidget(m_gridButton);
-    bar->addWidget(m_placesButton);
-    bar->addWidget(m_gpxButton);
-    bar->addSpacing(12);
-    bar->addWidget(m_identifyRunsButton);
-    bar->addWidget(m_undoButton);
-    bar->addWidget(m_commitButton);
+    // Locate
+    m_gpxButton = new QToolButton(this);
+    m_gpxButton->setText(tr("GPX Track…"));
+    m_gpxButton->setCheckable(true);
+    m_gpxButton->setProperty("toggle", true);   // marked while a track is loaded (views.qss)
+    connect(m_gpxButton, &QToolButton::clicked, this, &OrganiseView::chooseGpxTrack);
+    updateGpxButton();
+    m_placesButton = new QToolButton(this);
+    m_placesButton->setText(tr("Places"));
+    m_placesButton->setCheckable(true);
+    m_placesButton->setProperty("toggle", true);
+    m_placesButton->setToolTip(tr("Show where each photo with GPS was taken — the town or locality, "
+                                  "looked up on OpenStreetMap for the photos in view. Photos with "
+                                  "GPS are marked GEO."));
+    connect(m_placesButton, &QToolButton::toggled, this, &OrganiseView::setShowPlaces);
+    m_locateNote = note();
+    m_geotagTrackButton = new QPushButton(tr("Geotag from the Track"), this);
+    m_geotagTrackButton->hide();
+    connect(m_geotagTrackButton, &QPushButton::clicked, this, [this] {
+        geotagRows(rowsOnTrackWithoutLocation(), tr("Geotag from the GPS Track"));
+        updateStages();
+    });
+    addPage({tabOnly(m_gpxButton), tabOnly(m_placesButton), m_locateNote, tabOnly(m_geotagTrackButton)});
 
-    m_hint = new QLabel(tr("Click a photo to focus and preview it. N names it · R marks it as a "
-                           "reject · B marks it as a best shot · I identifies it with iNaturalist · G sets its location on a map (Shift+G from the folder's GPX track) · E marks it as the last photo of its taxon · C compares the selected photos (or a burst) side by side · U marks a name not sure (Shift+U goes to the next) · T notes sex, life stage and more for the run · V, a double-click or ⤢ shows it full size (there A is 1:1 and R rejects) · "
-                           "right-click for actions. The photos after a named one go with it, "
-                           "up to the next name or end. The wheel scrolls · F11 full screen."),
-                        this);
-    m_hint->setWordWrap(true);
-    QPalette pal = m_hint->palette();
-    pal.setColor(QPalette::WindowText, themeColors(currentThemeVariant()).mutedText);
-    m_hint->setPalette(pal);
+    // Organise
+    m_undoButton = new QPushButton(tr("Undo Organise…"), this);
+    connect(m_undoButton, &QPushButton::clicked, this, &OrganiseView::undoLast);
+    m_organiseNote = note();
+    addPage({tabOnly(m_undoButton), m_organiseNote});
 
+    // Library
+    m_libraryNote = note();
+    m_addToLibraryButton = new QPushButton(tr("Add to Library Now"), this);
+    m_addToLibraryButton->setToolTip(tr("Catalogue the photos as they are, without organising them first."));
+    m_addToLibraryButton->hide();
+    connect(m_addToLibraryButton, &QPushButton::clicked, this, [this] {
+        const QString folder = m_session.folder();
+        QFile::remove(QDir(folder).filePath(QLatin1String(scan::FileScanner::kAwaitingOrganiseMarker)));
+        updateStages();
+        emit addToLibraryRequested(folder);
+    });
+    addPage({m_libraryNote, tabOnly(m_addToLibraryButton)});
+
+    m_keyChips = new KeyChips(this);
+    auto *keys = new QToolButton(this);
+    keys->setText(tr("Keys…"));
+    keys->setToolTip(tr("Every shortcut for sorting photos here. (?)"));
+    tabOnly(keys);
+    connect(keys, &QToolButton::clicked, this, &OrganiseView::showKeys);
+    auto *stageRow = new QHBoxLayout;
+    stageRow->addWidget(m_stagePages);
+    stageRow->addSpacing(16);
+    stageRow->addWidget(m_keyChips, 1);
+    stageRow->addWidget(keys);
+
+    // ---- The photos.
     m_model = new OrganiseModel(m_session, m_app.thumbnails(), this);
     m_delegate = new OrganiseDelegate(this);
     m_list = new QListView(this);
@@ -815,42 +904,25 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
                     updatePreview();
             });
 
-    auto *layout = new QVBoxLayout(this);
-    layout->addLayout(bar);
-    layout->addWidget(m_scanProgress);
-    layout->addWidget(m_hint);
-    m_arrivalBanner = new QLabel(this);
-    m_arrivalBanner->setObjectName(QStringLiteral("treeFilterBanner"));   // the same highlighted line
-    m_arrivalBanner->setTextFormat(Qt::RichText);
-    m_arrivalBanner->setWordWrap(true);
-    m_arrivalBanner->hide();
-    connect(m_arrivalBanner, &QLabel::linkActivated, this, [this](const QString &link) {
-        if (link == QLatin1String("geotag"))
-            geotagRows(rowsOnTrackWithoutLocation(), tr("Geotag from the GPS Track"));
-        else
-            m_arrivalDismissed.insert(m_session.folder());
-        updateArrivalBanner();
-    });
-    layout->addWidget(m_arrivalBanner);
-    m_awaitingBanner = new QLabel(this);
-    m_awaitingBanner->setObjectName(QStringLiteral("treeFilterBanner"));
-    m_awaitingBanner->setTextFormat(Qt::RichText);
-    m_awaitingBanner->setWordWrap(true);
-    m_awaitingBanner->hide();
-    connect(m_awaitingBanner, &QLabel::linkActivated, this, [this] {
-        const QString folder = m_session.folder();
-        QFile::remove(QDir(folder).filePath(QLatin1String(scan::FileScanner::kAwaitingOrganiseMarker)));
-        updateAwaitingBanner();
-        emit addToLibraryRequested(folder);
-    });
-    layout->addWidget(m_awaitingBanner);
-    layout->addWidget(m_list);
-
     m_cardJob = new CardImportJob(this);
     connect(m_cardJob, &CardImportJob::finished, this, &OrganiseView::cardImportDone);
-    layout->addWidget(m_position);
-    layout->addWidget(m_preview, 1);
-    layout->addWidget(m_previewCaption);
+
+    m_photoColumn = new QVBoxLayout;
+    m_photoColumn->setContentsMargins(0, 0, 0, 0);
+    m_photoColumn->addWidget(m_list);
+    m_photoColumn->addWidget(m_position);
+    m_photoColumn->addWidget(m_preview, 1);
+    m_photoColumn->addWidget(m_previewCaption);
+    auto *body = new QHBoxLayout;
+    body->setContentsMargins(0, 0, 0, 0);
+    body->addLayout(m_photoColumn, 1);
+
+    auto *layout = new QVBoxLayout(this);
+    layout->addLayout(slim);
+    layout->addWidget(m_scanProgress);
+    layout->addWidget(m_stepper);
+    layout->addLayout(stageRow);
+    layout->addLayout(body, 1);
 
     // Places are looked up for the photos in view once it settles.
     m_placeScan = new QTimer(this);
@@ -870,6 +942,7 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
     setFilmstrip(true);
     m_placesButton->setChecked(m_app.settings().organiseShowPlaces());
     updateCounts();
+    showStage(organise::Stage::BringIn);
 }
 
 OrganiseView::~OrganiseView() = default;
@@ -894,9 +967,9 @@ void OrganiseView::openFolder(const QString &folder)
     m_commitWhenLoaded = false;
     m_app.settings().setOrganiseFolder(folder);
     m_folderText = QDir::toNativeSeparators(folder);
-    m_folderLabel->setToolTip(m_folderText);
+    m_folderButton->setToolTip(m_folderText);
     elideFolderLabel();
-    m_counts->setText(tr("Reading the photos…"));
+    setCounts(tr("Reading the photos…"));
     m_scanProgress->setRange(0, 0);
     m_scanProgress->setFormat(tr("Finding photos…"));
     m_scanProgress->show();
@@ -930,6 +1003,8 @@ void OrganiseView::openFolder(const QString &folder)
         updateBursts();
         updateCellSize();
         updateCounts();
+        // Where the job's got to: the first stage not done.
+        showStage(updateStages().firstUnfinished);
         if (m_session.count() > 0) {
             // Carry on from the last photo named.
             int at = 0;
@@ -1004,7 +1079,6 @@ void OrganiseView::loadMore(bool all)
         }
         m_loadingMore = false;
         updateCounts();
-        updateArrivalBanner();
         updateBursts();
         if (m_commitWhenLoaded) {
             if (m_session.pendingCount() > 0) {
@@ -1040,10 +1114,8 @@ void OrganiseView::setFilmstrip(bool on)
     m_preview->setVisible(on);
     m_previewCaption->setVisible(on);
     // Above the preview in the filmstrip; above the photos in the grid.
-    if (auto *box = qobject_cast<QVBoxLayout *>(layout())) {
-        box->removeWidget(m_position);
-        box->insertWidget(box->indexOf(m_list) + (on ? 1 : 0), m_position);
-    }
+    m_photoColumn->removeWidget(m_position);
+    m_photoColumn->insertWidget(m_photoColumn->indexOf(m_list) + (on ? 1 : 0), m_position);
     // The strip is a band across the top; the grid fills the view.
     if (!on)
         m_list->setMaximumHeight(QWIDGETSIZE_MAX);
@@ -1164,8 +1236,31 @@ void OrganiseView::showEvent(QShowEvent *event)
 
 void OrganiseView::elideFolderLabel()
 {
-    m_folderLabel->setText(m_folderLabel->fontMetrics().elidedText(
-        m_folderText, Qt::ElideMiddle, std::max(40, m_folderLabel->width())));
+    // The folder gets up to two fifths of the line; the counts what's left.
+    const int room = std::max(60, width() * 2 / 5);
+    m_folderButton->setText(m_folderButton->fontMetrics()
+                                .elidedText(m_folderText, Qt::ElideMiddle, room)
+                                .replace(QLatin1Char('&'), QStringLiteral("&&")));
+    m_counts->setText(m_counts->fontMetrics().elidedText(m_countsText, Qt::ElideRight, std::max(40, m_counts->width())));
+}
+
+void OrganiseView::setCounts(const QString &text)
+{
+    m_countsText = text;
+    m_counts->setToolTip(text);
+    elideFolderLabel();
+}
+
+void OrganiseView::fillFolderMenu(QMenu *menu)
+{
+    menu->clear();
+    menu->addAction(tr("Open Download Folder…"), this, &OrganiseView::chooseFolder);
+    menu->addAction(tr("Import from Card…"), this, &OrganiseView::importFromCard);
+    menu->addSeparator();
+    QAction *show = menu->addAction(tr("Show in File Manager"), this, [this] {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(m_session.folder()));
+    });
+    show->setEnabled(!m_session.folder().isEmpty());
 }
 
 void OrganiseView::updatePosition()
@@ -1215,7 +1310,7 @@ void OrganiseView::updatePreview()
                                      + (m_session.notesAt(row).isEmpty()
                                             ? QString()
                                             : QStringLiteral(" · <i>%1</i>").arg(m_session.notesAt(row).summary().toHtmlEscaped())),
-                 m_session.isRejected(row) ? tr(" · <span style='color:#c33'>reject</span>")
+                 m_session.isRejected(row) ? tr(" · <span style='color:%1'>reject</span>").arg(currentThemeColors().statusErr.name())
                  : m_session.isBest(row)   ? tr(" · ★ best shot")
                                            : QString()));
 }
@@ -1226,6 +1321,7 @@ void OrganiseView::updateCounts()
     // Say plainly what Undo covers: a whole organise, every folder of it.
     const organise::OrganiseMover::UndoPreview undo =
         open ? organise::OrganiseMover::previewUndo(m_session.folder()) : organise::OrganiseMover::UndoPreview{};
+    m_organisedHere = !undo.folders.isEmpty();
     m_undoButton->setEnabled(!undo.folders.isEmpty());
     m_undoButton->setToolTip(
         undo.folders.isEmpty()
@@ -1237,14 +1333,16 @@ void OrganiseView::updateCounts()
                   .arg(undo.folders.size()));
     updatePosition();
     if (!open || m_session.count() == 0) {
-        m_counts->setText(open ? tr("No photos in this folder") : QString());
+        setCounts(open ? tr("No photos in this folder") : QString());
         m_commitButton->setEnabled(false);
         m_identifyRunsButton->setEnabled(false);
+        m_nextUnsureButton->setEnabled(false);
+        updateStages();
         return;
     }
     const organise::OrganisePlan plan = m_session.plan();
     const int total = m_session.count() + m_session.pendingCount();
-    m_counts->setText((m_session.pendingCount() > 0
+    setCounts((m_session.pendingCount() > 0
                            ? tr("%1 of %Ln photo(s) loaded — more as you scroll", nullptr, total)
                                  .arg(QLocale().toString(m_session.count()))
                            : tr("%Ln photo(s)", nullptr, m_session.count()))
@@ -1260,12 +1358,17 @@ void OrganiseView::updateCounts()
                              : QStringLiteral(" · ") + tr("%Ln best", nullptr, int(m_session.bestShots().size()))));
     m_commitButton->setEnabled(!plan.folders.isEmpty() || !plan.rejects.isEmpty());
     m_identifyRunsButton->setEnabled(!m_session.proposedRunStarts(3600).isEmpty());
+    m_nextUnsureButton->setEnabled(m_session.unsureCount() > 0);
+    updateStages(&plan);
 }
 
 void OrganiseView::setAdvanced(bool advanced)
 {
     m_advanced = advanced;
     m_identifyRunsButton->setVisible(advanced);
+    m_keyChips->setKeys(keysFor(m_stepper->stage(), advanced));
+    if (m_keys)
+        m_keys->close();   // made again, with or without Identify, when next asked for
 }
 
 void OrganiseView::identifyRuns()
@@ -1488,6 +1591,7 @@ void OrganiseView::setLocationOnMap()
                                  .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
     emit statusMessage(tr("Set the location of %n photo(s).", nullptr, set), 6000);
     updatePreview();
+    updateStages();
     m_placeScan->start();
 }
 
@@ -1495,7 +1599,7 @@ void OrganiseView::loadGpxTrack()
 {
     m_track = {};
     updateGpxButton();
-    updateArrivalBanner();
+    updateStages();
     const QString path = m_session.gpxPath();
     if (path.isEmpty()) {
         findTrackInTracksFolder();
@@ -1511,7 +1615,7 @@ void OrganiseView::loadGpxTrack()
             return;
         m_track = watcher->result();
         updateGpxButton();
-        updateArrivalBanner();
+        updateStages();
     });
     watcher->setFuture(QtConcurrent::run([path] { return geo::GpxTrack::load(path); }));
 }
@@ -1708,7 +1812,7 @@ void OrganiseView::chooseGpxTrack()
     m_app.settings().setGpxTracksFolder(QDir::fromNativeSeparators(tracksFolder->text().trimmed()));
     m_track = track;
     updateGpxButton();
-    updateArrivalBanner();
+    updateStages();
     if (path.isEmpty())
         emit statusMessage(tr("No GPX track for this folder."), 5000);
     else
@@ -1819,6 +1923,7 @@ void OrganiseView::geotagRows(QList<int> rows, const QString &title)
         parts << tr("%n photo(s) had no date taken, so the file's date was used.", nullptr, fileDated);
     emit statusMessage(parts.join(QLatin1Char(' ')), 10000);
     updatePreview();
+    updateStages();
     m_placeScan->start();
 }
 
@@ -1860,6 +1965,7 @@ void OrganiseView::removeLocation()
                                  .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
     emit statusMessage(tr("Removed the location from %n photo(s).", nullptr, removed), 6000);
     updatePreview();
+    updateStages();
     m_placeScan->start();
 }
 
@@ -2077,43 +2183,138 @@ QList<int> OrganiseView::rowsOnTrackWithoutLocation() const
     return rows;
 }
 
-void OrganiseView::updateAwaitingBanner()
+bool OrganiseView::folderInLibrary() const
 {
-    const QString folder = m_session.folder();
-    bool inLibrary = false;
+    const QString folder = QDir::cleanPath(m_session.folder());
+    if (m_session.folder().isEmpty())
+        return false;
     for (const QString &root : m_app.settings().watchedRoots()) {
         const QString r = QDir::cleanPath(root);
-        inLibrary = inLibrary || QDir::cleanPath(folder) == r || QDir::cleanPath(folder).startsWith(r + QLatin1Char('/'));
+        if (folder == r || folder.startsWith(r + QLatin1Char('/')))
+            return true;
     }
-    if (folder.isEmpty() || !inLibrary || !scan::FileScanner::isAwaitingOrganise(folder)) {
-        m_awaitingBanner->hide();
-        return;
-    }
-    m_awaitingBanner->setText(tr("Imported from a card: these photos join the library when you organise them, "
-                                 "so they're only catalogued once. <a href=\"add\">Add to Library Now</a>"));
-    m_awaitingBanner->show();
+    return false;
 }
 
-void OrganiseView::updateArrivalBanner()
+organise::StageFacts OrganiseView::stageFacts() const
 {
-    updateAwaitingBanner();
-    const QList<int> rows = rowsOnTrackWithoutLocation();
-    if (rows.isEmpty() || m_arrivalDismissed.contains(m_session.folder())) {
-        m_arrivalBanner->hide();
+    organise::StageFacts facts;
+    const QString folder = m_session.folder();
+    facts.organisedHere = m_organisedHere;
+    facts.awaiting = !folder.isEmpty() && scan::FileScanner::isAwaitingOrganise(folder);
+    facts.inLibrary = folderInLibrary();
+    return facts;
+}
+
+organise::StageReport OrganiseView::updateStages(const organise::OrganisePlan *plan)
+{
+    const organise::OrganisePlan worked = plan ? organise::OrganisePlan{} : m_session.plan();
+    const organise::OrganisePlan &p = plan ? *plan : worked;
+    const QList<int> onTrack = rowsOnTrackWithoutLocation();
+    organise::StageFacts facts = stageFacts();
+    facts.onTrackWithoutLocation = int(onTrack.size());
+    const organise::StageReport report = organise::stagesFor(m_session, facts, p);
+    m_stepper->setReport(report);
+    updateLocatePage(onTrack);
+    updateOrganisePage(p);
+    updateLibraryPage(facts);
+    return report;
+}
+
+void OrganiseView::showStage(organise::Stage stage)
+{
+    m_stepper->setStage(stage);
+    // Only the page showing asks for room (a hidden one Ignored is skipped).
+    for (int i = 0; i < m_stagePages->count(); ++i) {
+        const QSizePolicy::Policy policy = i == int(stage) ? QSizePolicy::Preferred : QSizePolicy::Ignored;
+        m_stagePages->widget(i)->setSizePolicy(policy, policy);
+    }
+    m_stagePages->setCurrentIndex(int(stage));
+    m_stagePages->updateGeometry();
+    m_keyChips->setKeys(keysFor(stage, m_advanced));
+}
+
+void OrganiseView::showKeys()
+{
+    if (!m_keys) {
+        m_keys = new OrganiseKeysDialog(m_advanced, this);
+        m_keys->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    m_keys->show();
+    m_keys->raise();
+}
+
+void OrganiseView::updateLocatePage(const QList<int> &onTrack)
+{
+    // Geotag on arrival: the photos that have no location but fall on the track.
+    m_geotagTrackButton->setVisible(!onTrack.isEmpty());
+    if (m_session.folder().isEmpty() || m_session.count() == 0) {
+        m_locateNote->clear();
         return;
     }
-    const QString track = QFileInfo(m_session.gpxPath()).fileName().toHtmlEscaped();
-    m_arrivalBanner->setText(
-        tr("<b>%n photo(s)</b> without a location were taken while your GPS track (%1) was recording. "
-           "<a href=\"geotag\">Geotag them from it</a> · <a href=\"later\">Not now</a>",
-           nullptr, int(rows.size()))
-            .arg(m_session.gpxChosen() || QFileInfo(m_session.gpxPath()).absolutePath() == m_session.folder()
-                     ? track
-                     : tr("%1, from your tracks folder").arg(track)));
-    m_arrivalBanner->setToolTip(tr("Each gets the position the track recorded at the time it was taken, written as "
-                                   "Create Geotag from GPX writes it. Photos more than 5 minutes from any track "
-                                   "point aren't counted."));
-    m_arrivalBanner->show();
+    if (!onTrack.isEmpty()) {
+        const QString track = QFileInfo(m_session.gpxPath()).fileName().toHtmlEscaped();
+        m_locateNote->setText(
+            tr("<b>%n photo(s)</b> without a location were taken while your GPS track (%1) was recording.",
+               nullptr, int(onTrack.size()))
+                .arg(m_session.gpxChosen() || QFileInfo(m_session.gpxPath()).absolutePath() == m_session.folder()
+                         ? track
+                         : tr("%1, from your tracks folder").arg(track)));
+        m_locateNote->setToolTip(tr("Each gets the position the track recorded at the time it was taken, written as "
+                                    "Create Geotag from GPX writes it. Photos more than 5 minutes from any track "
+                                    "point aren't counted."));
+        m_geotagTrackButton->setText(tr("Geotag %n from the Track", nullptr, int(onTrack.size())));
+        return;
+    }
+    int without = 0;
+    for (int i = 0; i < m_session.count(); ++i)
+        without += !m_session.isRejected(i) && !m_session.items().at(i).hasGps() ? 1 : 0;
+    m_locateNote->setToolTip(QString());
+    m_locateNote->setText(
+        without == 0        ? tr("Every photo kept has a location.")
+        : m_track.hasTimes() ? tr("%n photo(s) without a location, none of them on the track: select them and "
+                                  "press G to place them on a map.", nullptr, without)
+                             : tr("%n photo(s) without a location: select them and press G to place them on a map, "
+                                  "or choose the GPS track recorded that day.", nullptr, without));
+}
+
+void OrganiseView::updateOrganisePage(const organise::OrganisePlan &plan)
+{
+    if (m_session.folder().isEmpty()) {
+        m_organiseNote->clear();
+        return;
+    }
+    if (!plan.folders.isEmpty() || !plan.rejects.isEmpty()) {
+        const int moving = plan.photos() + int(plan.rejects.size());
+        const int folders = int(plan.folders.size()) + (plan.rejects.isEmpty() ? 0 : 1);
+        QString text = tr("Organise into Folders moves %Ln photo(s) into %1 folder(s) here.", nullptr, moving)
+                           .arg(folders);
+        if (plan.unnamed > 0)
+            text += QStringLiteral(" ") + tr("%Ln before the first name stay where they are.", nullptr, plan.unnamed);
+        m_organiseNote->setText(text);
+    } else {
+        m_organiseNote->setText(m_organisedHere ? tr("Organised. Undo Organise puts it all back.")
+                                                : tr("Name the photos first: each named run goes into a folder "
+                                                     "of its name."));
+    }
+}
+
+void OrganiseView::updateLibraryPage(const organise::StageFacts &facts)
+{
+    // "Not in the library until organised", for an imported folder in the library.
+    const bool waiting = facts.awaiting && facts.inLibrary;
+    m_addToLibraryButton->setVisible(waiting);
+    if (m_session.folder().isEmpty())
+        m_libraryNote->clear();
+    else if (waiting)
+        m_libraryNote->setText(tr("Imported from a card: these photos join the library when you organise them, "
+                                  "so they're only catalogued once."));
+    else if (facts.inLibrary)
+        m_libraryNote->setText(tr("This folder is in the library: what's organised here is catalogued, and "
+                                  "matched by the names given."));
+    else
+        m_libraryNote->setText(tr("This folder isn't inside one of the library's folders, so organising it doesn't "
+                                  "add it to the library. Library → Manage Library Folders adds one."));
 }
 
 void OrganiseView::findTrackInTracksFolder()
@@ -2148,7 +2349,7 @@ void OrganiseView::findTrackInTracksFolder()
         m_session.useFoundGpx(best.path);
         m_track = best.track;
         updateGpxButton();
-        updateArrivalBanner();
+        updateStages();
     });
     watcher->setFuture(QtConcurrent::run([tracksFolder, times] {
         Best best;
@@ -2439,6 +2640,9 @@ bool OrganiseView::eventFilter(QObject *watched, QEvent *event)
         case Qt::Key_V:
         case Qt::Key_Space:
             showFullSize(row);
+            return true;
+        case Qt::Key_Question:
+            showKeys();
             return true;
         default:
             break;

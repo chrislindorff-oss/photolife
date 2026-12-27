@@ -7,6 +7,7 @@
 namespace pl::organise {
 
 class OrganiseSession;
+struct OrganisePlan;
 
 // The stages of sorting a download folder, in the order they're usually
 // done. None is locked: they're a guide to where the job is, and Organise
@@ -41,6 +42,8 @@ struct StageReport
 // The photos read so far count; while more are still to be read the
 // summaries say so.
 StageReport stagesFor(const OrganiseSession &session, const StageFacts &facts);
+// ...with session.plan() already worked out (it's not quick in a big folder).
+StageReport stagesFor(const OrganiseSession &session, const StageFacts &facts, const OrganisePlan &plan);
 
 QString stageName(Stage stage);   // "Name & cull"
 bool stageIsOptional(Stage stage);

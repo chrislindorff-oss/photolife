@@ -38,6 +38,11 @@ bool stageIsOptional(Stage stage)
 
 StageReport stagesFor(const OrganiseSession &session, const StageFacts &facts)
 {
+    return stagesFor(session, facts, session.plan());
+}
+
+StageReport stagesFor(const OrganiseSession &session, const StageFacts &facts, const OrganisePlan &plan)
+{
     StageReport r;
     auto &bringIn = r.stages[size_t(Stage::BringIn)];
     auto &nameCull = r.stages[size_t(Stage::NameCull)];
@@ -64,7 +69,6 @@ StageReport stagesFor(const OrganiseSession &session, const StageFacts &facts)
     else
         bringIn.summary = tr("%Ln photo(s)", n);
 
-    const OrganisePlan plan = session.plan();
     const bool toMove = !plan.folders.isEmpty() || !plan.rejects.isEmpty();
 
     // 2 Name & cull: every photo in a named run or rejected, none in doubt.

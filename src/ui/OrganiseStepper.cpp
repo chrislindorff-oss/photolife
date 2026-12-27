@@ -292,27 +292,56 @@ KeyChips::KeyChips(QWidget *parent) : QWidget(parent)
     setObjectName(QStringLiteral("keyChips"));
     m_layout = new QHBoxLayout(this);
     m_layout->setContentsMargins(0, 0, 0, 0);
-    m_layout->setSpacing(4);
+    m_layout->setSpacing(12);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);   // never widens the window
 }
 
 void KeyChips::setKeys(const QList<KeyHint> &keys)
 {
     m_keys = keys;
-    while (QLayoutItem *item = m_layout->takeAt(0)) {
-        delete item->widget();
+    qDeleteAll(m_chips);
+    m_chips.clear();
+    while (QLayoutItem *item = m_layout->takeAt(0))
         delete item;
-    }
     for (const KeyHint &k : keys) {
-        auto *cap = new QLabel(k.key, this);
+        auto *chip = new QWidget(this);
+        auto *row = new QHBoxLayout(chip);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(4);
+        auto *cap = new QLabel(k.key, chip);
         cap->setProperty("keycap", true);   // views.qss
-        auto *word = new QLabel(k.what, this);
+        auto *word = new QLabel(k.what, chip);
         word->setProperty("keyHint", true);
-        m_layout->addWidget(cap);
-        m_layout->addWidget(word);
-        m_layout->addSpacing(8);
+        row->addWidget(cap);
+        row->addWidget(word);
+        m_layout->addWidget(chip);
+        m_chips << chip;
     }
     m_layout->addStretch(1);
+    fit();
+}
+
+int KeyChips::shownCount() const
+{
+    return int(std::count_if(m_chips.cbegin(), m_chips.cend(), [](QWidget *c) { return !c->isHidden(); }));
+}
+
+void KeyChips::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    fit();
+}
+
+void KeyChips::fit()
+{
+    int used = 0;
+    bool room = true;
+    for (QWidget *chip : std::as_const(m_chips)) {
+        used += chip->sizeHint().width();
+        room = room && used <= width();
+        chip->setVisible(room);
+        used += 12;
+    }
 }
 
 // --------------------------------------------------------- OrganiseKeysDialog

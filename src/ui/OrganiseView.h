@@ -3,6 +3,7 @@
 #include "geo/GpxTrack.h"
 #include "organise/CardImporter.h"
 #include "organise/OrganiseSession.h"
+#include "organise/OrganiseStages.h"
 #include "ui/ImageViewer.h"
 
 #include <QHash>
@@ -15,15 +16,21 @@
 
 class QLabel;
 class QListView;
+class QMenu;
 class QProgressBar;
 class QPushButton;
+class QStackedWidget;
 class QTimer;
 class QToolButton;
+class QVBoxLayout;
 
 namespace pl {
 
 class Application;
 class CardImportJob;
+class KeyChips;
+class OrganiseKeysDialog;
+class OrganiseStepper;
 
 namespace ui_organise {
 class OrganiseModel;
@@ -105,13 +112,25 @@ private:
     // Import from Card…: chooses the card; the copying goes on in the background.
     void importFromCard();
     void cardImportDone(const organise::CardImporter::Result &result);
-    // "Not in the library until organised", for an imported folder in the library.
-    void updateAwaitingBanner();
-    // Geotag on arrival: a banner offering to place the photos that have no
-    // location but fall on the folder's track. Looks for a track in the
-    // tracks folder (Settings) when the folder has none of its own.
-    void updateArrivalBanner();
+    // The stages: how far each has got (the strip), and the chosen one's
+    // tools under it. Called wherever the photos or the folder change.
+    // `plan`: session.plan(), when it's been worked out already.
+    organise::StageReport updateStages(const organise::OrganisePlan *plan = nullptr);
+    void showStage(organise::Stage stage);
+    organise::StageFacts stageFacts() const;
+    bool folderInLibrary() const;
+    // The stage pages' lines: Locate offers to place the photos that have no
+    // location but fall on the folder's track (a track is looked for in the
+    // tracks folder, Settings, when the folder has none of its own); Library
+    // says whether an imported folder is waiting to be catalogued.
+    void updateLocatePage(const QList<int> &onTrack);
+    void updateLibraryPage(const organise::StageFacts &facts);
+    void updateOrganisePage(const organise::OrganisePlan &plan);
+    void fillFolderMenu(QMenu *menu);
+    void setCounts(const QString &text);
     void findTrackInTracksFolder();
+    // Keys…: every shortcut, beside the photos.
+    void showKeys();
     QList<int> rowsOnTrackWithoutLocation() const;
     void removeLocation();     // the selected photos' locations, taken out of their files
     // Compare: 2-4 photos side by side (the selection, or the burst of the
@@ -152,25 +171,35 @@ private:
     ui_organise::OrganiseModel *m_model = nullptr;
     ui_organise::OrganiseDelegate *m_delegate = nullptr;
     QListView *m_list = nullptr;
-    QLabel *m_folderLabel = nullptr;
-    QString m_folderText;                 // in full; the label shows it elided
+    QToolButton *m_folderButton = nullptr;   // the folder's name; its menu opens another
+    QString m_folderText;                 // in full; the button shows it elided
+    QString m_countsText;                 // ...and the counts, likewise
     void elideFolderLabel();
     QLabel *m_counts = nullptr;
-    QLabel *m_hint = nullptr;
     QProgressBar *m_scanProgress = nullptr;
+    OrganiseStepper *m_stepper = nullptr;
+    QStackedWidget *m_stagePages = nullptr;  // the chosen stage's tools
+    KeyChips *m_keyChips = nullptr;
+    QPointer<OrganiseKeysDialog> m_keys;
+    QVBoxLayout *m_photoColumn = nullptr;    // the photos, their position and the preview
+    QPushButton *m_compareButton = nullptr;
+    QPushButton *m_nextUnsureButton = nullptr;
+    QLabel *m_locateNote = nullptr;
+    QPushButton *m_geotagTrackButton = nullptr;
+    QLabel *m_organiseNote = nullptr;
+    QLabel *m_libraryNote = nullptr;
+    QPushButton *m_addToLibraryButton = nullptr;
+    bool m_organisedHere = false;         // an organise here can be undone
     QToolButton *m_filmstripButton = nullptr;
     QToolButton *m_gridButton = nullptr;
     QToolButton *m_placesButton = nullptr;
     QToolButton *m_gpxButton = nullptr;
-    QLabel *m_arrivalBanner = nullptr;
-    QLabel *m_awaitingBanner = nullptr;
     CardImportJob *m_cardJob = nullptr;
     std::function<void()> m_beforeFileChange;
     QList<organise::Burst> m_bursts;
     QHash<QString, double> m_sharpness;   // preview path -> sharpness, this session
     bool m_scoring = false;
     QPointer<class CompareViewer> m_compare;
-    QSet<QString> m_arrivalDismissed;     // folders whose banner was turned down this session
     geo::GpxTrack m_track;                // the folder's GPS track, when one is chosen
     QTimer *m_placeScan = nullptr;        // debounces lookups after scrolling
     bool m_placeInFlight = false;
