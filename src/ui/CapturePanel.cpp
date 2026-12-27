@@ -67,12 +67,14 @@ CapturePanel::CapturePanel(QWidget *parent) : PhotoPanel(parent)
     auto *grid = new QGridLayout(actions);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setSpacing(4);
-    const QList<QList<Action>> rows{{Action::FullSize, Action::BestShot},
-                                    {Action::SetLocation, Action::MatchInat},
-                                    {Action::Upload, Action::Reveal}};
+    // The long ones get a row of their own; Basic hides the iNaturalist row.
+    const QList<QList<Action>> rows{{Action::FullSize, Action::SetLocation},
+                                    {Action::BestShot},
+                                    {Action::MatchInat, Action::Upload},
+                                    {Action::Reveal}};
     for (int r = 0; r < rows.size(); ++r) {
         for (int c = 0; c < rows.at(r).size(); ++c)
-            grid->addWidget(m_buttons.value(rows.at(r).at(c)), r, c);
+            grid->addWidget(m_buttons.value(rows.at(r).at(c)), r, c, 1, rows.at(r).size() == 1 ? 2 : 1);
     }
     for (int r = 0; r < 2; ++r) {
         auto *chips = new KeyChips(actions);
@@ -260,7 +262,9 @@ void CapturePanel::updateButtons()
     // As the right-click menu: add while some identified ones aren't starred.
     m_bestAdds = matched > best;
     QPushButton *bestButton = m_buttons.value(Action::BestShot);
-    bestButton->setText(m_bestAdds ? tr("Add Best Shot") : tr("Remove Best Shot"));
+    bestButton->setText(matched == 0 && best == 0 ? tr("Best Shot")   // nothing identified to star
+                        : m_bestAdds              ? tr("Add Best Shot")
+                                                  : tr("Remove Best Shot"));
     bestButton->setEnabled(m_bestAdds || best > 0);
     m_buttons.value(Action::FullSize)->setEnabled(any);
     m_buttons.value(Action::SetLocation)->setEnabled(any);

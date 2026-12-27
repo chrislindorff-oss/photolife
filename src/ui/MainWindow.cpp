@@ -83,6 +83,7 @@
 #include "ui/InatToolsView.h"
 #include "ui/InatUploadPage.h"
 #include "ui/KeysDialog.h"
+#include "ui/CaptureGridPage.h"
 #include "ui/OrganiseView.h"
 #include "ui/TaxonColumnView.h"
 #include "ui/LibraryFoldersDialog.h"
@@ -3055,15 +3056,8 @@ void MainWindow::applyCaptionFields(int fields)
     for (int b = fields & ~model::CaptureListModel::CaptionFileType; b; b &= (b - 1))
         ++lines;
     lines = std::max(lines, 1);
-    const QSize gridSize(212, 192 + 20 + lines * 16);
-    if (m_grid)
-        m_grid->setGridSize(gridSize);
-    if (m_taxonGrid)
-        m_taxonGrid->setGridSize(gridSize);
-    if (m_bestShotGrid)
-        m_bestShotGrid->setGridSize(gridSize);
-    if (m_untreedGrid)
-        m_untreedGrid->setGridSize(gridSize);
+    for (CaptureGridPage *page : std::as_const(m_gridPages))
+        page->setCaptionLines(lines);   // each at its own thumbnail size
 }
 
 void MainWindow::updateReviewTabText()
@@ -3112,6 +3106,8 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
     }
     m_reviewPane->setAdvanced(advancedFeatures);
     m_organiseView->setAdvanced(advancedFeatures);
+    for (CaptureGridPage *page : std::as_const(m_gridPages))
+        page->setAdvanced(advancedFeatures);   // no Match or Upload in Basic
     refreshKeyboardShortcuts();   // Identify's keys come and go
     m_libraryTodo->setUploadChipVisible(advancedFeatures);
     m_treeTodo->setUploadChipVisible(advancedFeatures);
@@ -4265,6 +4261,82 @@ void revealInFileManager(const QString &path)
 
 } // namespace
 
+void MainWindow::uploadSelection(QListView *grid)
+{
+    QList<int> ids;
+    for (const QModelIndex &s : grid->selectionModel()->selectedIndexes())
+        ids << s.data(model::CaptureListModel::IdRole).toInt();
+    if (ids.isEmpty())
+        return;
+    m_viewInatAction->setChecked(true);
+    m_inatView->showUploadPage();
+    m_inatView->uploadPage()->addCaptures(ids);
+}
+
+CaptureGridPage *MainWindow::wrapGrid(QListView *grid, QAbstractItemModel *model, const QString &viewKey,
+                                      QWidget *gridArea)
+{
+    auto *page = new CaptureGridPage(grid, gridArea, this);
+    page->setThumbSize(m_app.settings().gridThumbSize(viewKey));
+    page->setPanelShown(m_app.settings().gridPanelShown());
+    page->setAdvanced(m_advancedFeatures);
+    connect(page, &CaptureGridPage::thumbSizeChanged, this,
+            [this, viewKey](int px) { m_app.settings().setGridThumbSize(viewKey, px); });
+    // One setting for every grid: they all follow.
+    connect(page, &CaptureGridPage::panelShownChanged, this, [this](bool shown) {
+        m_app.settings().setGridPanelShown(shown);
+        for (CaptureGridPage *p : std::as_const(m_gridPages))
+            p->setPanelShown(shown);
+    });
+    connect(page, &CaptureGridPage::actionRequested, this,
+            [this, grid, model](CapturePanel::Action action) { gridAction(grid, model, int(action)); });
+    m_gridPages << page;
+    return page;
+}
+
+void MainWindow::gridAction(QListView *grid, QAbstractItemModel *model, int action)
+{
+    using Action = CapturePanel::Action;
+    const QModelIndexList selected = grid->selectionModel()->selectedIndexes();
+    QModelIndex current = grid->currentIndex();
+    if (!current.isValid() && !selected.isEmpty())
+        current = selected.constFirst();
+    switch (Action(action)) {
+    case Action::FullSize:
+        openViewer(model, current);
+        break;
+    case Action::BestShot: {
+        // As the right-click menu: add while some identified ones aren't starred.
+        int best = 0, matched = 0;
+        for (const QModelIndex &s : selected) {
+            best += s.data(model::CaptureListModel::IsBestShotRole).toBool() ? 1 : 0;
+            matched += s.data(model::CaptureListModel::MatchedNameRole).toString().isEmpty() ? 0 : 1;
+        }
+        if (matched > best)
+            setBestShotForSelection(grid, true);
+        else if (best > 0)
+            setBestShotForSelection(grid, false);
+        break;
+    }
+    case Action::SetLocation:
+        if (!selected.isEmpty())
+            setLocationOnMap(grid);
+        break;
+    case Action::MatchInat:
+        if (m_advancedFeatures && !selected.isEmpty())
+            matchWithInatObservation(grid);
+        break;
+    case Action::Upload:
+        if (m_advancedFeatures)
+            uploadSelection(grid);
+        break;
+    case Action::Reveal:
+        if (const QString path = current.data(model::CaptureListModel::PreviewPathRole).toString(); !path.isEmpty())
+            revealInFileManager(path);
+        break;
+    }
+}
+
 QListView *MainWindow::makeCaptureGrid(QAbstractItemModel *model)
 {
     auto *grid = new QListView(this);
@@ -4352,14 +4424,7 @@ QListView *MainWindow::makeCaptureGrid(QAbstractItemModel *model)
         QAction *upload = menu.addAction(tr("Upload to iNaturalist…"));
         upload->setToolTip(tr("Send these photos to your iNaturalist account as new observations, from "
                               "the Upload Observations tab."));
-        connect(upload, &QAction::triggered, this, [this, grid] {
-            QList<int> ids;
-            for (const QModelIndex &s : grid->selectionModel()->selectedIndexes())
-                ids << s.data(model::CaptureListModel::IdRole).toInt();
-            m_viewInatAction->setChecked(true);
-            m_inatView->showUploadPage();
-            m_inatView->uploadPage()->addCaptures(ids);
-        });
+        connect(upload, &QAction::triggered, this, [this, grid] { uploadSelection(grid); });
         // Already on iNaturalist (posted from the app or website): out of
         // To upload, remembered.
         QMenu *onInat = menu.addMenu(tr("Already on iNaturalist"));
@@ -5732,8 +5797,9 @@ void MainWindow::buildCentralWidget()
     m_libraryPage = new QWidget(this);
     auto *libraryLayout = new QVBoxLayout(m_libraryPage);
     libraryLayout->setContentsMargins(4, 4, 4, 0);
-    libraryLayout->addWidget(m_libraryTodo);
-    libraryLayout->addWidget(m_photoStack, 1);
+    m_libraryGridPage = wrapGrid(m_grid, m_model, QStringLiteral("library"), m_photoStack);
+    m_libraryGridPage->addToStrip(m_libraryTodo, 1);   // the To do chips, beside the size
+    libraryLayout->addWidget(m_libraryGridPage, 1);
 
     m_reviewPane = new ReviewPane(m_app.database(), m_app.thumbnails(), m_app.inat(),
                                   m_app.photoCache(), this);
@@ -6073,8 +6139,9 @@ QWidget *MainWindow::buildBrowsePage()
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
     layout->addLayout(header);
-    layout->addWidget(todo);
-    layout->addWidget(m_taxonGrid, 1);
+    CaptureGridPage *gridPage = wrapGrid(m_taxonGrid, m_taxonModel, QStringLiteral("taxon"));
+    gridPage->addToStrip(todo, 1);
+    layout->addWidget(gridPage, 1);
     return page;
 }
 
@@ -6205,7 +6272,7 @@ QWidget *MainWindow::buildBestShotsPage()
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
     layout->addWidget(m_bestShotHeader);
-    layout->addWidget(m_bestShotGrid, 1);
+    layout->addWidget(wrapGrid(m_bestShotGrid, m_bestShotModel, QStringLiteral("best")), 1);
     return page;
 }
 
@@ -6439,7 +6506,7 @@ QWidget *MainWindow::buildUntreedPage()
 
     auto *split = new QSplitter(Qt::Horizontal, this);
     split->addWidget(listPanel);
-    split->addWidget(m_untreedGrid);
+    split->addWidget(wrapGrid(m_untreedGrid, m_untreedModel, QStringLiteral("untreed")));
     split->setStretchFactor(0, 2);
     split->setStretchFactor(1, 3);
 
@@ -7344,6 +7411,8 @@ void MainWindow::updateEmptyState()
     const int count = m_model->captureCount();
     const bool filtered = !m_model->statusFilter().isEmpty() || !m_model->search().isEmpty()
                           || m_model->todoFilter() != 0 || m_model->areaFilter().has_value();
+    if (m_libraryGridPage)
+        m_libraryGridPage->setPanelSuppressed(count == 0);
     if (count > 0) {
         stack->setCurrentIndex(1);
     } else if (filtered) {

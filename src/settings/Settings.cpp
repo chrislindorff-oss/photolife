@@ -704,6 +704,26 @@ void Settings::setTreePanelShown(const QString &view, bool shown)
     m_settings.setValue(QStringLiteral("ui/treePanel/") + view, shown);
 }
 
+int Settings::gridThumbSize(const QString &view) const
+{
+    return std::clamp(m_settings.value(QStringLiteral("ui/gridThumb/") + view, 192).toInt(), 96, 256);
+}
+
+void Settings::setGridThumbSize(const QString &view, int px)
+{
+    m_settings.setValue(QStringLiteral("ui/gridThumb/") + view, std::clamp(px, 96, 256));
+}
+
+bool Settings::gridPanelShown() const
+{
+    return m_settings.value(QStringLiteral("ui/gridPanel"), true).toBool();
+}
+
+void Settings::setGridPanelShown(bool shown)
+{
+    m_settings.setValue(QStringLiteral("ui/gridPanel"), shown);
+}
+
 QString Settings::lastView() const
 {
     static const QStringList known = {QStringLiteral("tree"), QStringLiteral("library"), QStringLiteral("review"),

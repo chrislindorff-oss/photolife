@@ -60,6 +60,7 @@ class ActivityLogDialog;
 class NavRail;
 class AppearanceDialog;
 class KeysDialog;
+class CaptureGridPage;
 class ReviewChangesDialog;
 class ServerStatusDialog;
 
@@ -523,6 +524,14 @@ private:
     model::CaptureListModel *m_model = nullptr;
     QLineEdit *m_librarySearch = nullptr;   // the toolbar's Search the library
     QListView *m_grid = nullptr;
+    // The four photo grids, each with its strip and photo panel.
+    QList<CaptureGridPage *> m_gridPages;
+    CaptureGridPage *m_libraryGridPage = nullptr;
+    CaptureGridPage *wrapGrid(QListView *grid, QAbstractItemModel *model, const QString &viewKey,
+                              QWidget *gridArea = nullptr);
+    // A panel button or a grid's key (CapturePanel::Action), on the grid's selection.
+    void gridAction(QListView *grid, QAbstractItemModel *model, int action);
+    void uploadSelection(QListView *grid);
     QLabel *m_emptyHint = nullptr;
     QLabel *m_statusLabel = nullptr;
     // Background tasks in the status bar: never a window, so never the focus.

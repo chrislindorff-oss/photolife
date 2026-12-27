@@ -229,6 +229,13 @@ public:
     QString lastView() const;
     void setLastView(const QString &view);
     void setTreePanelShown(const QString &view, bool shown);
+    // The photo grids: each one's thumbnail size ("library", "taxon",
+    // "best", "untreed"; 96-256 px, 192 by default), and whether their photo
+    // panel shows (one setting for all of them).
+    int gridThumbSize(const QString &view) const;
+    void setGridThumbSize(const QString &view, int px);
+    bool gridPanelShown() const;
+    void setGridPanelShown(bool shown);
 
     bool showMapLocality() const;
     void setShowMapLocality(bool show);
