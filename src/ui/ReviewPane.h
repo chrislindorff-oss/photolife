@@ -13,7 +13,10 @@
 
 #include <functional>
 
+class QAction;
 class QButtonGroup;
+class QHBoxLayout;
+class QProgressBar;
 class QCheckBox;
 class QKeyEvent;
 class QLabel;
@@ -98,6 +101,12 @@ public:
     void setAdvanced(bool advanced);
     // Review's keys, for the Keys window.
     QList<KeySection> keySections() const;
+    // With nothing left to review, the empty card offers these (Rescan
+    // Library, Match Library...): the window's own actions, so their state
+    // and shortcuts stay true.
+    void setNextStepActions(const QList<QAction *> &actions);
+    // Photos decided since PhotoLife started (Undo takes them back off).
+    int sessionDecided() const { return m_sessionDecided; }
 
 signals:
     void queueChanged();   // a decision was applied; refresh coverage / other views
@@ -167,6 +176,8 @@ private:
     void undo();
     void setBucket(int bucket);
     void updateBucketButtons();
+    void updateEmptyCard();
+    void updateProgress();
 
     int visibleQueueCount() const;        // capture-leaf count (respects the filter)
     QModelIndex visibleQueueIndex(int row) const;
@@ -233,7 +244,16 @@ private:
     QPushButton *m_undoButton;
     QList<KeyChips *> m_keyChips;      // C R G / N S U / (I) / V
     QList<qint64> m_lastDecided;   // what Undo puts back
-    QLabel *m_empty;
+    QWidget *m_empty = nullptr;          // the empty card's page
+    QLabel *m_emptyTitle = nullptr;
+    QLabel *m_emptyText = nullptr;
+    QHBoxLayout *m_emptyButtons = nullptr;
+    QPushButton *m_clearFilterButton = nullptr;
+    QPushButton *m_otherBucketButton = nullptr;
+    QList<QPushButton *> m_nextStepButtons;
+    QLabel *m_progressText = nullptr;
+    QProgressBar *m_progressBar = nullptr;
+    int m_sessionDecided = 0;
     ImageViewer *m_viewer = nullptr;
 };
 

@@ -17,6 +17,7 @@
 #include "ui/ThemeManager.h"
 
 #include <QDateTime>
+#include <QAction>
 #include <QFileInfo>
 #include <QLocale>
 
@@ -40,6 +41,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -413,19 +415,66 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     detailLayout->addWidget(photoColumn, 1);
     detailLayout->addWidget(m_panelScroll);
 
-    m_empty = new QLabel(tr("The review queue is empty. Run Match Library, or everything is decided."),
-                         this);
-    m_empty->setAlignment(Qt::AlignCenter);
-    m_empty->setWordWrap(true);
-    m_empty->setEnabled(false);
+    // ---- Nothing on show: a card saying why, and what can be done next.
+    m_empty = new QWidget(this);
+    auto *card = new QFrame(m_empty);
+    card->setObjectName(QStringLiteral("reviewEmpty"));   // views.qss
+    card->setMaximumWidth(560);
+    m_emptyTitle = new QLabel(card);
+    {
+        QFont f = m_emptyTitle->font();
+        f.setBold(true);
+        f.setPointSizeF(f.pointSizeF() * 1.35);
+        m_emptyTitle->setFont(f);
+    }
+    m_emptyText = new QLabel(card);
+    m_emptyText->setWordWrap(true);
+    m_clearFilterButton = new QPushButton(tr("Clear Filter"), card);
+    m_clearFilterButton->setAutoDefault(false);
+    connect(m_clearFilterButton, &QPushButton::clicked, m_photoFilter, &QLineEdit::clear);
+    m_otherBucketButton = new QPushButton(card);
+    m_otherBucketButton->setAutoDefault(false);
+    connect(m_otherBucketButton, &QPushButton::clicked, this, [this] {
+        const bool identifying = m_queueProxy->bucket() == ReviewQueueFilterProxy::Bucket::NoCandidate;
+        QToolButton *other = identifying ? m_bucketConfirmButton : m_bucketIdentifyButton;
+        other->setChecked(true);
+        setBucket(int(identifying ? ReviewQueueFilterProxy::Bucket::NeedsReview
+                                  : ReviewQueueFilterProxy::Bucket::NoCandidate));
+    });
+    m_emptyButtons = new QHBoxLayout;
+    m_emptyButtons->addWidget(m_clearFilterButton);
+    m_emptyButtons->addWidget(m_otherBucketButton);
+    m_emptyButtons->addStretch(1);
+    auto *cardLayout = new QVBoxLayout(card);
+    cardLayout->setSpacing(10);
+    cardLayout->addWidget(m_emptyTitle);
+    cardLayout->addWidget(m_emptyText);
+    cardLayout->addSpacing(4);
+    cardLayout->addLayout(m_emptyButtons);
+    auto *centred = new QGridLayout(m_empty);
+    centred->setRowStretch(0, 1);
+    centred->setRowStretch(2, 3);
+    centred->setColumnStretch(0, 1);
+    centred->setColumnStretch(2, 1);
+    centred->addWidget(card, 1, 1);
 
     m_rightStack = new QStackedWidget(this);
     m_rightStack->addWidget(m_empty);   // index 0
     m_rightStack->addWidget(detail);    // index 1
 
     auto *leftPane = new QWidget(this);
+    // How far through: decided this session, and what's left.
+    m_progressText = new QLabel(this);
+    m_progressText->setProperty("keyHint", true);   // muted
+    m_progressBar = new QProgressBar(this);
+    m_progressBar->setProperty("reviewProgress", true);   // views.qss: a thin line
+    m_progressBar->setTextVisible(false);
+    m_progressBar->setFixedHeight(4);
     auto *leftLayout = new QVBoxLayout(leftPane);
     leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->addWidget(m_progressText);
+    leftLayout->addWidget(m_progressBar);
+    leftLayout->addSpacing(2);
     leftLayout->addWidget(m_photoFilter);
     leftLayout->addLayout(bucketButtons);
     leftLayout->addLayout(groupButtons);
@@ -913,14 +962,7 @@ void ReviewPane::showCurrent()
     const bool have = idx.isValid() && !m_queueGroup->isGroup(idx);
 
     if (!have) {
-        const bool identifying = m_queueProxy->bucket() == ReviewQueueFilterProxy::Bucket::NoCandidate;
-        m_empty->setText(m_queue->queueCount() == 0 ? tr("The review queue is empty. Run Match Library, or "
-                                                         "everything is decided.")
-                         : !m_photoFilter->text().isEmpty() ? tr("No photos match the filter.")
-                         : identifying ? tr("No photos need identifying: every one left has a guess "
-                                            "under To Confirm.")
-                                       : tr("No guesses left to confirm. Photos with no guess are "
-                                            "under Needs Identifying."));
+        updateEmptyCard();
         m_rightStack->setCurrentIndex(0);
         m_captureName.clear();
         m_captureFolder.clear();
@@ -1226,6 +1268,7 @@ void ReviewPane::onRefPhotoReady(const QString &url)
 void ReviewPane::afterDecisions(const QList<qint64> &captureIds)
 {
     m_lastDecided = captureIds;
+    m_sessionDecided += int(captureIds.size());
     m_undoButton->setEnabled(true);
     int pos = m_queueGroup->captureNumberOf(m_queueView->currentIndex());
     // Several decided: carry on from the first of them in the list.
@@ -1253,11 +1296,12 @@ void ReviewPane::undo()
         return;
     const QList<qint64> ids = std::exchange(m_lastDecided, {});
     m_undoButton->setEnabled(false);
-    bool any = false;
+    int back = 0;
     for (qint64 id : ids)
-        any = m_reviewer.resetToPending(id) || any;
-    if (!any)
+        back += m_reviewer.resetToPending(id) ? 1 : 0;
+    if (back == 0)
         return;
+    m_sessionDecided = qMax(0, m_sessionDecided - back);
     const qint64 cid = ids.first();
     m_queue->reload();
     for (int r = 0; r < visibleQueueCount(); ++r) {
@@ -1283,8 +1327,83 @@ void ReviewPane::setBucket(int bucket)
     showCurrent();
 }
 
+void ReviewPane::setNextStepActions(const QList<QAction *> &actions)
+{
+    for (QPushButton *b : std::as_const(m_nextStepButtons))
+        delete b;
+    m_nextStepButtons.clear();
+    QWidget *card = m_emptyTitle->parentWidget();
+    for (QAction *action : actions) {
+        auto *button = new QPushButton(card);
+        button->setAutoDefault(false);
+        button->setProperty("nextStep", true);
+        const auto follow = [button, action] {
+            QString text = action->text();
+            text.replace(QStringLiteral("&&"), QStringLiteral("\x01")).remove(QLatin1Char('&'));
+            text.replace(QStringLiteral("\x01"), QStringLiteral("&&"));
+            button->setText(text);
+            button->setToolTip(action->toolTip());
+            button->setEnabled(action->isEnabled());
+        };
+        follow();
+        connect(action, &QAction::changed, button, follow);
+        connect(button, &QPushButton::clicked, action, &QAction::trigger);
+        m_emptyButtons->insertWidget(m_emptyButtons->count() - 1, button);   // before the stretch
+        m_nextStepButtons << button;
+    }
+    updateEmptyCard();
+}
+
+void ReviewPane::updateEmptyCard()
+{
+    const bool identifying = m_queueProxy->bucket() == ReviewQueueFilterProxy::Bucket::NoCandidate;
+    const int total = m_queue->queueCount();
+    const int noCandidate = m_queue->noCandidateCount();
+    const bool none = total == 0;
+    const bool filtered = !none && !m_photoFilter->text().isEmpty();
+    const int other = identifying ? total - noCandidate : noCandidate;
+    if (none) {
+        m_emptyTitle->setText(tr("Nothing to review"));
+        m_emptyText->setText(
+            m_sessionDecided > 0
+                ? tr("You decided %n photo(s) this session, and every photo is decided. New photos join the "
+                     "queue once they're in the library and matched.", nullptr, m_sessionDecided)
+                : tr("Every photo is decided. New photos join the queue once they're in the library and "
+                     "matched."));
+    } else if (filtered) {
+        m_emptyTitle->setText(tr("No photos match the filter"));
+        m_emptyText->setText(tr("Nothing under %1 matches \u201C%2\u201D.")
+                                 .arg(identifying ? tr("Needs Identifying") : tr("To Confirm"),
+                                      m_photoFilter->text()));
+    } else if (identifying) {
+        m_emptyTitle->setText(tr("No photos need identifying"));
+        m_emptyText->setText(tr("Every photo left has a guess, waiting under To Confirm."));
+    } else {
+        m_emptyTitle->setText(tr("No guesses left to confirm"));
+        m_emptyText->setText(tr("The photos left have no guess: they're under Needs Identifying, to name "
+                                "here or in Organise."));
+    }
+    m_clearFilterButton->setVisible(filtered);
+    m_otherBucketButton->setVisible(!none && !filtered && other > 0);
+    m_otherBucketButton->setText(identifying ? tr("Show To Confirm (%1)").arg(other)
+                                             : tr("Show Needs Identifying (%1)").arg(other));
+    for (QPushButton *b : std::as_const(m_nextStepButtons))
+        b->setVisible(none);
+}
+
+void ReviewPane::updateProgress()
+{
+    const int left = m_queue->queueCount();
+    m_progressText->setText(m_sessionDecided > 0 ? tr("%1 decided this session \u00B7 %2 left").arg(m_sessionDecided).arg(left)
+                            : left > 0           ? tr("%n photo(s) left to review", nullptr, left)
+                                                 : tr("Nothing left to review"));
+    m_progressBar->setRange(0, qMax(1, m_sessionDecided + left));
+    m_progressBar->setValue(m_sessionDecided);
+}
+
 void ReviewPane::updateBucketButtons()
 {
+    updateProgress();
     const int total = m_queue->queueCount();
     const int noCandidate = m_queue->noCandidateCount();
     m_bucketConfirmButton->setText(tr("To Confirm (%1)").arg(total - noCandidate));
@@ -1472,6 +1591,7 @@ void ReviewPane::applyToFolder()
     const int changed = m_reviewer.applyTaxonToFolder(folderId, taxon, recursive, true);
     if (changed <= 0)
         return;
+    m_sessionDecided += changed;
 
     m_queue->reload();
     if (visibleQueueCount() > 0)
@@ -1499,8 +1619,10 @@ void ReviewPane::ignoreFolder()
     if (QMessageBox::question(this, tr("Ignore Folder"), question) != QMessageBox::Yes)
         return;
 
-    if (m_reviewer.ignoreFolderTree(folderId) <= 0)
+    const int ignored = m_reviewer.ignoreFolderTree(folderId);
+    if (ignored <= 0)
         return;
+    m_sessionDecided += ignored;
 
     m_queue->reload();
     if (visibleQueueCount() > 0)
