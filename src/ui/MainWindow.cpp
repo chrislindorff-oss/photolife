@@ -5806,8 +5806,10 @@ void MainWindow::buildCentralWidget()
     });
     auto *cardButtons = new QHBoxLayout;
     for (QPushButton *b : {m_emptyAddButton, m_emptyRescanButton, m_emptyStopButton, m_emptyClearButton,
-                           m_emptyGuideButton})
+                           m_emptyGuideButton}) {
+        b->hide();   // updateEmptyState shows the ones for why (all five would widen the window)
         cardButtons->addWidget(b);
+    }
     cardButtons->addStretch(1);
     auto *cardLayout = new QVBoxLayout(card);
     cardLayout->setSpacing(10);
