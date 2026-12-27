@@ -12,6 +12,8 @@ endfunction()
 
 photolife_test(tst_database)
 photolife_test(tst_settings)
+photolife_test(tst_themetokens)
+photolife_test(tst_thememanager)
 photolife_test(tst_storagestats)
 photolife_test(tst_checklistparser)
 photolife_test(tst_checklistimporter)

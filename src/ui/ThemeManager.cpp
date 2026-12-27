@@ -210,7 +210,40 @@ QString ThemeManager::buildStyleSheet(const ThemeColors &c, QStringList *unknown
     expanded += qss.mid(at);
 
     const auto px = [](int n) { return QString::number(n); };
+    // A colour at some opacity, as QSS reads it (alpha 0..255).
+    const auto rgba = [](const QColor &col, int alpha) {
+        return QStringLiteral("rgba(%1, %2, %3, %4)").arg(col.red()).arg(col.green()).arg(col.blue()).arg(alpha);
+    };
+    // A padding one pixel smaller all round: a focused widget's border is a
+    // pixel thicker, and this keeps its contents from shifting.
+    const auto lessOne = [](const QString &pad) {
+        QStringList parts = pad.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        for (QString &part : parts) {
+            QString n = part;
+            n.remove(QStringLiteral("px"));
+            part = QString::number(std::max(0, n.toInt() - 1)) + QStringLiteral("px");
+        }
+        return parts.join(QLatin1Char(' '));
+    };
+    // Hover and pressed shades of the accent move towards the text colour:
+    // darker on light, lighter on dark.
+    const QColor accentHover = theme::mix(c.accent, c.textPrimary, 0.12);
+    const QColor accentPressed = theme::mix(c.accent, c.textPrimary, 0.24);
+    // A progress bar's filled part: the ok colour softened until the
+    // percentage, drawn over it in the text colour, stays readable.
+    QColor progressChunk = c.secondaryAccent;
+    for (double t = 0.6; t > 0.05 && theme::contrastRatio(c.textPrimary, progressChunk) < 4.5; t -= 0.05)
+        progressChunk = theme::mix(c.surface, c.secondaryAccent, t);
     const QList<std::pair<QString, QString>> tokens = {
+        // Worked out from the tokens.
+        {QStringLiteral("progressChunk"), progressChunk.name()},
+        {QStringLiteral("accentHover"), accentHover.name()},
+        {QStringLiteral("accentPressed"), accentPressed.name()},
+        {QStringLiteral("accentTintHover"), rgba(c.accent, 20)},
+        {QStringLiteral("accentTintTool"), rgba(c.accent, 26)},
+        {QStringLiteral("accentTintPressed"), rgba(c.accent, 46)},
+        {QStringLiteral("padButtonFocus"), lessOne(c.padButton)},
+        {QStringLiteral("padInputFocus"), lessOne(c.padInput)},
         // Semantic tokens.
         {QStringLiteral("canvas"), c.canvas.name()},
         {QStringLiteral("surface"), c.surface.name()},

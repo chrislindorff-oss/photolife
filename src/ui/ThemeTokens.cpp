@@ -45,7 +45,8 @@ QColor ensureContrast(const QColor &colour, const QList<QColor> &against, double
             break;
         c.setHslF(c.hslHueF() < 0 ? 0 : c.hslHueF(), c.hslSaturationF(), next, c.alphaF());
     }
-    return c.toRgb();
+    // Back to plain 8-bit RGB, so a colour left as it was compares equal.
+    return QColor::fromRgba(c.toRgb().rgba());
 }
 
 QColor mix(const QColor &a, const QColor &b, double t)
@@ -55,7 +56,7 @@ QColor mix(const QColor &a, const QColor &b, double t)
     QColor out;
     out.setRgbF(float(lerp(x.redF(), y.redF())), float(lerp(x.greenF(), y.greenF())),
                 float(lerp(x.blueF(), y.blueF())), float(lerp(x.alphaF(), y.alphaF())));
-    return out;
+    return QColor::fromRgba(out.rgba());
 }
 
 QColor readableOn(const QColor &background)

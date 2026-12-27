@@ -1,0 +1,289 @@
+/* PhotoLife style sheet: views -- docks, trees/lists/tables, tabs, toolbar,
+ * splitters, status bar, menus. Included by theme.qss. */
+
+/* ---------- Dock widgets (Reference Trees panel) ---------- */
+
+QDockWidget {
+    titlebar-close-icon: none;
+    color: @textPrimary@;
+}
+
+QDockWidget::title {
+    background: @surface@;
+    border-bottom: 1px solid @borderSubtle@;
+    padding: 6px 8px;
+    font-weight: 600;
+}
+
+QDockWidget > QWidget {
+    background: @canvas@;
+}
+
+/* The Reference Trees panel's tree chooser: which tree you're looking at
+   decides everything below it, so it stands out from ordinary inputs. */
+QComboBox#referenceTreeSelector {
+    background: @selectedRow@;
+    border: 2px solid @accent@;
+    font-weight: 600;
+    padding: @padCombo@;
+}
+
+QComboBox#referenceTreeSelector:hover {
+    border-color: @secondaryAccent@;
+}
+
+/* Already ringed in the accent: focus shows in the text colour. */
+QComboBox#referenceTreeSelector:focus {
+    border-color: @textPrimary@;
+    padding: @padCombo@;
+}
+
+/* ---------- Trees / lists / tables ---------- */
+
+QTreeView, QListView, QTreeWidget, QTableView {
+    background: @surface@;
+    alternate-background-color: @canvas@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radius@px;
+    selection-background-color: @selectedRow@;
+    selection-color: @textPrimary@;
+    outline: none;
+    padding: 2px;
+}
+
+/* The list with the keyboard: a 2px accent ring (a pixel less padding, so
+   the rows don't move). */
+QTreeView:focus, QListView:focus, QTreeWidget:focus, QTableView:focus {
+    border: 2px solid @accent@;
+    padding: 1px;
+}
+
+QTreeView::item, QTreeWidget::item {
+    padding: @padItem@;
+    border-radius: @radiusSmall@px;
+}
+
+QTreeView::item:selected, QTreeWidget::item:selected,
+QListView::item:selected {
+    background: @selectedRow@;
+    color: @textPrimary@;
+}
+
+QTreeView::item:hover:!selected, QTreeWidget::item:hover:!selected {
+    background: @accentTintHover@;
+}
+
+QTreeView::branch {
+    background: transparent;
+}
+
+/* Qt's style-sheet engine only ever paints a fixed dark triangle for the
+ * expand/collapse indicator once ::branch is styled at all, regardless of
+ * palette -- invisible in dark mode. Draw it ourselves via the CSS
+ * border-triangle trick, tinted with the theme's muted-text color so it
+ * stays visible in both themes. */
+QTreeView::branch:has-children:!has-siblings:closed,
+QTreeView::branch:closed:has-children:has-siblings {
+    border-image: none;
+    image: none;
+    width: 0px;
+    height: 0px;
+    margin: 6px 8px;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 5px solid @textMuted@;
+}
+
+QTreeView::branch:open:has-children:has-siblings,
+QTreeView::branch:has-children:!has-siblings:open {
+    border-image: none;
+    image: none;
+    width: 0px;
+    height: 0px;
+    margin: 8px 6px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid @textMuted@;
+}
+
+QHeaderView::section {
+    background: @surface@;
+    color: @textMuted@;
+    border: none;
+    border-bottom: 1px solid @borderSubtle@;
+    border-right: 1px solid @borderSubtle@;
+    padding: @padHeader@;
+    font-weight: 600;
+}
+
+QHeaderView::section:last {
+    border-right: none;
+}
+
+/* ---------- Tabs (central library / review area) ---------- */
+
+QTabWidget::pane {
+    background: @canvas@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radius@px;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background: transparent;
+    color: @textMuted@;
+    padding: @padTab@;
+    margin-right: 2px;
+    border: none;
+    border-bottom: 2px solid transparent;
+}
+
+QTabBar::tab:selected {
+    color: @textPrimary@;
+    border-bottom: 2px solid @accent@;
+    font-weight: 600;
+}
+
+QTabBar::tab:hover:!selected {
+    color: @textPrimary@;
+}
+
+/* ---------- Toolbar ---------- */
+
+QToolBar {
+    background: @surface@;
+    border: none;
+    border-bottom: 1px solid @borderSubtle@;
+    padding: 4px 6px;
+    spacing: 4px;
+}
+
+QToolBar QLabel {
+    color: @textMuted@;
+    padding: 0 4px;
+}
+
+QToolButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: @radius@px;
+    padding: 4px 8px;
+    color: @textPrimary@;
+}
+
+QToolButton:hover {
+    background: @accentTintTool@;
+    border: 1px solid @borderSubtle@;
+}
+
+QToolButton:pressed {
+    background: @accentTintPressed@;
+}
+
+QToolButton:focus {
+    border: 1px solid @accent@;
+}
+
+QToolButton:disabled {
+    color: @textMuted@;
+}
+
+/* Toggle buttons that say which way something is shown (the Reference
+   Trees panel's Tree / Columns and Expand All): the one that's on is marked. */
+QToolButton[toggle="true"]:checked {
+    background: @selectedRow@;
+    border: 1px solid @accent@;
+}
+
+/* Filter chips (the To do bar over the photo grids, Review's two lists):
+   outlined while off, marked while on. */
+QToolButton[chip="true"] {
+    border: 1px solid @borderSubtle@;
+    border-radius: 11px;
+    padding: 2px 10px;
+}
+
+QToolButton[chip="true"]:checked {
+    background: @selectedRow@;
+    border: 1px solid @accent@;
+}
+
+QToolButton::menu-indicator {
+    subcontrol-position: right center;
+    subcontrol-origin: padding;
+    right: 2px;
+}
+
+/* ---------- Splitters ---------- */
+
+QSplitter::handle {
+    background: @borderSubtle@;
+}
+
+QSplitter::handle:horizontal {
+    width: 1px;
+    margin: 2px 0;
+}
+
+QSplitter::handle:vertical {
+    height: 1px;
+    margin: 0 2px;
+}
+
+QSplitter::handle:hover {
+    background: @accent@;
+}
+
+/* ---------- Status bar ---------- */
+
+QStatusBar {
+    background: @surface@;
+    border-top: 1px solid @borderSubtle@;
+    color: @textMuted@;
+}
+
+QStatusBar::item {
+    border: none;
+}
+
+/* ---------- Menus ---------- */
+
+QMenuBar {
+    background: @surface@;
+    color: @textPrimary@;
+    border-bottom: 1px solid @borderSubtle@;
+}
+
+QMenuBar::item {
+    background: transparent;
+    padding: @padMenuBar@;
+}
+
+QMenuBar::item:selected {
+    background: @selectedRow@;
+    border-radius: @radiusSmall@px;
+}
+
+QMenu {
+    background: @elevated@;
+    color: @textPrimary@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radius@px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: @padMenuItem@;
+    border-radius: @radiusSmall@px;
+}
+
+QMenu::item:selected {
+    background: @selectedRow@;
+    color: @textPrimary@;
+}
+
+QMenu::separator {
+    height: 1px;
+    background: @borderSubtle@;
+    margin: 4px 6px;
+}

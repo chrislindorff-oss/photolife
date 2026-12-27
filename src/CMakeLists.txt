@@ -395,14 +395,17 @@ qt_add_resources(photolife_core "photolife_guide"
         "${CMAKE_SOURCE_DIR}/resources/guide/organise.png"
 )
 
-# Application-wide QSS theme (see src/ui/Theme.cpp, which loads this at
-# ":/styles/theme.qss" and substitutes @token@ placeholders with the active
-# ThemeColors' hex values).
+# Application-wide QSS theme (see src/ui/ThemeManager.cpp, which loads
+# ":/styles/theme.qss", expands its @include lines from the other files here
+# and substitutes @token@ placeholders with the active theme's values).
 qt_add_resources(photolife_core "photolife_styles"
     PREFIX "/"
     BASE "${CMAKE_SOURCE_DIR}/resources"
     FILES
         "${CMAKE_SOURCE_DIR}/resources/styles/theme.qss"
+        "${CMAKE_SOURCE_DIR}/resources/styles/base.qss"
+        "${CMAKE_SOURCE_DIR}/resources/styles/views.qss"
+        "${CMAKE_SOURCE_DIR}/resources/styles/dialogs.qss"
 )
 
 # The app's icon, as PNGs (rendered from packaging/linux/photolife.svg by

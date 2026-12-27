@@ -1,0 +1,213 @@
+/* PhotoLife style sheet: base -- surfaces, text, buttons, inputs,
+ * scrollbars, tooltips. Included by theme.qss. */
+
+/* ---------- Base surfaces ---------- */
+
+QMainWindow, QDialog {
+    background: @canvas@;
+}
+
+QWidget {
+    color: @textPrimary@;
+}
+
+QMainWindow::separator {
+    background: @borderSubtle@;
+    width: 1px;
+    height: 1px;
+}
+
+/* ---------- Buttons ---------- */
+
+QPushButton {
+    background: @surface@;
+    color: @textPrimary@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radius@px;
+    padding: @padButton@;
+    min-height: @buttonMinHeight@px;
+}
+
+QPushButton:hover {
+    border-color: @accent@;
+}
+
+QPushButton:pressed {
+    background: @canvas@;
+}
+
+QPushButton:disabled {
+    color: @textMuted@;
+    border-color: @borderSubtle@;
+}
+
+/* A toggle that is on (e.g. the map's "Restrict to ... Locality") -- filled,
+   so on and off can't be mistaken for each other. */
+QPushButton:checked {
+    background: @accent@;
+    border-color: @accent@;
+    color: @accentText@;
+}
+
+QPushButton:checked:hover {
+    background: @accentHover@;
+}
+
+QPushButton:default {
+    background: @accent@;
+    border-color: @accent@;
+    color: @accentText@;
+    /* Not bold: Qt sizes a button from its normal-weight text, so a bold
+       label is clipped ("Import 6 File(s"). The fill marks it well enough. */
+}
+
+QPushButton:default:hover {
+    background: @accentHover@;
+}
+
+QPushButton:default:pressed {
+    background: @accentPressed@;
+}
+
+/* A default button that can't be pressed yet looks it: without this the
+   :default fill above wins over :disabled, and it looks ready to click. */
+QPushButton:default:disabled {
+    background: @surface@;
+    border-color: @borderSubtle@;
+    color: @textMuted@;
+}
+
+/* ---------- Inputs ---------- */
+
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+    background: @surface@;
+    color: @textPrimary@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radius@px;
+    padding: @padInput@;
+    selection-background-color: @selectedRow@;
+    selection-color: @textPrimary@;
+}
+
+QComboBox::drop-down {
+    border: none;
+    width: 20px;
+}
+
+QComboBox QAbstractItemView {
+    background: @elevated@;
+    border: 1px solid @borderSubtle@;
+    selection-background-color: @selectedRow@;
+    selection-color: @textPrimary@;
+    outline: none;
+}
+
+QCheckBox, QRadioButton {
+    color: @textPrimary@;
+    spacing: 6px;
+}
+
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 15px;
+    height: 15px;
+    border: 1px solid @indicatorBorder@;
+    border-radius: @radiusSmall@px;
+    background: @surface@;
+}
+
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {
+    background: @accent@;
+    border-color: @accent@;
+}
+
+/* Dark mode outlines a ticked box in white too (@indicatorBorder@ is the
+ * plain border colour in light mode, so this changes nothing there). */
+QCheckBox::indicator:checked:enabled, QRadioButton::indicator:checked:enabled {
+    border-color: @indicatorCheckedBorder@;
+}
+
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {
+    border-color: @indicatorDisabledBorder@;
+}
+
+/* ---------- Focus ----------
+ * Where the keyboard is, at a glance: a 2px accent ring. The padding drops
+ * by a pixel to make room, so nothing shifts as focus moves. */
+
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border: 2px solid @accent@;
+    padding: @padInputFocus@;
+}
+
+QPushButton:focus {
+    border: 2px solid @accent@;
+    padding: @padButtonFocus@;
+}
+
+/* A filled (default or on) button that has focus: ringed in the text
+   colour, as an accent ring wouldn't show against the accent fill. */
+QPushButton:default:focus, QPushButton:checked:focus {
+    border: 2px solid @textPrimary@;
+}
+
+QCheckBox::indicator:focus, QRadioButton::indicator:focus {
+    border: 2px solid @accent@;
+}
+
+QCheckBox::indicator:checked:focus, QRadioButton::indicator:checked:focus {
+    border: 2px solid @textPrimary@;
+}
+
+/* ---------- Scrollbars ---------- */
+
+QScrollBar:vertical {
+    background: transparent;
+    width: 11px;
+    margin: 2px;
+}
+
+QScrollBar::handle:vertical {
+    background: @borderSubtle@;
+    border-radius: 5px;
+    min-height: 24px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: @textMuted@;
+}
+
+QScrollBar:horizontal {
+    background: transparent;
+    height: 11px;
+    margin: 2px;
+}
+
+QScrollBar::handle:horizontal {
+    background: @borderSubtle@;
+    border-radius: 5px;
+    min-width: 24px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background: @textMuted@;
+}
+
+QScrollBar::add-line, QScrollBar::sub-line {
+    width: 0;
+    height: 0;
+    border: none;
+    background: none;
+}
+
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: none;
+}
+
+/* ---------- Tooltips ---------- */
+
+QToolTip {
+    background: @elevated@;
+    color: @textPrimary@;
+    border: 1px solid @borderSubtle@;
+    padding: 4px 6px;
+}
