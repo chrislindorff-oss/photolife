@@ -7,6 +7,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSet>
 #include <QStringList>
 #include <QVariant>
 
@@ -237,6 +238,164 @@ bool MatchReviewer::resetToPending(qint64 captureId)
     q.prepare(QStringLiteral("DELETE FROM capture_match WHERE capture_id = ?"));
     q.addBindValue(qlonglong(captureId));
     return q.exec() ? true : fail(q.lastError().text());
+}
+
+DecisionSnapshot MatchReviewer::snapshot(qint64 captureId) const
+{
+    DecisionSnapshot snap;
+    snap.captureId = captureId;
+    const CaptureInfo info = captureInfo(captureId);
+    if (!info.found)
+        return snap;
+    snap.found = true;
+    snap.folderId = info.folderId;
+
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName, false);
+    QSqlQuery m(db);
+    m.prepare(QStringLiteral(
+        "SELECT taxon_id, matched_rank, method, confidence, status, qualifier, note, "
+        "decided_by, decided_at, decided_name_text FROM capture_match WHERE capture_id = ? ORDER BY id"));
+    m.addBindValue(qlonglong(captureId));
+    if (m.exec()) {
+        while (m.next()) {
+            DecisionSnapshot::MatchRow row;
+            row.taxonId = m.value(0);
+            row.matchedRank = m.value(1);
+            row.method = m.value(2);
+            row.confidence = m.value(3);
+            row.status = m.value(4);
+            row.qualifier = m.value(5);
+            row.note = m.value(6);
+            row.decidedBy = m.value(7);
+            row.decidedAt = m.value(8);
+            row.decidedNameText = m.value(9);
+            snap.matches << row;
+        }
+    }
+
+    // The learned names a decision could write: Confirm's (the photo's name,
+    // or its folder's, everywhere) and Not a Taxon's (the folder's name, in
+    // that folder or everywhere) -- keyed exactly as they are written.
+    const QString confirmRaw = !info.nameText.isEmpty() ? info.nameText : info.folderName;
+    QList<QPair<QString, QString>> keys;
+    auto addKey = [&keys](const QString &raw, const QString &scope) {
+        if (raw.trimmed().isEmpty())
+            return;
+        const QPair<QString, QString> key{TaxonomyStore::foldName(raw), scope};
+        if (!keys.contains(key))
+            keys << key;
+    };
+    addKey(confirmRaw, QStringLiteral("global"));
+    addKey(info.folderName, info.folderPath);
+    addKey(info.folderName, QStringLiteral("global"));
+    for (const auto &[folded, scope] : keys) {
+        DecisionSnapshot::AliasRow alias;
+        alias.rawFolded = folded;
+        alias.scope = scope;
+        QSqlQuery a(db);
+        a.prepare(QStringLiteral(
+            "SELECT raw_text, taxon_id, not_a_taxon FROM name_alias WHERE raw_folded = ? AND scope = ?"));
+        a.addBindValue(folded);
+        a.addBindValue(scope);
+        if (a.exec() && a.next()) {
+            alias.existed = true;
+            alias.rawText = a.value(0);
+            alias.taxonId = a.value(1);
+            alias.notATaxon = a.value(2);
+        }
+        snap.aliases << alias;
+    }
+
+    QSqlQuery k(db);
+    k.prepare(QStringLiteral("SELECT kind FROM folder WHERE id = ?"));
+    k.addBindValue(info.folderId);
+    if (k.exec() && k.next())
+        snap.folderKind = k.value(0).toString();
+    return snap;
+}
+
+int MatchReviewer::restore(const QList<DecisionSnapshot> &snapshots)
+{
+    m_error.clear();
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName, false);
+    if (!db.transaction()) {
+        fail(db.lastError().text());
+        return 0;
+    }
+    auto failed = [this, &db](const QSqlQuery &q) {
+        const QString error = q.lastError().text();
+        db.rollback();
+        fail(error);
+        return 0;
+    };
+
+    int restored = 0;
+    QSet<QString> aliasesDone;
+    QSet<int> foldersDone;
+    for (const DecisionSnapshot &snap : snapshots) {
+        if (!snap.found)
+            continue;
+        QSqlQuery del(db);
+        del.prepare(QStringLiteral("DELETE FROM capture_match WHERE capture_id = ?"));
+        del.addBindValue(qlonglong(snap.captureId));
+        if (!del.exec())
+            return failed(del);
+        for (const DecisionSnapshot::MatchRow &row : snap.matches) {
+            QSqlQuery ins(db);
+            ins.prepare(QStringLiteral(
+                "INSERT INTO capture_match (capture_id, taxon_id, matched_rank, method, confidence, "
+                "status, qualifier, note, decided_by, decided_at, decided_name_text) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+            ins.addBindValue(qlonglong(snap.captureId));
+            for (const QVariant &v : {row.taxonId, row.matchedRank, row.method, row.confidence, row.status,
+                                      row.qualifier, row.note, row.decidedBy, row.decidedAt,
+                                      row.decidedNameText})
+                ins.addBindValue(v);
+            if (!ins.exec())
+                return failed(ins);
+        }
+
+        for (const DecisionSnapshot::AliasRow &alias : snap.aliases) {
+            const QString key = alias.rawFolded + QChar(0x1F) + alias.scope;
+            if (aliasesDone.contains(key))
+                continue;
+            aliasesDone.insert(key);
+            QSqlQuery q(db);
+            if (alias.existed) {
+                // Updated in place, so it keeps its id (and Match Library's
+                // record of the learned names reads as it did).
+                q.prepare(QStringLiteral(
+                    "UPDATE name_alias SET raw_text = ?, taxon_id = ?, not_a_taxon = ? "
+                    "WHERE raw_folded = ? AND scope = ?"));
+                q.addBindValue(alias.rawText);
+                q.addBindValue(alias.taxonId);
+                q.addBindValue(alias.notATaxon);
+            } else {
+                q.prepare(QStringLiteral("DELETE FROM name_alias WHERE raw_folded = ? AND scope = ?"));
+            }
+            q.addBindValue(alias.rawFolded);
+            q.addBindValue(alias.scope);
+            if (!q.exec())
+                return failed(q);
+        }
+
+        if (snap.folderId > 0 && !snap.folderKind.isEmpty() && !foldersDone.contains(snap.folderId)) {
+            foldersDone.insert(snap.folderId);
+            QSqlQuery fk(db);
+            fk.prepare(QStringLiteral("UPDATE folder SET kind = ? WHERE id = ?"));
+            fk.addBindValue(snap.folderKind);
+            fk.addBindValue(snap.folderId);
+            if (!fk.exec())
+                return failed(fk);
+        }
+        ++restored;
+    }
+
+    if (!db.commit()) {
+        fail(db.lastError().text());
+        return 0;
+    }
+    return restored;
 }
 
 int MatchReviewer::applyTaxonToFolder(int folderId, qint64 taxonInatId, bool recursive,

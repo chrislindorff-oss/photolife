@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QList>
 #include <QString>
+#include <QVariant>
 
 namespace pl::match {
 
@@ -8,6 +10,33 @@ namespace pl::match {
 // tagged decided_by='user' (which the engine then never overwrites) and learns
 // name_alias entries so the same oddity is not queued again.
 //
+// What a decision may change for one capture, read just before it is made,
+// so Undo can put it all back: the capture's match rows (the engine's guess
+// and its confidence), the learned names Confirm or Not a Taxon could write,
+// and the folder's kind.
+struct DecisionSnapshot
+{
+    struct MatchRow
+    {
+        QVariant taxonId; // taxon.id, not the iNat id
+        QVariant matchedRank, method, confidence, status, qualifier, note, decidedBy, decidedAt,
+            decidedNameText;
+    };
+    struct AliasRow
+    {
+        QString rawFolded;
+        QString scope;
+        bool existed = false;
+        QVariant rawText, taxonId, notATaxon;
+    };
+    qint64 captureId = 0;
+    bool found = false;
+    QList<MatchRow> matches;
+    QList<AliasRow> aliases;
+    int folderId = 0;
+    QString folderKind;
+};
+
 // Give it an open connection name; all calls run on the caller's thread.
 class MatchReviewer
 {
@@ -32,6 +61,14 @@ public:
 
     // Re-open a decided capture so the engine will reconsider it.
     bool resetToPending(qint64 captureId);
+
+    // Read what a decision on `captureId` could change (see DecisionSnapshot).
+    DecisionSnapshot snapshot(qint64 captureId) const;
+
+    // Put back what the snapshots recorded, in one transaction. Where several
+    // snapshots record the same learned name or folder, the first one -- the
+    // oldest state -- is the one put back. Returns the captures restored.
+    int restore(const QList<DecisionSnapshot> &snapshots);
 
     // For a decision MatchEngine reported as possibly stale (the file was
     // renamed since): keep it as it is, and record the current name so the

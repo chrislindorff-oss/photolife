@@ -4,6 +4,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QTemporaryDir>
 
 #include "db/Database.h"
@@ -37,6 +38,12 @@ private slots:
     void ignoreFolderTreeStagesEverything();
     void pgReassignLeavesExactlyOneLiveDecision();
 
+    void restoreAfterConfirmPutsBackTheGuessAndForgetsTheName();
+    void restoreAfterNotATaxonPutsBackTheFolder();
+    void restoreKeepsANameLearnedBefore();
+    void restoreRejectAndGenusOnly();
+    void restoreSeveralCapturesSharingAFolder();
+
 private:
     std::unique_ptr<Database> m_db;
     QTemporaryDir m_tmp;
@@ -45,6 +52,8 @@ private:
     qint64 captureId(const QString &likeBase);
     QString matchStatus(qint64 captureId);
     qint64 matchTaxonInat(qint64 captureId);
+    // Everything a decision could change, as text, to compare before and after.
+    QString state(const QList<qint64> &captureIds);
 };
 
 void TestMatchReviewer::init()
@@ -125,6 +134,34 @@ qint64 TestMatchReviewer::matchTaxonInat(qint64 cid)
     q.addBindValue(qlonglong(cid));
     q.exec();
     return q.next() ? q.value(0).toLongLong() : -1;
+}
+
+QString TestMatchReviewer::state(const QList<qint64> &captureIds)
+{
+    QSqlDatabase db = QSqlDatabase::database(m_db->connectionName(), false);
+    QStringList out;
+    auto dump = [&](const QString &sql) {
+        QSqlQuery q(db);
+        if (!q.exec(sql)) {
+            out << q.lastError().text();
+            return;
+        }
+        while (q.next()) {
+            QStringList row;
+            for (int i = 0; i < q.record().count(); ++i)
+                row << (q.value(i).isNull() ? QStringLiteral("NULL") : q.value(i).toString());
+            out << row.join(QLatin1Char('|'));
+        }
+    };
+    for (qint64 cid : captureIds)
+        dump(QStringLiteral("SELECT capture_id, taxon_id, matched_rank, method, confidence, status, qualifier, "
+                            "note, decided_by, decided_at, decided_name_text FROM capture_match "
+                            "WHERE capture_id = %1 ORDER BY taxon_id").arg(cid));
+    dump(QStringLiteral("SELECT id, raw_text, raw_folded, taxon_id, scope, not_a_taxon, created_at "
+                        "FROM name_alias ORDER BY id"));
+    dump(QStringLiteral("SELECT id, kind FROM folder ORDER BY id"));
+    out << MatchEngine::learnedFingerprint(m_db->connectionName());
+    return out.join(QLatin1Char('\n'));
 }
 
 void TestMatchReviewer::confirmLearnsAliasAndSurvivesReMatch()
@@ -314,6 +351,94 @@ void TestMatchReviewer::pgReassignLeavesExactlyOneLiveDecision()
     QVERIFY(taxon.exec());
     QVERIFY(taxon.next());
     QCOMPARE(taxon.value(0).toLongLong(), qint64(102));
+}
+
+void TestMatchReviewer::restoreAfterConfirmPutsBackTheGuessAndForgetsTheName()
+{
+    const qint64 cid = captureId(QStringLiteral("Caladenia carnea - Loc%"));
+    QVERIFY(cid > 0);
+    QCOMPARE(matchTaxonInat(cid), qint64(101));   // the engine's guess
+    const QString before = state({cid});
+
+    MatchReviewer reviewer(m_db->connectionName());
+    const DecisionSnapshot snap = reviewer.snapshot(cid);
+    QVERIFY(snap.found);
+    QVERIFY(!snap.matches.isEmpty());
+    QVERIFY(reviewer.confirm(cid, 102));
+    QVERIFY(state({cid}) != before);
+
+    QCOMPARE(reviewer.restore({snap}), 1);
+    QCOMPARE(state({cid}), before);
+    QCOMPARE(matchTaxonInat(cid), qint64(101));
+}
+
+void TestMatchReviewer::restoreAfterNotATaxonPutsBackTheFolder()
+{
+    const qint64 cid = captureId(QStringLiteral("x - Loc 3-1-2020%"));
+    QVERIFY(cid > 0);
+    const QString before = state({cid});
+
+    MatchReviewer reviewer(m_db->connectionName());
+    const DecisionSnapshot snap = reviewer.snapshot(cid);
+    QVERIFY(reviewer.markNotATaxon(cid, true));
+    QVERIFY(state({cid}) != before);
+
+    QCOMPARE(reviewer.restore({snap}), 1);
+    QCOMPARE(state({cid}), before);
+    QSqlQuery q(QSqlDatabase::database(m_db->connectionName(), false));
+    q.exec(QStringLiteral("SELECT COUNT(*) FROM name_alias WHERE raw_folded = 'thompson track brnp'"));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toInt(), 0);
+}
+
+void TestMatchReviewer::restoreKeepsANameLearnedBefore()
+{
+    const qint64 cid = captureId(QStringLiteral("Petalochilus mystery%"));
+    MatchReviewer reviewer(m_db->connectionName());
+    QVERIFY(reviewer.confirm(cid, 101));   // learns "petalochilus mystery" -> 101
+    const QString before = state({cid});
+
+    const DecisionSnapshot snap = reviewer.snapshot(cid);
+    QVERIFY(reviewer.confirm(cid, 102));   // the name now points at 102
+    QCOMPARE(reviewer.restore({snap}), 1);
+    QCOMPARE(state({cid}), before);       // back to 101, same row and id
+}
+
+void TestMatchReviewer::restoreRejectAndGenusOnly()
+{
+    const qint64 a = captureId(QStringLiteral("Caladenia carnea - Loc%"));
+    const qint64 b = captureId(QStringLiteral("Diuris sp - Loc%"));
+    QVERIFY(a > 0 && b > 0);
+    const QString before = state({a, b});
+
+    MatchReviewer reviewer(m_db->connectionName());
+    const DecisionSnapshot sa = reviewer.snapshot(a);
+    QVERIFY(reviewer.reject(a));
+    const DecisionSnapshot sb = reviewer.snapshot(b);
+    QVERIFY(reviewer.setGenusOnly(b, 200));
+    QCOMPARE(reviewer.restore({sb}), 1);
+    QCOMPARE(reviewer.restore({sa}), 1);
+    QCOMPARE(state({a, b}), before);
+}
+
+void TestMatchReviewer::restoreSeveralCapturesSharingAFolder()
+{
+    // Two photos in one folder, decided one after the other as Review does:
+    // the second's snapshot already holds the first's learned name, so the
+    // first snapshot's (older) state is the one put back.
+    const qint64 a = captureId(QStringLiteral("Caladenia carnea - Loc%"));
+    const qint64 b = captureId(QStringLiteral("Petalochilus mystery%"));
+    const QString before = state({a, b});
+
+    MatchReviewer reviewer(m_db->connectionName());
+    QList<DecisionSnapshot> snaps;
+    for (qint64 cid : {a, b}) {
+        snaps << reviewer.snapshot(cid);
+        QVERIFY(reviewer.markNotATaxon(cid, true));
+    }
+    QVERIFY(state({a, b}) != before);
+    QCOMPARE(reviewer.restore(snaps), 2);
+    QCOMPARE(state({a, b}), before);
 }
 
 QTEST_GUILESS_MAIN(TestMatchReviewer)
