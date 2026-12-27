@@ -164,6 +164,7 @@ qt_add_library(photolife_core STATIC
     ui/InatScopeWidgets.h   ui/InatScopeWidgets.cpp
     ui/InatToolsView.h      ui/InatToolsView.cpp
     ui/InatTokenGetter.h    ui/InatTokenGetter.cpp
+    ui/Icons.h ui/Icons.cpp
     ui/IdentifyPanel.h      ui/IdentifyPanel.cpp
     ui/IdentifyRunsDialog.h ui/IdentifyRunsDialog.cpp
     ui/TreeChangesDialog.h  ui/TreeChangesDialog.cpp
