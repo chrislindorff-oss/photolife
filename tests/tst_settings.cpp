@@ -22,6 +22,8 @@ private slots:
     void init();
     void cleanup() { Settings::setSecretStore(nullptr); }
     void watchedRootsRoundTrip();
+    void appearanceDefaultsAndRoundTrip();
+    void appearanceCarriesDarkModeOverAndRejectsNonsense();
     void settingsFileIsOwnerOnly();
     void databasePathDefaultsToAppData();
     void databasePathHonoursOverride();
@@ -69,6 +71,70 @@ void TestSettings::watchedRootsRoundTrip()
     writer.setWatchedRoots(roots);
 
     QCOMPARE(Settings().watchedRoots(), roots);
+}
+
+void TestSettings::appearanceDefaultsAndRoundTrip()
+{
+    // Nothing stored: System, forest, comfortable, 100%, matching the theme.
+    QCOMPARE(Settings().appearance(), AppearancePrefs{});
+
+    AppearancePrefs p;
+    p.themeMode = ThemeMode::Dark;
+    p.accent = AccentPreset::Custom;
+    p.customAccentHex = QStringLiteral("#12ab34");
+    p.density = Density::Compact;
+    p.fontScale = 1.25;
+    p.viewerCanvas = ViewerCanvasTone::NeutralGrey;
+    Settings().setAppearance(p);
+    const AppearancePrefs back = Settings().appearance();
+    QCOMPARE(back.themeMode, ThemeMode::Dark);
+    QCOMPARE(back.accent, AccentPreset::Custom);
+    QCOMPARE(back.customAccentHex, QStringLiteral("#12AB34"));
+    QCOMPARE(back.density, Density::Compact);
+    QCOMPARE(back.fontScale, 1.25);
+    QCOMPARE(back.viewerCanvas, ViewerCanvasTone::NeutralGrey);
+
+    Settings().setDarkModeEnabled(true);
+    Settings().resetAppearance();
+    QCOMPARE(Settings().appearance().themeMode, ThemeMode::Dark);   // from ui/darkMode, which stays
+    QCOMPARE(Settings().appearance().accent, AccentPreset::Forest);
+    QVERIFY(Settings().darkModeEnabled());
+}
+
+void TestSettings::appearanceCarriesDarkModeOverAndRejectsNonsense()
+{
+    // Dark Mode, set before there was a theme choice, carries over...
+    Settings().setDarkModeEnabled(true);
+    QCOMPARE(Settings().appearance().themeMode, ThemeMode::Dark);
+    Settings().setDarkModeEnabled(false);
+    QCOMPARE(Settings().appearance().themeMode, ThemeMode::Light);
+    // ...until the theme is chosen.
+    AppearancePrefs p;
+    p.themeMode = ThemeMode::System;
+    Settings().setAppearance(p);
+    QCOMPARE(Settings().appearance().themeMode, ThemeMode::System);
+
+    // Values written by hand (or by a newer build) that make no sense.
+    QSettings raw;
+    raw.setValue(QStringLiteral("ui/themeMode"), QStringLiteral("purple"));
+    raw.setValue(QStringLiteral("ui/accentPreset"), QStringLiteral("neon"));
+    raw.setValue(QStringLiteral("ui/customAccentHex"), QStringLiteral("not a colour"));
+    raw.setValue(QStringLiteral("ui/density"), QStringLiteral("tiny"));
+    raw.setValue(QStringLiteral("ui/fontScale"), 3.0);
+    raw.setValue(QStringLiteral("ui/viewerCanvasTone"), QStringLiteral("rainbow"));
+    raw.sync();
+    const AppearancePrefs read = Settings().appearance();
+    QCOMPARE(read.themeMode, ThemeMode::System);
+    QCOMPARE(read.accent, AccentPreset::Forest);
+    QVERIFY(read.customAccentHex.isEmpty());
+    QCOMPARE(read.density, Density::Comfortable);
+    QCOMPARE(read.fontScale, 1.25);   // the nearest offered
+    QCOMPARE(read.viewerCanvas, ViewerCanvasTone::MatchTheme);
+    QCOMPARE(appearance::snapFontScale(1.04), 1.0);
+    QCOMPARE(appearance::snapFontScale(0.5), 0.9);
+    QCOMPARE(appearance::snapFontScale(-1), 1.0);
+    QVERIFY(appearance::isValidHex(QStringLiteral("#A1b2C3")));
+    QVERIFY(!appearance::isValidHex(QStringLiteral("#A1B2C")));
 }
 
 void TestSettings::databasePathDefaultsToAppData()

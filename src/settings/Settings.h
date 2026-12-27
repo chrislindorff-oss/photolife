@@ -5,6 +5,7 @@
 #include "db/CatalogueDescriptor.h"
 #include "libsync/DriveConfig.h"
 #include "libsync/S3Config.h"
+#include "settings/Appearance.h"
 
 #include <QSettings>
 #include <QDateTime>
@@ -172,6 +173,17 @@ public:
     // default Light theme. Set from the View menu's "Dark Mode" toggle.
     bool darkModeEnabled() const;
     void setDarkModeEnabled(bool enabled);
+
+    // How PhotoLife looks (View > Appearance): ui/themeMode, ui/accentPreset,
+    // ui/customAccentHex, ui/density, ui/fontScale, ui/viewerCanvasTone.
+    // Unknown values read as the defaults and the text size snaps to one
+    // offered. Before ui/themeMode was first written, ui/darkMode says the
+    // theme (so a Dark Mode choice carries over); with neither, System.
+    // ui/darkMode itself is left to setDarkModeEnabled(), which older builds read.
+    AppearancePrefs appearance() const;
+    void setAppearance(const AppearancePrefs &prefs);
+    // Back to the defaults (ui/darkMode is left as it is).
+    void resetAppearance();
 
     // Whether the map draws the active reference tree's region outline. Set
     // from the View menu's "Show Tree Locality on Map" toggle; on by default.

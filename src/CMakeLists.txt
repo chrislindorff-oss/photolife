@@ -114,6 +114,7 @@ qt_add_library(photolife_core STATIC
     scan/LibraryWatcher.h   scan/LibraryWatcher.cpp
     scan/ScanService.h      scan/ScanService.cpp
     scan/ScanTypes.h
+    settings/Appearance.h   settings/Appearance.cpp
     settings/Settings.h     settings/Settings.cpp
     settings/SecretStore.h  settings/SecretStore.cpp
     sync/ChangeSummary.h    sync/ChangeSummary.cpp

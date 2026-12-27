@@ -30,6 +30,13 @@ constexpr auto kWindowGeometry = "ui/mainWindow/geometry";
 constexpr auto kWindowState = "ui/mainWindow/state";
 constexpr auto kCaptionFields = "ui/captureGrid/captionFields";
 constexpr auto kDarkMode = "ui/darkMode";
+constexpr auto kAppearanceVersion = "ui/appearanceVersion";
+constexpr auto kThemeMode = "ui/themeMode";
+constexpr auto kAccentPreset = "ui/accentPreset";
+constexpr auto kCustomAccentHex = "ui/customAccentHex";
+constexpr auto kDensity = "ui/density";
+constexpr auto kFontScale = "ui/fontScale";
+constexpr auto kViewerCanvasTone = "ui/viewerCanvasTone";
 constexpr auto kShowMapLocality = "ui/showMapLocality";
 constexpr auto kInatUsername = "inat/username";
 constexpr auto kInatApiToken = "inat/apiToken";
@@ -573,6 +580,45 @@ bool Settings::darkModeEnabled() const
 void Settings::setDarkModeEnabled(bool enabled)
 {
     m_settings.setValue(QLatin1String(kDarkMode), enabled);
+}
+
+AppearancePrefs Settings::appearance() const
+{
+    AppearancePrefs p;
+    if (m_settings.contains(QLatin1String(kThemeMode)))
+        p.themeMode = appearance::themeModeFrom(m_settings.value(QLatin1String(kThemeMode)).toString());
+    else if (m_settings.contains(QLatin1String(kDarkMode)))
+        p.themeMode = darkModeEnabled() ? ThemeMode::Dark : ThemeMode::Light;
+    p.accent = appearance::accentFrom(m_settings.value(QLatin1String(kAccentPreset)).toString());
+    const QString hex = m_settings.value(QLatin1String(kCustomAccentHex)).toString().trimmed();
+    p.customAccentHex = appearance::isValidHex(hex) ? hex.toUpper() : QString();
+    p.density = appearance::densityFrom(m_settings.value(QLatin1String(kDensity)).toString());
+    bool ok = false;
+    const double scale = m_settings.value(QLatin1String(kFontScale), 1.0).toDouble(&ok);
+    p.fontScale = appearance::snapFontScale(ok ? scale : 1.0);
+    p.viewerCanvas = appearance::viewerCanvasFrom(m_settings.value(QLatin1String(kViewerCanvasTone)).toString());
+    return p;
+}
+
+void Settings::setAppearance(const AppearancePrefs &p)
+{
+    m_settings.setValue(QLatin1String(kAppearanceVersion), appearance::kVersion);
+    m_settings.setValue(QLatin1String(kThemeMode), appearance::toString(p.themeMode));
+    m_settings.setValue(QLatin1String(kAccentPreset), appearance::toString(p.accent));
+    if (appearance::isValidHex(p.customAccentHex))
+        m_settings.setValue(QLatin1String(kCustomAccentHex), p.customAccentHex.trimmed().toUpper());
+    else
+        m_settings.remove(QLatin1String(kCustomAccentHex));
+    m_settings.setValue(QLatin1String(kDensity), appearance::toString(p.density));
+    m_settings.setValue(QLatin1String(kFontScale), appearance::snapFontScale(p.fontScale));
+    m_settings.setValue(QLatin1String(kViewerCanvasTone), appearance::toString(p.viewerCanvas));
+}
+
+void Settings::resetAppearance()
+{
+    for (const char *key : {kAppearanceVersion, kThemeMode, kAccentPreset, kCustomAccentHex, kDensity, kFontScale,
+                            kViewerCanvasTone})
+        m_settings.remove(QLatin1String(key));
 }
 
 bool Settings::missingShowsInfraspecific() const
