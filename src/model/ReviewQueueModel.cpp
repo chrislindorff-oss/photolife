@@ -3,6 +3,8 @@
 #include "db/Database.h"
 #include "thumb/ThumbnailCache.h"
 
+#include "ui/ThemeManager.h"
+
 #include <QPainter>
 #include <QPixmap>
 #include <QSqlDatabase>
@@ -21,7 +23,7 @@ QIcon makePlaceholder()
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 28));
+    p.setBrush(pl::ThemeManager::instance().colors().placeholder);   // shows on light and dark
     p.drawRoundedRect(pm.rect().adjusted(24, 24, -24, -24), 8, 8);
     return QIcon(pm);
 }
@@ -34,6 +36,12 @@ ReviewQueueModel::ReviewQueueModel(pl::Database &db, pl::thumb::ThumbnailCache &
 {
     connect(&m_thumbs, &pl::thumb::ThumbnailCache::ready,
             this, &ReviewQueueModel::onThumbnailReady);
+    // A theme change redraws the tiles still waiting for their photo.
+    connect(&pl::ThemeManager::instance(), &pl::ThemeManager::themeChanged, this, [this] {
+        m_placeholder = makePlaceholder();
+        if (const int rows = rowCount(); rows > 0)
+            emit dataChanged(index(0, 0), index(rows - 1, 0), {Qt::DecorationRole});
+    });
 }
 
 int ReviewQueueModel::rowCount(const QModelIndex &parent) const

@@ -7,6 +7,8 @@
 #include <QCoreApplication>
 #include "thumb/ThumbnailCache.h"
 
+#include "ui/ThemeManager.h"
+
 #include <QPainter>
 #include <QPixmap>
 #include <QSet>
@@ -37,7 +39,7 @@ QIcon makePlaceholder()
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 28));
+    p.setBrush(pl::ThemeManager::instance().colors().placeholder);   // shows on light and dark
     p.drawRoundedRect(pm.rect().adjusted(24, 24, -24, -24), 8, 8);
     p.end();
     return QIcon(pm);
@@ -92,6 +94,12 @@ CaptureListModel::CaptureListModel(pl::Database &db, pl::thumb::ThumbnailCache &
     Q_UNUSED(kMetaTypesRegistered);
     connect(&m_thumbs, &pl::thumb::ThumbnailCache::ready,
             this, &CaptureListModel::onThumbnailReady);
+    // A theme change redraws the tiles still waiting for their photo.
+    connect(&pl::ThemeManager::instance(), &pl::ThemeManager::themeChanged, this, [this] {
+        m_placeholder = makePlaceholder();
+        if (const int rows = rowCount(); rows > 0)
+            emit dataChanged(index(0, 0), index(rows - 1, 0), {Qt::DecorationRole});
+    });
 }
 
 CaptureListModel::~CaptureListModel()

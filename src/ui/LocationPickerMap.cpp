@@ -4,6 +4,7 @@
 #include "net/TileCache.h"
 #include "ui/MapTiles.h"
 #include "ui/Theme.h"
+#include "ui/ThemeManager.h"
 
 #include <QHelpEvent>
 #include <QLabel>
@@ -55,9 +56,11 @@ LocationPickerMap::LocationPickerMap(net::TileCache &streetTiles, net::TileCache
     m_attribution->setTextFormat(Qt::RichText);
     m_attribution->setText(mapAttribution(false));
     m_attribution->setOpenExternalLinks(true);
-    const QColor panel = themeColors(currentThemeVariant()).panel;
-    m_attribution->setStyleSheet(QStringLiteral("background-color: rgba(%1,%2,%3,190); padding: 2px 5px;")
-                                     .arg(panel.red()).arg(panel.green()).arg(panel.blue()));
+    followTheme(m_attribution, [label = m_attribution] {
+        const QColor panel = currentThemeColors().panel;
+        label->setStyleSheet(QStringLiteral("background-color: rgba(%1,%2,%3,190); padding: 2px 5px;")
+                                 .arg(panel.red()).arg(panel.green()).arg(panel.blue()));
+    });
     m_attribution->adjustSize();
 
     m_layers = new MapLayerSwitch(this);

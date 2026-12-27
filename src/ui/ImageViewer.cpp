@@ -2,6 +2,7 @@
 
 #include "raw/RawPreview.h"
 #include "ui/IdentifyPanel.h"
+#include "ui/ThemeManager.h"
 
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -37,9 +38,17 @@ class ImageCanvas : public QWidget
 public:
     explicit ImageCanvas(QWidget *parent) : QWidget(parent)
     {
-        setAutoFillBackground(true);
-        setBackgroundRole(QPalette::Dark);
+        setAttribute(Qt::WA_OpaquePaintEvent);   // paintEvent fills it all
         setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+    // The background behind the photo and the colour of messages on it
+    // (View > Appearance > Photo background).
+    void setTone(const QColor &background, const QColor &text)
+    {
+        m_background = background;
+        m_text = text;
+        update();
     }
 
     void setImage(const QImage &image)
@@ -84,8 +93,9 @@ protected:
     void paintEvent(QPaintEvent *event) override
     {
         QPainter p(this);
+        p.fillRect(event->rect(), m_background);
         if (m_image.isNull()) {
-            p.setPen(palette().color(QPalette::BrightText));
+            p.setPen(m_text);
             p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, m_message);
             return;
         }
@@ -119,6 +129,8 @@ private:
     mutable QImage m_reduced;
     QString m_message;
     double m_scale = 1.0;
+    QColor m_background = QColor(0x12, 0x14, 0x17);
+    QColor m_text = Qt::white;
 };
 
 ImageViewer::ImageViewer(QWidget *parent)
@@ -136,6 +148,11 @@ ImageViewer::ImageViewer(QWidget *parent)
     m_scroll->setWidgetResizable(false);
     m_scroll->setAlignment(Qt::AlignCenter);
     m_scroll->viewport()->installEventFilter(this);
+    applyTone();
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] {
+        applyTone();
+        updateRejectButton();
+    });
 
     m_caption = new QLabel(this);
     m_caption->setAlignment(Qt::AlignCenter);
@@ -349,6 +366,17 @@ void ImageViewer::updateIdentifyButton()
     m_identifyButton->setVisible(m_identify && !m_items.isEmpty() && m_items.at(m_index).canIdentify);
 }
 
+void ImageViewer::applyTone()
+{
+    const ThemeColors &c = ThemeManager::instance().colors();
+    m_image->setTone(c.viewerCanvas, c.viewerText);
+    // Round a photo smaller than the window, the same colour.
+    QPalette pal = m_scroll->viewport()->palette();
+    pal.setColor(QPalette::Window, c.viewerCanvas);
+    m_scroll->viewport()->setPalette(pal);
+    m_scroll->viewport()->setAutoFillBackground(true);
+}
+
 void ImageViewer::updateRejectButton()
 {
     if (m_items.isEmpty() || !m_items.at(m_index).canReject) {
@@ -357,7 +385,8 @@ void ImageViewer::updateRejectButton()
     }
     const bool rejected = m_items.at(m_index).rejected;
     m_reject->setText(rejected ? tr("✕ Rejected — R to keep") : tr("✕ Reject (R)"));
-    m_reject->setStyleSheet(rejected ? QStringLiteral("QPushButton { color: #c33; font-weight: bold; }")
+    m_reject->setStyleSheet(rejected ? QStringLiteral("QPushButton { color: %1; font-weight: bold; }")
+                                           .arg(ThemeManager::instance().colors().statusErr.name())
                                      : QString());
     m_reject->show();
 }

@@ -96,6 +96,7 @@ private:
     QToolButton *m_finish;
     QToolButton *m_retry;
     QToolButton *m_menuButton;
+    std::optional<ServerView> m_view;   // as last shown
 };
 
 } // namespace pl

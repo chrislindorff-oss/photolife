@@ -70,4 +70,13 @@ private:
     QColor m_platformWindow, m_platformText;   // the palette before ours, for System
 };
 
+// Runs `restyle` now, and again each time the theme changes for as long as
+// `context` lives: for colours put into style sheets or kept by a widget.
+template <typename Restyle>
+void followTheme(QObject *context, Restyle restyle)
+{
+    restyle();
+    QObject::connect(&ThemeManager::instance(), &ThemeManager::themeChanged, context, restyle);
+}
+
 } // namespace pl

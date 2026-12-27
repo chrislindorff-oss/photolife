@@ -1,6 +1,7 @@
 #include "ui/ServerBar.h"
 
 #include "ui/Theme.h"
+#include "ui/ThemeManager.h"
 
 #include <QApplication>
 #include <QHBoxLayout>
@@ -19,6 +20,10 @@ ServerBar::ServerBar(QMenu *serverMenu, QWidget *parent) : QWidget(parent)
     m_badge->setToolTip(tr("Shared catalogue status — click for details"));
     m_badge->setCursor(Qt::PointingHandCursor);
     connect(m_badge, &QToolButton::clicked, this, &ServerBar::statusRequested);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] {
+        if (m_view)
+            setView(*m_view);
+    });
 
     m_startEditing = button(tr("Start Editing"), tr("Take the edit lock so you can change the catalogue"));
     m_getLatest = button(tr("Get Latest"), tr("Check the server for a newer catalogue"));
@@ -122,6 +127,8 @@ QColor ServerBar::modeColor(const ServerView &v)
 
 void ServerBar::setView(const ServerView &v)
 {
+    if (!m_view || &v != &*m_view)
+        m_view = v;   // kept, to colour the badge again when the theme changes
     const QColor color = modeColor(v);
     const QString text = QStringLiteral("⬤  ") + modeText(v);
     QFont bold = m_badge->font();

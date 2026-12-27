@@ -1,6 +1,7 @@
 #include "ui/GettingStartedPanel.h"
 
 #include "ui/Theme.h"
+#include "ui/ThemeManager.h"
 
 #include <QCheckBox>
 #include <QDialog>
@@ -166,7 +167,7 @@ GettingStartedPanel::GettingStartedPanel(QWidget *parent) : QWidget(parent)
     outer->addWidget(scroll);
     setMinimumWidth(300);
 
-    updateCards();
+    followTheme(this, [this] { updateCards(); });   // the cards' colours are set in code
 }
 
 void GettingStartedPanel::buildCard(Step step, QVBoxLayout *into)

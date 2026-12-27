@@ -3,6 +3,7 @@
 #include "geo/WebMercator.h"
 #include "net/TileCache.h"
 #include "ui/Theme.h"
+#include "ui/ThemeManager.h"
 
 #include <QButtonGroup>
 #include <QHBoxLayout>
@@ -78,17 +79,19 @@ MapLayerSwitch::MapLayerSwitch(QWidget *parent)
     m_map->setChecked(true);
     connect(m_satellite, &QToolButton::toggled, this, &MapLayerSwitch::satelliteChanged);
 
-    const ThemeColors &theme = themeColors(currentThemeVariant());
-    const QColor panel = theme.panel;
     setObjectName(QStringLiteral("mapLayerSwitch"));
     setAttribute(Qt::WA_StyledBackground);
+    followTheme(this, [this] {
+    const ThemeColors &theme = currentThemeColors();
+    const QColor panel = theme.panel;
     setStyleSheet(QStringLiteral("#mapLayerSwitch { background-color: rgba(%1,%2,%3,215); border-radius: 5px; }"
                                  "#mapLayerSwitch QToolButton { border: none; border-radius: 4px; "
                                  "padding: 3px 9px; color: %4; background: transparent; }"
                                  "#mapLayerSwitch QToolButton:checked { background: %5; color: %6; "
                                  "font-weight: 600; }")
                       .arg(panel.red()).arg(panel.green()).arg(panel.blue())
-                      .arg(theme.text.name(), theme.primaryAccent.name(), panel.name()));
+                      .arg(theme.text.name(), theme.primaryAccent.name(), theme.accentText.name()));
+    });
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(3, 3, 3, 3);
     layout->setSpacing(2);

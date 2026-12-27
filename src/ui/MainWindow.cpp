@@ -117,6 +117,7 @@
 #include "ui/TaxonPickerDialog.h"
 #include "ui/TreeChangesDialog.h"
 #include "ui/Theme.h"
+#include "ui/ThemeManager.h"
 
 #include <QTimeZone>
 #include <QBuffer>
@@ -1101,6 +1102,8 @@ void MainWindow::buildMenus()
     buildHelpMenu(helpMenu);
     buildServerMenu(m_serverMenu);
     buildToolBar();                   // last: reuses actions from every menu above + m_filterCombo
+    // The catalogue badge's colour is set in code: again when the theme changes.
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &MainWindow::updateCatalogueCorner);
 
     // A local SQLite file doesn't have a meaningful "connected" state, so
     // this only appears for a shared Postgres catalogue -- and it checks
@@ -1110,6 +1113,14 @@ void MainWindow::buildMenus()
         == CatalogueDescriptor::Backend::Postgres) {
         m_pgStatusLabel = new QLabel(this);
         m_pgStatusLabel->setContentsMargins(0, 0, 8, 0);
+        connect(&ThemeManager::instance(), &ThemeManager::themeChanged, m_pgStatusLabel,
+                [label = m_pgStatusLabel] {
+                    const QVariant connected = label->property("pgConnected");
+                    if (connected.isValid())
+                        label->setStyleSheet(QStringLiteral("color: %1;").arg(
+                            (connected.toBool() ? currentThemeColors().positive : currentThemeColors().danger)
+                                .name()));
+                });
         menuBar()->setCornerWidget(m_pgStatusLabel, Qt::TopRightCorner);
 
         const CatalogueDescriptor descriptor = m_app.settings().catalogueDescriptor();
@@ -1124,11 +1135,11 @@ void MainWindow::buildMenus()
                     m_pgStatusLabel->setText(
                         connected ? tr("● Postgres Connected")
                                  : tr("● Postgres Disconnected"));
+                    m_pgStatusLabel->setProperty("pgConnected", connected);
                     m_pgStatusLabel->setStyleSheet(
                         QStringLiteral("color: %1;")
-                            .arg(connected
-                                     ? pl::themeColors(pl::currentThemeVariant()).positive.name()
-                                     : pl::themeColors(pl::currentThemeVariant()).danger.name()));
+                            .arg(connected ? currentThemeColors().positive.name()
+                                           : currentThemeColors().danger.name()));
                     m_pgStatusLabel->setToolTip(
                         connected ? tr("Connected to %1").arg(target)
                                  : tr("Lost connection to %1").arg(target));

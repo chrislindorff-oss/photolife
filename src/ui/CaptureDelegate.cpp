@@ -127,7 +127,7 @@ void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     if (index.data(model::CaptureListModel::IsBestShotRole).toBool()) {
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(QPen(QColor(0, 0, 0, 90), 0.8));
+        painter->setPen(QPen(theme.shadow, 0.8));
         painter->setBrush(theme.bestShotGold);
         painter->drawPolygon(makeStar(QRectF(r.left() + d + 4, r.top() - 1, 13, 13)));
         painter->restore();

@@ -5,6 +5,7 @@
 #include "net/PhotoCache.h"
 #include "scan/CaptureRenamer.h"
 #include "thumb/ThumbnailCache.h"
+#include "ui/Theme.h"
 
 #include <QAction>
 #include <QButtonGroup>
@@ -42,7 +43,7 @@ QPixmap placeholder()
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 28));
+    p.setBrush(currentThemeColors().placeholder);
     p.drawRoundedRect(pm.rect().adjusted(12, 12, -12, -12), 8, 8);
     p.end();
     return pm;

@@ -6,6 +6,8 @@
 #include <QDate>
 #include <QDateTime>
 #include <QFont>
+#include "ui/ThemeManager.h"
+
 #include <QPainter>
 #include <QPixmap>
 
@@ -24,7 +26,7 @@ QIcon makePlaceholder()
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 28));
+    p.setBrush(pl::ThemeManager::instance().colors().placeholder);   // shows on light and dark
     p.drawRoundedRect(pm.rect().adjusted(24, 24, -24, -24), 8, 8);
     p.end();
     return QIcon(pm);
@@ -36,6 +38,12 @@ LifeListModel::LifeListModel(thumb::ThumbnailCache &thumbs, QObject *parent)
     : QAbstractTableModel(parent), m_thumbs(thumbs), m_placeholder(makePlaceholder())
 {
     connect(&m_thumbs, &thumb::ThumbnailCache::ready, this, &LifeListModel::onThumbnailReady);
+    // A theme change redraws the tiles still waiting for their photo.
+    connect(&pl::ThemeManager::instance(), &pl::ThemeManager::themeChanged, this, [this] {
+        m_placeholder = makePlaceholder();
+        if (const int rows = rowCount(); rows > 0)
+            emit dataChanged(index(0, PhotoColumn), index(rows - 1, PhotoColumn), {Qt::DecorationRole});
+    });
 }
 
 void LifeListModel::setEntries(const QList<coverage::LifeListEntry> &entries)

@@ -13,6 +13,7 @@
 #include "ui/IdentifyPanel.h"
 #include "ui/ImageViewer.h"
 #include "ui/Theme.h"
+#include "ui/ThemeManager.h"
 
 #include <QFileInfo>
 
@@ -213,8 +214,9 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
 
     m_refCaption = new QLabel(this);
     m_refCaption->setWordWrap(true);
-    m_refCaption->setStyleSheet(
-        QStringLiteral("color: %1;").arg(pl::themeColors(pl::currentThemeVariant()).mutedText.name()));
+    pl::followTheme(m_refCaption, [label = m_refCaption] {
+        label->setStyleSheet(QStringLiteral("color: %1;").arg(pl::currentThemeColors().mutedText.name()));
+    });
 
     m_refDebounce = new QTimer(this);
     m_refDebounce->setSingleShot(true);

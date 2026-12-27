@@ -99,6 +99,8 @@ private:
     void updateCounter();
     void updateBestShotButton();
     void updateMapButton();
+    // The photo background and message colour, from the theme.
+    void applyTone();
     void updateRejectButton();
     void updateNameButton();
     void updateIdentifyButton();

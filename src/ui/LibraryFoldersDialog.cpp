@@ -3,6 +3,7 @@
 #include "app/Application.h"
 #include "db/Database.h"
 #include "scan/CatalogueMaintenance.h"
+#include "ui/Theme.h"
 #include "scan/LibraryWatcher.h"
 #include "settings/Settings.h"
 #include "scan/UnsortedFolders.h"
@@ -114,7 +115,7 @@ void LibraryFoldersDialog::reload()
 
         auto *statusItem = new QTableWidgetItem(exists ? tr("OK") : tr("Missing"));
         if (!exists)
-            statusItem->setForeground(Qt::red);
+            statusItem->setForeground(currentThemeColors().statusErr);
         m_table->setItem(row, 1, statusItem);
 
         m_table->setItem(row, 2, new QTableWidgetItem(QString::number(count)));

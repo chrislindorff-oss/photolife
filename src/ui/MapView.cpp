@@ -8,6 +8,7 @@
 #include "model/CaptureListModel.h"
 #include "net/TileCache.h"
 #include "ui/Theme.h"
+#include "ui/ThemeManager.h"
 
 #include <QFrame>
 #include <QHBoxLayout>
@@ -107,12 +108,12 @@ MapView::MapView(model::CaptureListModel &model, net::TileCache &streetTiles,
     m_attribution->setTextFormat(Qt::RichText);
     m_attribution->setText(mapAttribution(false));
     m_attribution->setOpenExternalLinks(true);
-    {
-        const QColor panel = pl::themeColors(pl::currentThemeVariant()).panel;
-        m_attribution->setStyleSheet(
+    pl::followTheme(m_attribution, [label = m_attribution] {
+        const QColor panel = pl::currentThemeColors().panel;
+        label->setStyleSheet(
             QStringLiteral("background-color: rgba(%1,%2,%3,190); padding: 2px 5px;")
                 .arg(panel.red()).arg(panel.green()).arg(panel.blue()));
-    }
+    });
     m_attribution->adjustSize();
 
     m_layers = new MapLayerSwitch(this);
@@ -129,14 +130,14 @@ MapView::MapView(model::CaptureListModel &model, net::TileCache &streetTiles,
 
     m_panel = new QFrame(this);
     m_panel->setObjectName(QStringLiteral("mapClusterPanel"));
-    {
-        const pl::ThemeColors &theme = pl::themeColors(pl::currentThemeVariant());
-        m_panel->setStyleSheet(
+    pl::followTheme(m_panel, [panel = m_panel] {
+        const pl::ThemeColors &theme = pl::currentThemeColors();
+        panel->setStyleSheet(
             QStringLiteral("#mapClusterPanel { background: %1; border: 1px solid %2; "
                            "border-radius: %3px; }")
                 .arg(theme.panel.name(), theme.border.name())
                 .arg(theme.radius));
-    }
+    });
     m_panelBack = new QToolButton(m_panel);
     m_panelBack->setText(tr("‹ All taxa"));
     m_panelBack->setAutoRaise(true);

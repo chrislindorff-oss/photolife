@@ -2,6 +2,7 @@
 
 #include "raw/RawPreview.h"
 #include "ui/Theme.h"
+#include "ui/ThemeManager.h"
 
 #include <QFutureWatcher>
 #include <QGridLayout>
@@ -75,9 +76,11 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
-        p.fillRect(rect(), QColor(20, 20, 20));
+        // The photo background chosen in View > Appearance.
+        const ThemeColors &tone = ThemeManager::instance().colors();
+        p.fillRect(rect(), tone.viewerCanvas);
         if (m_image.isNull()) {
-            p.setPen(QColor(200, 200, 200));
+            p.setPen(tone.viewerText);
             p.drawText(rect(), Qt::AlignCenter, m_loaded ? tr("Preview unavailable") : tr("Loading…"));
             return;
         }
@@ -137,6 +140,10 @@ CompareViewer::CompareViewer(const QVector<ImageViewer::Item> &items, const QLis
 {
     setWindowTitle(tr("Compare %n Photo(s)", nullptr, int(items.size())));
     setAttribute(Qt::WA_DeleteOnClose);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] {
+        for (ComparePane *pane : std::as_const(m_panes))
+            pane->update();
+    });
     auto *grid = new QGridLayout;
     grid->setSpacing(6);
     // Two or three in a row; four as two by two.
