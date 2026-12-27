@@ -190,6 +190,7 @@ qt_add_library(photolife_core STATIC
     ui/FeatureMode.h        ui/FeatureMode.cpp
     ui/InatPresencePage.h   ui/InatPresencePage.cpp
     ui/FlowLayout.h         ui/FlowLayout.cpp
+    ui/NavRail.h ui/NavRail.cpp
     ui/ServerBar.h          ui/ServerBar.cpp
     ui/ServerDialogs.h      ui/ServerDialogs.cpp
     ui/StatisticsPage.h     ui/StatisticsPage.cpp

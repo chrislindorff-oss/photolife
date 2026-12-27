@@ -117,6 +117,8 @@
 #include "ui/TaxonPickerDialog.h"
 #include "ui/TreeChangesDialog.h"
 #include "ui/AppearanceDialog.h"
+#include "ui/Icons.h"
+#include "ui/NavRail.h"
 #include "ui/Theme.h"
 #include "ui/ThemeManager.h"
 
@@ -898,7 +900,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
     // layout and the main-window layout later crashes (null raise()).
     if (m_coverageRefreshQueued)
         refreshCoverageNow();
-    buildCatalogueCorner();
+    buildCatalogueTile();
     setupSync();
     setFeatureMode(m_advancedFeatures, false);   // after setupSync(): it knows about server catalogues
 
@@ -1103,8 +1105,9 @@ void MainWindow::buildMenus()
     buildHelpMenu(helpMenu);
     buildServerMenu(m_serverMenu);
     buildToolBar();                   // last: reuses actions from every menu above + m_filterCombo
-    // The catalogue badge's colour is set in code: again when the theme changes.
-    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &MainWindow::updateCatalogueCorner);
+    buildNavRail();                   // the view actions, on the left edge
+    // The catalogue tile's dot colour comes from the theme: again when it changes.
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &MainWindow::updateCatalogueTile);
 
     // A local SQLite file doesn't have a meaningful "connected" state, so
     // this only appears for a shared Postgres catalogue -- and it checks
@@ -1112,39 +1115,20 @@ void MainWindow::buildMenus()
     // that's what the indicator needs to be honest about.
     if (Database::backendFor(m_app.database().connectionName())
         == CatalogueDescriptor::Backend::Postgres) {
-        m_pgStatusLabel = new QLabel(this);
-        m_pgStatusLabel->setContentsMargins(0, 0, 8, 0);
-        connect(&ThemeManager::instance(), &ThemeManager::themeChanged, m_pgStatusLabel,
-                [label = m_pgStatusLabel] {
-                    const QVariant connected = label->property("pgConnected");
-                    if (connected.isValid())
-                        label->setStyleSheet(QStringLiteral("color: %1;").arg(
-                            (connected.toBool() ? currentThemeColors().positive : currentThemeColors().danger)
-                                .name()));
-                });
-        menuBar()->setCornerWidget(m_pgStatusLabel, Qt::TopRightCorner);
-
+        // Shown by the catalogue tile at the rail's foot: its dot and tooltip.
         const CatalogueDescriptor descriptor = m_app.settings().catalogueDescriptor();
-        const QString target = QStringLiteral("%1@%2:%3/%4")
-                                    .arg(descriptor.pgUser, descriptor.pgHost)
-                                    .arg(descriptor.pgPort)
-                                    .arg(descriptor.pgDbName);
+        m_pgTarget = QStringLiteral("%1@%2:%3/%4")
+                         .arg(descriptor.pgUser, descriptor.pgHost)
+                         .arg(descriptor.pgPort)
+                         .arg(descriptor.pgDbName);
 
         m_pgMonitor = new PostgresConnectionMonitor(m_app.database().connectionName(), this);
-        connect(m_pgMonitor, &PostgresConnectionMonitor::connectedChanged, this,
-                [this, target](bool connected) {
-                    m_pgStatusLabel->setText(
-                        connected ? tr("● Postgres Connected")
-                                 : tr("● Postgres Disconnected"));
-                    m_pgStatusLabel->setProperty("pgConnected", connected);
-                    m_pgStatusLabel->setStyleSheet(
-                        QStringLiteral("color: %1;")
-                            .arg(connected ? currentThemeColors().positive.name()
-                                           : currentThemeColors().danger.name()));
-                    m_pgStatusLabel->setToolTip(
-                        connected ? tr("Connected to %1").arg(target)
-                                 : tr("Lost connection to %1").arg(target));
-                });
+        connect(m_pgMonitor, &PostgresConnectionMonitor::connectedChanged, this, [this](bool connected) {
+            m_pgConnected = connected;
+            updateCatalogueTile();
+            if (m_navRail)   // on a Postgres catalogue the tile shows, Basic or not
+                m_navRail->setCatalogueVisible(true);
+        });
         m_pgMonitor->start();
     }
 }
@@ -1670,6 +1654,7 @@ void MainWindow::buildHelpMenu(QMenu *helpMenu)
 void MainWindow::buildToolBar()
 {
     QToolBar *toolbar = addToolBar(tr("Library"));
+    m_mainToolBar = toolbar;
     toolbar->setObjectName(QStringLiteral("libraryToolBar"));
     toolbar->setMovable(false);
     toolbar->addAction(m_addFolderAction);
@@ -1679,11 +1664,6 @@ void MainWindow::buildToolBar()
     toolbar->addSeparator();
     toolbar->addAction(m_matchAction);
 
-    toolbar->addSeparator();
-    toolbar->addAction(m_viewTreeAction);
-    toolbar->addAction(m_viewLibraryAction);
-    toolbar->addAction(m_viewReviewAction);
-    toolbar->addAction(m_viewInatAction);
 
     toolbar->addSeparator();
     toolbar->addWidget(new QLabel(tr("Show: "), toolbar));
@@ -1732,7 +1712,7 @@ void MainWindow::buildToolBar()
         m_librarySearch->setFocus();
         m_librarySearch->selectAll();
     });
-    toolbar->addWidget(m_librarySearch);
+    m_searchAction = toolbar->addWidget(m_librarySearch);
 }
 
 void MainWindow::buildReferenceTreeDock()
@@ -3045,8 +3025,8 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
     const bool server = m_app.settings().syncEnabled();
     m_switchCatalogueAction->setVisible(advancedFeatures || server);
     m_manageCataloguesAction->setVisible(advancedFeatures || server);
-    if (m_catalogueCorner)   // the catalogue switcher and Local badge
-        m_catalogueCorner->setVisible(advancedFeatures || server);
+    if (m_navRail)   // the catalogue tile: which catalogue, and a way to switch
+        m_navRail->setCatalogueVisible(advancedFeatures || server || m_pgConnected.has_value());
     for (QWidget *page : {static_cast<QWidget *>(m_targetsPage), m_untreedPage}) {
         if (const int i = m_tabs->indexOf(page); i >= 0)
             m_tabs->setTabVisible(i, advancedFeatures);
@@ -7796,6 +7776,9 @@ void MainWindow::buildGuideDock()
     m_guideDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     addDockWidget(Qt::RightDockWidgetArea, m_guideDock);
     m_guideDock->hide();
+    // Opened and closed from the rail's foot too.
+    m_guideDock->toggleViewAction()->setToolTip(tr("Show or hide the Getting Started guide"));
+    m_navRail->addFootToggle(m_guideDock->toggleViewAction(), icons::Id::Guide, tr("Guide"));
     m_guide->setShowAtStartup(m_app.settings().guideShowAtStartup());
 
     m_guideRefresh = new QTimer(this);
@@ -8060,7 +8043,7 @@ void MainWindow::applyServerSettings(const Settings::CatalogueProfile &before)
     m_serverView.server = tr("%1 on %2").arg(server.pgDbName, server.pgHost);
     m_serverView.me = m_app.syncService().config().identity;
     updateSyncStatus();
-    updateCatalogueCorner();
+    updateCatalogueTile();
     statusBar()->showMessage(tr("Server settings saved."), 6000);
     if (photoStoreChanged
         && QMessageBox::question(
@@ -8072,18 +8055,22 @@ void MainWindow::applyServerSettings(const Settings::CatalogueProfile &before)
         runPhotoSync(libsync::PhotoSyncService::Mode::Both, true);
 }
 
-void MainWindow::buildCatalogueCorner()
+void MainWindow::buildNavRail()
 {
-    m_catalogueCorner = new QWidget(this);
-    auto *layout = new QHBoxLayout(m_catalogueCorner);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(6);
+    m_navRail = new NavRail(this);
+    addToolBar(Qt::LeftToolBarArea, m_navRail);
+    m_navRail->addView(m_viewTreeAction, icons::Id::Tree, tr("Tree"));
+    m_navRail->addView(m_viewLibraryAction, icons::Id::Library, tr("Library"));
+    m_navRail->addView(m_viewReviewAction, icons::Id::Review, tr("Review"));
+    m_navRail->addView(m_viewInatAction, icons::Id::Inat, tr("iNat"));
+    m_navRail->addView(m_viewOrganiseAction, icons::Id::Organise, tr("Organise"));
+    m_navRail->setCatalogueVisible(false);   // until buildCatalogueTile() and setFeatureMode()
+}
 
-    m_catalogueSwitcher = new QToolButton(m_catalogueCorner);
-    m_catalogueSwitcher->setAutoRaise(true);
-    m_catalogueSwitcher->setPopupMode(QToolButton::InstantPopup);
-    m_catalogueSwitcher->setToolTip(tr("Which catalogue is open. Click to switch catalogue."));
-    auto *menu = new QMenu(m_catalogueSwitcher);
+void MainWindow::buildCatalogueTile()
+{
+    CatalogueTile *tile = m_navRail->catalogueTile();
+    auto *menu = new QMenu(tile);
     connect(menu, &QMenu::aboutToShow, this, [this, menu] {
         menu->clear();
         const QString active = m_app.settings().activeProfile().id;
@@ -8095,36 +8082,39 @@ void MainWindow::buildCatalogueCorner()
         }
         menu->addSeparator();
         menu->addAction(tr("Manage Catalogues…"), this, &MainWindow::showCatalogueSettings);
+        if (m_serverBar)
+            menu->addAction(tr("Server Status…"), this, &MainWindow::showServerStatus);
     });
-    m_catalogueSwitcher->setMenu(menu);
-    layout->addWidget(m_catalogueSwitcher);
+    tile->setMenu(menu);
 
-    if (!m_app.settings().syncEnabled()) {
-        m_localBadge = new QLabel(m_catalogueCorner);
-        m_localBadge->setToolTip(tr("Your own catalogue on this computer — not shared, never "
-                                    "synced."));
-        layout->addWidget(m_localBadge);
+    if (!m_app.settings().syncEnabled())
         setWindowTitle(tr("%1 — Local catalogue").arg(QString::fromLatin1(kDisplayName)));
-    }
-    menuBar()->setCornerWidget(m_catalogueCorner, Qt::TopRightCorner);
-    updateCatalogueCorner();
+    updateCatalogueTile();
 }
 
-void MainWindow::updateCatalogueCorner()
+void MainWindow::updateCatalogueTile()
 {
-    if (!m_catalogueCorner)
+    if (!m_navRail)
         return;
+    const ThemeColors &t = currentThemeColors();
     const Settings::CatalogueProfile p = m_app.settings().activeProfile();
-    m_catalogueSwitcher->setText(p.server ? tr("Server: %1").arg(p.name) : tr("Local catalogue"));
-    if (m_localBadge) {
-        const QColor c = themeColors(currentThemeVariant()).secondaryAccent;
-        m_localBadge->setText(QStringLiteral("⬤  ") + tr("LOCAL CATALOGUE"));
-        m_localBadge->setStyleSheet(QStringLiteral(
-            "QLabel { color: %1; font-weight: 600; border: 1px solid %1; border-radius: 9px; "
-            "padding: 1px 10px; margin-right: 6px; }")
-                                        .arg(c.name()));
+    QColor dot = t.secondaryAccent;
+    QString tooltip;
+    if (p.server) {
+        dot = m_serverBar ? ServerBar::modeColor(m_serverView) : t.mutedText;
+        tooltip = tr("Server catalogue: %1").arg(p.name);
+        if (m_serverBar)
+            tooltip += QLatin1Char('\n') + ServerBar::modeText(m_serverView);
+    } else {
+        tooltip = tr("LOCAL CATALOGUE — your own catalogue on this computer, not shared, never synced.");
     }
-    m_catalogueCorner->adjustSize();
+    if (m_pgConnected) {
+        dot = *m_pgConnected ? t.positive : t.danger;
+        tooltip += QLatin1Char('\n') + (*m_pgConnected ? tr("Postgres connected to %1").arg(m_pgTarget)
+                                                       : tr("Postgres: lost connection to %1").arg(m_pgTarget));
+    }
+    tooltip += QLatin1Char('\n') + tr("Click to switch catalogue.");
+    m_navRail->catalogueTile()->setCatalogue(p.server, p.server ? p.name : tr("Local"), dot, tooltip);
 }
 
 void MainWindow::switchToCatalogue(const QString &id)
@@ -8338,8 +8328,11 @@ void MainWindow::setupSync()
             m_serverView.localVersion = q.value(0).toLongLong();
     }
 
-    m_serverBar = new ServerBar(m_serverMenu, m_catalogueCorner);
-    m_catalogueCorner->layout()->addWidget(m_serverBar);
+    // Its buttons sit at the right of the tool bar; its state shows on the
+    // rail's catalogue tile, so its own badge is hidden.
+    m_serverBar = new ServerBar(m_serverMenu, this);
+    m_serverBar->setBadgeVisible(false);
+    m_mainToolBar->insertWidget(m_searchAction, m_serverBar);
     connect(m_serverBar, &ServerBar::statusRequested, this, &MainWindow::showServerStatus);
     connect(m_serverBar, &ServerBar::startEditingRequested, this, [this] { startEditing(); });
     connect(m_serverBar, &ServerBar::getLatestRequested, this, [this] { runSync(Op::Check, true); });
@@ -8354,6 +8347,7 @@ void MainWindow::setupSync()
                 m_serverView.runningPhase = phase;
                 if (m_serverBar)
                     m_serverBar->setView(m_serverView);
+                updateCatalogueTile();
                 if (m_syncUserInitiated)
                     updateTaskProgress(withWaitNote(phase, catalogueSyncNote()), done, total);
             });
@@ -9353,6 +9347,7 @@ void MainWindow::updateSyncStatus()
     v.backups = int(m_app.syncService().backups().size());
     v.libraryRoot = m_app.settings().libraryRoot();
     m_serverBar->setView(v);
+    updateCatalogueTile();
     if (m_statusDialog)
         m_statusDialog->setView(v);
 

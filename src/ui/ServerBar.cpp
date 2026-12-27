@@ -58,6 +58,11 @@ ServerBar::ServerBar(QMenu *serverMenu, QWidget *parent) : QWidget(parent)
     layout->addWidget(m_menuButton);
 }
 
+void ServerBar::setBadgeVisible(bool visible)
+{
+    m_badge->setVisible(visible);
+}
+
 QToolButton *ServerBar::button(const QString &text, const QString &tip)
 {
     auto *b = new QToolButton(this);
@@ -159,17 +164,20 @@ void ServerBar::setView(const ServerView &v)
     m_getLatest->setFont(v.newerAvailable() ? bold : font());
     m_sync->setFont(v.pending() > 0 ? bold : font());
 
-    // The menu bar only lays out its corner widget when it's resized: nudge
-    // it, so a longer badge or another button isn't clipped.
-    adjustSize();
-    for (QWidget *w = parentWidget(); w; w = w->parentWidget()) {
-        if (w->parentWidget())
+    // A menu bar only lays out its corner widget when it's resized: when
+    // in one, nudge it, so a longer badge or another button isn't clipped.
+    // (Elsewhere -- a tool bar -- the layout follows by itself.)
+    QMenuBar *bar = nullptr;
+    for (QWidget *w = parentWidget(); w && !bar; w = w->parentWidget())
+        bar = qobject_cast<QMenuBar *>(w);
+    if (bar) {
+        adjustSize();
+        for (QWidget *w = parentWidget(); w && w != bar; w = w->parentWidget())
             w->adjustSize();
-        if (auto *bar = qobject_cast<QMenuBar *>(w)) {
-            QResizeEvent resize(bar->size(), bar->size());
-            QApplication::sendEvent(bar, &resize);
-            break;
-        }
+        QResizeEvent resize(bar->size(), bar->size());
+        QApplication::sendEvent(bar, &resize);
+    } else {
+        updateGeometry();
     }
 }
 

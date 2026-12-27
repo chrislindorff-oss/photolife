@@ -24,6 +24,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <optional>
 
 class QCheckBox;
 class QLabel;
@@ -56,6 +57,7 @@ class PlacePicker;
 class TargetsPage;
 
 class ActivityLogDialog;
+class NavRail;
 class AppearanceDialog;
 class ReviewChangesDialog;
 class ServerStatusDialog;
@@ -330,10 +332,11 @@ private:
     // Finish Editing first when leaving a server catalogue mid-edit.
     void switchToCatalogue(const QString &id);
     void editServerSettings();
-    // The top-right corner: the catalogue switcher, then the LOCAL badge or
-    // the ServerBar.
-    void buildCatalogueCorner();
-    void updateCatalogueCorner();
+    // The rail's left edge: a button per view (buildNavRail()), and at its
+    // foot the catalogue tile -- which catalogue, its state, a menu to switch.
+    void buildNavRail();
+    void buildCatalogueTile();
+    void updateCatalogueTile();
     // Counts the unsent changes again, a moment after edits (local only).
     void scheduleChangesCount();
     // "Send these changes?" -- true to go ahead.
@@ -541,8 +544,9 @@ private:
     QAction *m_manageCataloguesAction = nullptr;   // likewise
     QWidget *m_untreedPage = nullptr;              // the Not in Any Tree tab
     bool m_advancedFeatures = true;
-    QLabel *m_pgStatusLabel = nullptr;
     PostgresConnectionMonitor *m_pgMonitor = nullptr;
+    std::optional<bool> m_pgConnected;   // a Postgres catalogue: connected or not (set once known)
+    QString m_pgTarget;                  // ...user@host:port/db
 
     model::CaptureListModel *m_taxonModel = nullptr;
     QListView *m_taxonGrid = nullptr;
@@ -656,9 +660,9 @@ private:
     bool m_closeConfirmed = false;   // ...which has now finished
     bool m_syncSetupRunning = false; // setUpSharedCatalogue() handles its own results
     QString m_switchAfterSync;       // a catalogue to open once Finish Editing is done
-    QWidget *m_catalogueCorner = nullptr;
-    QToolButton *m_catalogueSwitcher = nullptr;
-    QLabel *m_localBadge = nullptr;
+    NavRail *m_navRail = nullptr;
+    QToolBar *m_mainToolBar = nullptr;   // the tool bar along the top
+    QAction *m_searchAction = nullptr;   // ...its library search box, always at its right end
     QAction *m_scanAction = nullptr;
     QAction *m_cancelAction = nullptr;
     QAction *m_addFolderAction = nullptr;

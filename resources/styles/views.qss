@@ -214,6 +214,48 @@ QToolButton::menu-indicator {
     right: 2px;
 }
 
+/* ---------- Nav rail (the views, down the left edge) ---------- */
+
+QToolBar#navRail {
+    background: @surface@;
+    border: none;
+    border-right: 1px solid @borderSubtle@;
+    padding: 6px 4px;
+    spacing: 2px;
+}
+
+QToolBar#navRail QToolButton {
+    min-width: 62px;
+    max-width: 62px;
+    padding: 7px 2px 6px 2px;
+    border: 1px solid transparent;
+    border-radius: @radius@px;
+    color: @textMuted@;
+    background: transparent;
+}
+
+QToolBar#navRail QToolButton:hover {
+    background: @accentTintTool@;
+    color: @textPrimary@;
+}
+
+/* The view you're in: filled, with an accent edge, in the text colour. */
+QToolBar#navRail QToolButton:checked {
+    background: @selectedRow@;
+    border-left: 3px solid @accent@;
+    color: @textPrimary@;
+    font-weight: 600;
+}
+
+QToolBar#navRail QToolButton:focus {
+    border: 2px solid @accent@;
+}
+
+QToolBar#navRail QToolButton::menu-indicator {
+    image: none;
+    width: 0;
+}
+
 /* ---------- Splitters ---------- */
 
 QSplitter::handle {

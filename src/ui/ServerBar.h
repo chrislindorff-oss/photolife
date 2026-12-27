@@ -53,10 +53,9 @@ struct ServerView
     int pending() const { return changes ? changes->totalRows : 0; }
 };
 
-// The shared-catalogue control strip in the menu bar's top-right corner: a
-// coloured badge saying what mode this computer is in (click it for the
-// Server Status window), the buttons that make sense in that mode, and a
-// menu button with every server command.
+// The shared-catalogue control strip: a coloured badge saying what mode
+// this computer is in (click it for the Server Status window), the buttons
+// that make sense in that mode, and a menu button with every server command.
 class ServerBar : public QWidget
 {
     Q_OBJECT
@@ -65,6 +64,8 @@ public:
     ServerBar(QMenu *serverMenu, QWidget *parent = nullptr);
 
     void setView(const ServerView &view);
+    // The coloured mode badge (hidden where something else shows the mode).
+    void setBadgeVisible(bool visible);
 
     // The badge's wording and colour for a view -- shared with the title and
     // the Server Status window.
