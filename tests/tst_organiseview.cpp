@@ -19,6 +19,7 @@
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QToolButton>
 #include <QtTest>
 
@@ -152,6 +153,33 @@ private slots:
         auto *pages = view.findChildren<QStackedWidget *>().first();
         QCOMPARE(pages->currentIndex(), int(Stage::Locate));
         QCOMPARE(list->currentIndex().row(), row);
+
+        // Organise (the rejects into Rejects): the Organise stage is ticked
+        // and Undo puts them back. The questions are answered for us.
+        const auto answer = [](const QString &button) {
+            QTimer::singleShot(200, [button] {
+                QWidget *modal = QApplication::activeModalWidget();
+                if (!modal)
+                    return;
+                for (QAbstractButton *b : modal->findChildren<QAbstractButton *>()) {
+                    if (b->text() == button) {
+                        b->click();
+                        return;
+                    }
+                }
+            });
+        };
+        QVERIFY(!stepper->buttonFor(Stage::Organise)->isDone());
+        answer(QStringLiteral("Organise"));
+        view.commit();
+        QTRY_COMPARE(list->model()->rowCount(), 3);   // the three rejects moved out
+        QTRY_VERIFY(stepper->buttonFor(Stage::Organise)->isDone());
+        QVERIFY(QDir(folder).exists(QStringLiteral("Rejects")));
+        answer(QStringLiteral("Put Them All Back"));
+        view.undoLast();
+        QTRY_COMPARE(list->model()->rowCount(), 6);
+        QTRY_VERIFY(!stepper->buttonFor(Stage::Organise)->isDone());
+        QVERIFY(stepper->buttonFor(Stage::NameCull)->summary().contains(QStringLiteral("3 reject")));
 
         // SHOT_OUT=<dir>: the grid, to look at.
         const QString out = qEnvironmentVariable("SHOT_OUT");
