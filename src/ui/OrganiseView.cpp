@@ -10,6 +10,7 @@
 #include "settings/Settings.h"
 #include "thumb/ThumbnailCache.h"
 #include "ui/ImageViewer.h"
+#include "ui/OrganiseInspector.h"
 #include "ui/OrganiseStepper.h"
 #include "scan/FileScanner.h"
 #include "organise/Sharpness.h"
@@ -913,9 +914,14 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
     m_photoColumn->addWidget(m_position);
     m_photoColumn->addWidget(m_preview, 1);
     m_photoColumn->addWidget(m_previewCaption);
+    m_inspector = new OrganiseInspector(this);
+    connect(m_inspector, &OrganiseInspector::actionRequested, this,
+            [this](OrganiseInspector::Action action) { runInspectorAction(int(action)); });
+    connect(m_list->selectionModel(), &QItemSelectionModel::selectionChanged, this, &OrganiseView::updateInspector);
     auto *body = new QHBoxLayout;
     body->setContentsMargins(0, 0, 0, 0);
     body->addLayout(m_photoColumn, 1);
+    body->addWidget(m_inspector);
 
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(slim);
@@ -1277,6 +1283,7 @@ void OrganiseView::updatePosition()
 void OrganiseView::updatePreview()
 {
     updatePosition();
+    updateInspector();
     if (!m_filmstrip)
         return;
     const int row = m_list->currentIndex().row();
@@ -1366,6 +1373,7 @@ void OrganiseView::setAdvanced(bool advanced)
 {
     m_advanced = advanced;
     m_identifyRunsButton->setVisible(advanced);
+    m_inspector->setAdvanced(advanced);
     m_keyChips->setKeys(keysFor(m_stepper->stage(), advanced));
     if (m_keys)
         m_keys->close();   // made again, with or without Identify, when next asked for
@@ -1998,6 +2006,7 @@ void OrganiseView::updateBursts()
             m_model->sharpest.insert(best);
     }
     m_model->allChanged();
+    updateInspector();   // a burst, or the sharpest of one
     scoreSharpness();
 }
 
@@ -2242,6 +2251,76 @@ void OrganiseView::showKeys()
     }
     m_keys->show();
     m_keys->raise();
+}
+
+void OrganiseView::updateInspector()
+{
+    InspectorPhoto p;
+    const int row = m_list->currentIndex().row();
+    if (row >= 0 && row < m_session.count()) {
+        const organise::Item &it = m_session.items().at(row);
+        p.valid = true;
+        p.selected = std::max(1, int(m_list->selectionModel()->selectedIndexes().size()));
+        p.fileName = it.baseName;
+        p.kinds = it.kinds.join(QLatin1Char('+'));
+        p.taken = it.taken;
+        p.takenFromExif = it.takenFromExif;
+        p.runName = m_session.runName(row);
+        p.namedHere = !m_session.nameAt(row).isEmpty();
+        p.unsure = m_session.isUnsure(row);
+        p.notes = m_session.notesAt(row).isEmpty() ? QString() : m_session.notesAt(row).summary();
+        p.place = m_model->places.value(placeKey(it));   // when it's been looked up
+        p.latitude = it.latitude;
+        p.longitude = it.longitude;
+        p.rejected = m_session.isRejected(row);
+        p.best = m_session.isBest(row);
+        p.namingEnd = m_session.isNamingEndAt(row);
+        p.inBurst = m_model->burstPosition.contains(row);
+        p.sharpest = m_model->sharpest.contains(row);
+    }
+    m_inspector->setPhoto(p);
+}
+
+void OrganiseView::runInspectorAction(int action)
+{
+    // Just what the key does.
+    using Action = OrganiseInspector::Action;
+    const int row = m_list->currentIndex().row();
+    switch (Action(action)) {
+    case Action::Name:
+        nameAt(row);
+        break;
+    case Action::Identify:
+        if (m_advanced)
+            nameAt(row, true);
+        break;
+    case Action::Reject:
+        // R for the photo in focus (and on to the next); Delete for a selection.
+        if (m_list->selectionModel()->selectedIndexes().size() > 1)
+            toggleRejected();
+        else if (row >= 0)
+            toggleRejected(row);
+        break;
+    case Action::Best:
+        toggleBest();
+        break;
+    case Action::EndOfRun:
+        toggleNamingEnd(row);
+        break;
+    case Action::NotSure:
+        toggleUnsure(row);
+        break;
+    case Action::SetLocation:
+        setLocationOnMap();
+        break;
+    case Action::Notes:
+        editNotes(row);
+        break;
+    case Action::FullSize:
+        showFullSize(row);
+        break;
+    }
+    m_list->setFocus();   // so the next key goes to the photos
 }
 
 void OrganiseView::updateLocatePage(const QList<int> &onTrack)

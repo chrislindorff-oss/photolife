@@ -29,6 +29,7 @@ namespace pl {
 class Application;
 class CardImportJob;
 class KeyChips;
+class OrganiseInspector;
 class OrganiseKeysDialog;
 class OrganiseStepper;
 
@@ -131,6 +132,9 @@ private:
     void findTrackInTracksFolder();
     // Keys…: every shortcut, beside the photos.
     void showKeys();
+    // The inspector: the photo in focus, and its buttons (each does what its key does).
+    void updateInspector();
+    void runInspectorAction(int action);
     QList<int> rowsOnTrackWithoutLocation() const;
     void removeLocation();     // the selected photos' locations, taken out of their files
     // Compare: 2-4 photos side by side (the selection, or the burst of the
@@ -182,6 +186,7 @@ private:
     KeyChips *m_keyChips = nullptr;
     QPointer<OrganiseKeysDialog> m_keys;
     QVBoxLayout *m_photoColumn = nullptr;    // the photos, their position and the preview
+    OrganiseInspector *m_inspector = nullptr;
     QPushButton *m_compareButton = nullptr;
     QPushButton *m_nextUnsureButton = nullptr;
     QLabel *m_locateNote = nullptr;

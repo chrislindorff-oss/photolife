@@ -3,11 +3,13 @@
 
 #include "organise/OrganiseSession.h"
 #include "settings/Appearance.h"
+#include "ui/OrganiseInspector.h"
 #include "ui/OrganiseStepper.h"
 #include "ui/ThemeManager.h"
 
 #include <QApplication>
 #include <QLabel>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QVBoxLayout>
 #include <QtTest>
@@ -116,6 +118,53 @@ private slots:
         QVERIFY(dialog.testAttribute(Qt::WA_ShowWithoutActivating));
     }
 
+    void inspectorFollowsThePhoto()
+    {
+        using Action = OrganiseInspector::Action;
+        OrganiseInspector inspector;
+        inspector.show();
+        // Nothing selected: nothing to do.
+        QVERIFY(!inspector.button(Action::Name)->isEnabled());
+
+        InspectorPhoto p;
+        p.valid = true;
+        p.fileName = QStringLiteral("DSC_4104");
+        p.kinds = QStringLiteral("NEF+JPG");
+        p.taken = QDateTime(QDate(2026, 12, 20), QTime(7, 42));
+        inspector.setPhoto(p);
+        QVERIFY(inspector.button(Action::Name)->isEnabled());
+        QCOMPARE(inspector.button(Action::Name)->text(), QStringLiteral("Name…"));
+        QCOMPARE(inspector.button(Action::Reject)->text(), QStringLiteral("Reject"));
+        // Not named: nothing to be unsure of, or end, or note.
+        QVERIFY(!inspector.button(Action::NotSure)->isEnabled());
+        QVERIFY(!inspector.button(Action::EndOfRun)->isEnabled());
+        QVERIFY(!inspector.button(Action::Notes)->isEnabled());
+
+        p.runName = QStringLiteral("Scarlet Robin");
+        p.namedHere = true;
+        p.rejected = true;
+        p.best = false;
+        p.unsure = true;
+        inspector.setPhoto(p);
+        QCOMPARE(inspector.button(Action::Name)->text(), QStringLiteral("Rename…"));
+        QCOMPARE(inspector.button(Action::Reject)->text(), QStringLiteral("Keep"));
+        QCOMPARE(inspector.button(Action::NotSure)->text(), QStringLiteral("Sure Now"));
+        QVERIFY(inspector.button(Action::Notes)->isEnabled());
+
+        // Identify only with Advanced features.
+        QVERIFY(inspector.button(Action::Identify)->isVisible());
+        inspector.setAdvanced(false);
+        QVERIFY(!inspector.button(Action::Identify)->isVisible());
+
+        // Its buttons leave the keys with the photos, and ask for their action.
+        QSignalSpy asked(&inspector, &OrganiseInspector::actionRequested);
+        for (QPushButton *b : inspector.findChildren<QPushButton *>())
+            QCOMPARE(b->focusPolicy(), Qt::NoFocus);
+        inspector.button(Action::Best)->click();
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked.first().first().value<Action>(), Action::Best);
+    }
+
     void gallery()
     {
         const QString out = qEnvironmentVariable("SHOT_OUT");
@@ -134,6 +183,23 @@ private slots:
             chips->setKeys(keysFor(Stage::NameCull, true));
             layout->addWidget(strip);
             layout->addWidget(chips);
+            auto *inspector = new OrganiseInspector(&w);
+            InspectorPhoto photo;
+            photo.valid = true;
+            photo.fileName = QStringLiteral("DSC_4104");
+            photo.kinds = QStringLiteral("NEF+JPG");
+            photo.taken = QDateTime(QDate(2026, 12, 20), QTime(7, 42));
+            photo.runName = QStringLiteral("Scarlet Robin");
+            photo.namedHere = true;
+            photo.best = true;
+            photo.inBurst = true;
+            photo.sharpest = true;
+            photo.notes = QStringLiteral("Male · Adult");
+            photo.place = QStringLiteral("Anakie, Victoria");
+            photo.latitude = -37.9;
+            photo.longitude = 144.25;
+            inspector->setPhoto(photo);
+            layout->addWidget(inspector, 0, Qt::AlignRight);
             w.resize(1100, w.sizeHint().height());
             w.show();
             QCoreApplication::processEvents();

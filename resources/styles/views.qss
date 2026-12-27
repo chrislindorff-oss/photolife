@@ -360,3 +360,15 @@ QLabel[keycap="true"] {
 QLabel[keyHint="true"] {
     color: @textMuted@;
 }
+
+/* The inspector, beside the photos. */
+QFrame#organiseInspector {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radius@px;
+}
+
+QLabel[inspectorHeading="true"] {
+    color: @textMuted@;
+    font-weight: 600;
+}
