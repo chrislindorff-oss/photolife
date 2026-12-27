@@ -343,3 +343,20 @@ QMenu::separator {
     background: @borderSubtle@;
     margin: 4px 6px;
 }
+
+/* ---------- Organise New Photos ---------- */
+
+/* Key caps: the Organise stage row's chips, and Keys…. */
+QLabel[keycap="true"] {
+    background: @elevated@;
+    border: 1px solid @borderSubtle@;
+    border-bottom-width: 2px;
+    border-radius: @radiusSmall@px;
+    padding: 0px 5px;
+    color: @textPrimary@;
+    font-weight: 600;
+}
+
+QLabel[keyHint="true"] {
+    color: @textMuted@;
+}
