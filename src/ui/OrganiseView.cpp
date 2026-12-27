@@ -1933,8 +1933,8 @@ void OrganiseView::geotagRows(QList<int> rows, const QString &title)
     if (!m_track.hasTimes()) {
         QMessageBox::information(this, title,
                                  m_session.gpxPath().isEmpty()
-                                     ? tr("Choose this folder's GPS track first, with GPX Track… above the photos.")
-                                     : tr("%1 couldn't be read, or has no times in it. Choose another with GPX Track… above the photos.")
+                                     ? tr("Choose this folder's GPS track first, with GPX Track… in the Locate stage.")
+                                     : tr("%1 couldn't be read, or has no times in it. Choose another with GPX Track… in the Locate stage.")
                                            .arg(QFileInfo(m_session.gpxPath()).fileName()));
         return;
     }
@@ -2774,7 +2774,7 @@ void OrganiseView::contextMenuAt(const QPoint &pos)
     fromTrack->setToolTip(m_track.hasTimes()
                               ? tr("Give the selected photos the position the GPS track (%1) recorded at "
                                    "the time each was taken.").arg(QFileInfo(m_session.gpxPath()).fileName())
-                              : tr("Choose the folder's GPS track first, with GPX Track… above the photos."));
+                              : tr("Choose the folder's GPS track first, with GPX Track… in the Locate stage."));
     bool anyLocated = false;
     for (const QModelIndex &i : m_list->selectionModel()->selectedIndexes())
         anyLocated = anyLocated || m_session.items().at(i.row()).hasGps();

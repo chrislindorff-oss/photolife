@@ -147,12 +147,33 @@ with all of them.</p>
 <p>The sections of this help about them begin with <i>(Advanced features)</i>.</p>
 
 <h2 id="organise">Organise new photos</h2>
-<p>After a day out, copy the day's photos into a folder (say <i>Lakeside 2025-10-18</i>),
-then choose <b>Organise &rarr; Open Download Folder&hellip;</b> (or <b>View &rarr;
-Organise New Photos</b>). The photos appear as a filmstrip in the order they were
+<p>After a day out, click <b>Organise</b> on the rail (or <b>View &rarr; Organise New
+Photos</b>). With no folder open it shows a card to start from: <b>Import from
+Card&hellip;</b>, <b>Open Download Folder&hellip;</b> for photos you've copied into a folder
+yourself (say <i>Lakeside 2025-10-18</i>), and the folders you've opened lately &mdash;
+click one to carry on with it. The photos appear as a filmstrip in the order they were
 taken &mdash; RAW and JPEG of a shot together &mdash; with the selected photo large
 below it, and above that how far through the folder you are (<i>Photo 12 of 340</i>). The mouse wheel scrolls the strip; <b>Grid</b> shows them all at once
-(<b>F11</b>, or <b>View &rarr; Full Screen</b>, for full screen, anywhere in PhotoLife).</p>
+(<b>F11</b>, or <b>View &rarr; Full Screen</b>, for full screen, anywhere in PhotoLife).
+The folder's name at the top left is a menu too: the recent folders, Open Download
+Folder, Import from Card and Show in File Manager.</p>
+<p><b>The stages.</b> Across the top are the steps of the job &mdash; <b>Bring in</b>,
+<b>Name &amp; cull</b>, <b>Locate</b> (optional), <b>Organise</b> and <b>Library</b>
+&mdash; each with a line saying how far it's got (<i>212 named &middot; 41 rejects
+&middot; 3 unnamed</i>), and a green tick once it's done. Click a stage to see its
+tools on the line below: Import from Card and Open Download Folder; Identify Runs,
+Compare and Next Not Sure; GPX Track and Places; Undo Organise; Add to Library Now.
+Nothing is locked &mdash; the keys and right-click actions work whichever stage is
+chosen &mdash; and when a folder opens, the first stage not yet done is chosen for you.
+<b>Organise into Folders&hellip;</b> is always at the top right. Beside the tools are
+the keys for that stage (<b>N</b> name, <b>R</b> reject&hellip;); <b>Keys&hellip;</b>, or
+<b>?</b>, lists every one, in a window you can leave open beside the photos.</p>
+<p><b>The inspector</b>, to the right of the photos, shows the photo you're on: its file
+and date, whether it's a reject, a best shot or in a burst, the name of its run (and
+whether you're sure of it), the run's notes, and where it was taken. Its buttons do
+just what the keys do &mdash; Name, Identify, Reject or Keep, Best, End of Run, Not Sure,
+Set Location, Notes and Full Size &mdash; and clicking one leaves the keys with the
+photos, so you can mix the two.</p>
 <p><b>Import from Card&hellip;</b> does the copying for you. Put the camera's card in
 (a drive with a <i>DCIM</i> folder is found by itself) or choose any folder of photos,
 choose where the photos go, and optionally a name. It lists what's on the card straight
@@ -172,13 +193,15 @@ next time.</p>
 so each photo is catalogued once, where it ends up, rather than once on arrival and again
 after it's moved. Until then a rescan passes them by (a hidden
 <i>.photolife-awaiting-organise</i> file marks them). To have one in the library without
-organising it, open it in Organise and click <b>Add to Library Now</b>.</p>
+organising it, open it in Organise, choose the <b>Library</b> stage and click <b>Add to
+Library Now</b>.</p>
 <p>A big folder opens a page of 250 photos at a time, so you can start straight away:
 the next 250 are read as you scroll towards the end of those shown (the counts say
 how many are loaded so far). When you carry on with a folder, enough is read to reach
 the last photo you named. <b>Organise into Folders</b> reads any photos not yet
 loaded first, since the last name carries on into them.</p>
-<p>Photos with a GPS position embedded are marked <b>GEO</b>. Turn on <b>Places</b>
+<p>Photos with a GPS position embedded are marked <b>GEO</b>. Turn on <b>Places</b> (in
+the <b>Locate</b> stage)
 to show where each was taken &mdash; the town or locality, under the date &mdash; which
 can help tell similar species apart. Places are looked up on OpenStreetMap only for
 the photos in view, about one a second, so they appear as you scroll (places already
@@ -200,7 +223,7 @@ known from your library's photos appear at once, even offline).</p>
   <li>Not sure what it is? Press <b>I</b> (or right-click &rarr; <b>Identify with
       iNaturalist&hellip;</b>, or <b>Identify</b> in the Name box) and iNaturalist's
       computer vision suggests what the photo shows; click one to name the photo with it.
-      <b>Identify Runs&hellip;</b> does a whole folder: it guesses where each new taxon
+      <b>Identify Runs&hellip;</b> (in the <b>Name &amp; cull</b> stage) does a whole folder: it guesses where each new taxon
       starts (more than 30 seconds between shots, or what you set), asks about the first
       photo of each, and lists them with the best suggestion chosen for you to check,
       change or leave out. Photos you've already named are left alone. See
@@ -247,14 +270,14 @@ known from your library's photos appear at once, even offline).</p>
       changed), so other programs show them as the description, and they're offered as
       annotations when you upload to iNaturalist.</li>
   <li><b>Geotag on arrival.</b> When a folder opens and some of its photos without a
-      location were taken while a GPS track was recording, a line above the photos says so:
-      <b>Geotag them from it</b> places them all (as below), and <b>Not now</b> hides it for
-      the session. The track can be a <i>.gpx</i> file in the folder, or one in your
+      location were taken while a GPS track was recording, the <b>Locate</b> stage says so
+      (and is chosen for you if naming is done): <b>Geotag <i>N</i> from the Track</b>
+      places them all (as below). The track can be a <i>.gpx</i> file in the folder, or one in your
       <b>Tracks folder</b> (set in <b>GPX Track&hellip;</b>): point it at the folder your phone's
       tracking app saves to, and the track that covers the most photos is used.</li>
   <li><b>From a GPS track.</b> If you recorded a track while you were out (a <i>.gpx</i>
-      file from a phone app or a GPS unit), <b>GPX Track&hellip;</b> above the photos
-      chooses it for the folder &mdash; a single <i>.gpx</i> file in the folder is picked
+      file from a phone app or a GPS unit), <b>GPX Track&hellip;</b> in the <b>Locate</b>
+      stage chooses it for the folder &mdash; a single <i>.gpx</i> file in the folder is picked
       up by itself, and the button is marked while a track is loaded. Then select photos
       and right-click &rarr; <b>Create Geotag from GPX</b> (or <b>Shift+G</b>): each one
       gets the position the track recorded at the time it was taken, worked out between
@@ -291,11 +314,11 @@ known from your library's photos appear at once, even offline).</p>
       progress; <b>Not the Last Photo of &ldquo;<i>name</i>&rdquo;</b> (or <b>E</b> again)
       removes it.</li>
   <li>Your names and rejects are kept in the folder as you go, so you can stop and
-      carry on later where you left off. To come back after visiting another view, choose
-      <b>Organise &rarr; Continue Organising &ldquo;<i>folder</i>&rdquo;</b>
-      (<b>Ctrl+Shift+O</b>) &mdash; it returns to the folder as you left it, or, after
-      restarting PhotoLife, reopens the last download folder at the last photo you
-      named. (<b>View &rarr; Organise New Photos</b> also switches back.)</li>
+      carry on later where you left off. Going back to Organise returns to the folder as
+      you left it; after restarting PhotoLife, the first time you open Organise it reopens
+      the last download folder at the last photo you named (not before, so starting in
+      another view doesn't read it). <b>Organise &rarr; Continue Organising
+      &ldquo;<i>folder</i>&rdquo;</b> (<b>Ctrl+Shift+O</b>) does the same from anywhere.</li>
   <li><b>Organise into Folders&hellip;</b> shows what will happen, then moves each run
       into a folder of its name inside the download folder (<i>Lakeside 2025-10-18/Flame
       Robin/DSC_1234.NEF</i>), and rejects into <i>Rejects</i>. File names are kept;
