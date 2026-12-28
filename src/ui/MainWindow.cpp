@@ -89,6 +89,7 @@
 #include "ui/TaxonPanel.h"
 #include "ui/EmptyCard.h"
 #include "ui/TabHeader.h"
+#include "ui/TaxonTreeDelegate.h"
 #include "ui/TreeFilterBar.h"
 #include "ui/TreePanelHeader.h"
 #include "ui/OrganiseView.h"
@@ -1811,6 +1812,9 @@ void MainWindow::buildReferenceTreeDock()
     dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
 
     auto *panel = new QWidget(dock);
+    // Narrow enough to leave the photos room; its filters fold into one
+    // button, and its names are cut short, before it gets this narrow.
+    panel->setMinimumWidth(panel->fontMetrics().averageCharWidth() * 26);
     auto *layout = new QVBoxLayout(panel);
     layout->setContentsMargins(6, 6, 6, 6);
 
@@ -2039,13 +2043,17 @@ void MainWindow::buildReferenceTreeDock()
     });
     m_treeView->setUniformRowHeights(true);
     m_treeView->setAlternatingRowColors(true);
+    // One column that fits the panel: the rank, name and coverage are drawn
+    // in it (TaxonTreeDelegate); only Seen's ticks keep a column of their own.
+    m_treeView->setItemDelegate(new TaxonTreeDelegate(m_treeView));
+    m_treeView->setHeaderHidden(true);
+    m_treeView->setColumnHidden(model::TaxonomyTreeModel::RankColumn, true);
+    m_treeView->setColumnHidden(model::TaxonomyTreeModel::CoverageColumn, true);
+    m_treeView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_treeView->header()->setStretchLastSection(false);
-    m_treeView->header()->setSectionResizeMode(0, QHeaderView::Interactive);
-    m_treeView->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    m_treeView->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_treeView->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_treeView->header()->setSectionResizeMode(model::TaxonomyTreeModel::SeenColumn,
                                                QHeaderView::ResizeToContents);
-    m_treeView->setColumnWidth(0, 560);
     m_treeView->setAutoScroll(false);   // keep shallow names visible when selecting deep nodes
     connect(m_treeView->selectionModel(), &QItemSelectionModel::currentChanged,
             this, &MainWindow::onTreeSelectionChanged);
