@@ -7,11 +7,33 @@
 #include <QLabel>
 #include <QLocale>
 #include <QProgressBar>
+#include <QResizeEvent>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 
 namespace pl {
+
+namespace {
+
+// How wide a label's text is on one line (0 when it's empty or hidden).
+int naturalWidth(const QLabel *label)
+{
+    if (label->isHidden() || label->text().isEmpty())
+        return 0;
+    QTextDocument doc;
+    doc.setDefaultFont(label->font());
+    doc.setDocumentMargin(0);
+    if (label->textFormat() == Qt::PlainText)
+        doc.setPlainText(label->text());
+    else
+        doc.setHtml(label->text());
+    return int(std::ceil(doc.idealWidth())) + 2 * label->margin() + 2;
+}
+
+} // namespace
 
 CoveragePanel::CoveragePanel(QWidget *parent)
     : QWidget(parent)
@@ -46,11 +68,13 @@ CoveragePanel::CoveragePanel(QWidget *parent)
     m_cacheUsage->setEnabled(false);
 
     auto *tierBox = new QWidget(this);
+    m_tierBox = tierBox;
     m_tiers = new QFormLayout(tierBox);
     m_tiers->setContentsMargins(0, 0, 0, 0);
     m_tiers->setLabelAlignment(Qt::AlignLeft);
 
-    // Introduced species sit on the right, level with the threatened block.
+    // Introduced species sit on the right, level with the threatened block
+    // (or under it, when the panel is too narrow: see fit()).
     m_introduced = new QLabel(this);
     m_introduced->setAlignment(Qt::AlignRight | Qt::AlignTop);
     m_introduced->setTextFormat(Qt::RichText);
@@ -74,15 +98,15 @@ CoveragePanel::CoveragePanel(QWidget *parent)
     introducedColumn->addWidget(m_introduced);
     introducedColumn->addWidget(m_introducedDetail);
     introducedColumn->addStretch(1);
-    auto *statusRow = new QHBoxLayout;
-    statusRow->addLayout(threatenedColumn, 1);
-    statusRow->addLayout(introducedColumn);
+    m_statusRow = new QBoxLayout(QBoxLayout::LeftToRight);
+    m_statusRow->addLayout(threatenedColumn, 1);
+    m_statusRow->addLayout(introducedColumn);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
     layout->addWidget(m_headline);
     layout->addWidget(m_bar);
-    layout->addLayout(statusRow);
+    layout->addLayout(m_statusRow);
     layout->addWidget(m_newest);
     layout->addWidget(m_cacheUsage);
     layout->addStretch(1);
@@ -90,8 +114,42 @@ CoveragePanel::CoveragePanel(QWidget *parent)
     clear();
     // Wrapping, so the summary never makes the Reference Trees panel (and
     // with it the window) wider: it takes the panel's width instead.
-    for (QLabel *label : findChildren<QLabel *>())
+    for (QLabel *label : findChildren<QLabel *>()) {
         label->setWordWrap(true);
+        label->setMinimumWidth(1);
+    }
+    fit();
+}
+
+bool CoveragePanel::isStacked() const
+{
+    return m_statusRow->direction() == QBoxLayout::TopToBottom;
+}
+
+void CoveragePanel::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    fit();
+}
+
+void CoveragePanel::fit()
+{
+    const int threatened = std::max({naturalWidth(m_threatened), naturalWidth(m_clearFilterLink),
+                                     m_tierBox->sizeHint().width()});
+    const int introduced = std::max(naturalWidth(m_introduced), naturalWidth(m_introducedDetail));
+    const QMargins margins = layout()->contentsMargins();
+    const int available = width() - margins.left() - margins.right();
+    const bool stack = introduced > 0 && threatened + m_statusRow->spacing() + introduced > available;
+    // Beside it, the introduced lines keep their width (the threatened column
+    // takes what's left); under it, they wrap to the panel's.
+    m_introduced->setMinimumWidth(stack ? 1 : std::max(1, naturalWidth(m_introduced)));
+    m_introducedDetail->setMinimumWidth(stack ? 1 : std::max(1, naturalWidth(m_introducedDetail)));
+    if (stack == isStacked())
+        return;
+    m_statusRow->setDirection(stack ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    const Qt::Alignment align = (stack ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignTop;
+    m_introduced->setAlignment(align);
+    m_introducedDetail->setAlignment(align);
 }
 
 void CoveragePanel::clear()
@@ -115,6 +173,7 @@ void CoveragePanel::clear()
     m_introducedTotal = 0;
     m_speciesTotal = 0;
     m_clearFilterLink->setVisible(false);
+    fit();
 }
 
 void CoveragePanel::setCoverage(const coverage::ProjectCoverage &coverage)
@@ -137,6 +196,7 @@ void CoveragePanel::setCoverage(const coverage::ProjectCoverage &coverage)
         m_introducedTotal = 0;
         m_speciesTotal = 0;
         m_clearFilterLink->setVisible(false);
+        fit();
         return;
     }
 
@@ -162,6 +222,7 @@ void CoveragePanel::setCoverage(const coverage::ProjectCoverage &coverage)
             });
             m_tierLabels.insert(tier, label);
             m_tiers->addRow(label, new QLabel(tr("%1 of %2").arg(t.withPhotos).arg(t.total), this));
+            label->setMinimumWidth(1);
         }
     } else {
         m_threatened->setText(tr("No threatened taxa listed."));
@@ -234,6 +295,7 @@ void CoveragePanel::applyHighlight()
     }
 
     m_clearFilterLink->setVisible(m_activeAny || !m_activeTier.isEmpty() || m_activeIntroduced);
+    fit();
 }
 
 void CoveragePanel::setCacheUsage(int cachedCount, int totalWithUrl, qint64 bytes)

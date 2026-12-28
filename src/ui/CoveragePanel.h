@@ -7,6 +7,7 @@
 #include <QWidget>
 #include <QtGlobal>
 
+class QBoxLayout;
 class QLabel;
 class QProgressBar;
 class QFormLayout;
@@ -15,7 +16,7 @@ namespace pl {
 
 // Compact per-project coverage summary: species photographed / total with a
 // progress bar, threatened-taxon coverage broken out by status tier (left)
-// beside introduced-species coverage (right), the most
+// beside introduced-species coverage (right; under it when narrow), the most
 // recent capture date, and how much of the on-disk reference-photo cache this
 // project's tree accounts for.
 class CoveragePanel : public QWidget
@@ -40,6 +41,10 @@ public:
     // Highlights the introduced summary while its tree filter is on.
     void setActiveIntroducedFilter(bool active);
 
+    // The introduced block sits under the threatened one, not beside it
+    // (the panel is too narrow for both side by side).
+    bool isStacked() const;
+
 signals:
     // Emitted when the user clicks a specific tier's label (e.g. "Endangered").
     void tierClicked(const QString &status);
@@ -50,8 +55,13 @@ signals:
     // Emitted when the user clicks the "Clear filter" link.
     void clearFilterRequested();
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
     void applyHighlight();
+    // Side by side when both fit their widest line, stacked when they don't.
+    void fit();
 
     QLabel *m_headline;
     QProgressBar *m_bar;
@@ -62,6 +72,8 @@ private:
     QLabel *m_cacheUsage;
     QLabel *m_clearFilterLink;
     QFormLayout *m_tiers;
+    QWidget *m_tierBox;
+    QBoxLayout *m_statusRow;
     QHash<QString, QLabel *> m_tierLabels;
     bool m_activeAny = false;
     QString m_activeTier;
