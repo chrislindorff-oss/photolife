@@ -112,8 +112,9 @@ catalogue is open &mdash; a coloured dot gives its state &mdash; and switches ca
       folders (see <a href="#organise">Organise new photos</a>). Also reachable from the
       <b>Organise</b> menu.</li>
 </ul>
-<p>The <b>Reference Trees</b> panel on the left (tree picker, search box, tree,
-coverage summary) stays visible no matter which mode you're in, so you can still
+<p>The <b>Reference Trees</b> panel on the left has, from the top: the tree on show
+(click its name to choose another), the search box, the filters, the tree itself, and
+a line of coverage under it. You can show it in any view (<b>F9</b>), so you can still
 search or select a taxon while reviewing or browsing the whole library.</p>
 
 <h2 id="basic-advanced">Basic and Advanced features</h2>
@@ -398,9 +399,12 @@ asks you to confirm the exact match for each before building &mdash; useful when
 name is ambiguous. Once confirmed, it pulls the region&rsquo;s species list and fills
 in the intermediate ranks so the tree is connected from kingdom down to species. A
 very large tree pauses every few thousand species to ask whether to keep going.</p>
-<p>You can keep several trees and switch between them with the drop-down at the top
-of the <b>Reference Trees</b> panel on the left. From the <b>Reference Tree</b>
-menu:</p>
+<p>You can keep several trees. The tree on show is named at the top of the
+<b>Reference Trees</b> panel: click its name (or right-click it) for a menu of your trees,
+<b>New Reference Tree&hellip;</b>, and <b>Rename&hellip;</b>, <b>Refresh</b>,
+<b>Export&hellip;</b> and <b>Delete</b> for the one on show. With no trees yet it says
+<i>No reference tree</i>, and the Tree tabs say to make one. From the <b>Reference
+Tree</b> menu:</p>
 <ul>
   <li><b>Refresh Reference Tree</b> re-pulls the current one from iNaturalist: species
       newly recorded in the place are added, and taxa you've pruned stay out.
@@ -489,23 +493,36 @@ photo waits in <b>Review Unmatched</b> for you to confirm it.</p>
       untouched). Pruned taxa stay out when the tree is refreshed; the tree is then
       shown as &ldquo;(customized)&rdquo;.</li>
 </ul>
-<p>The <b>Search taxa</b> box under the drop-down jumps the tree to a taxon as you
+<p>The <b>Search taxa</b> box under the tree's name jumps the tree to a taxon as you
 type &mdash; matching its scientific or common name &mdash; and press <b>Enter</b> to
 step through the other matches. If the right pane is on <b>Photos</b>
 it follows along, showing that taxon&rsquo;s photos. A match hidden by the
-&ldquo;photographed only&rdquo; filter un-hides it. The <b>Ranks&hellip;</b> button
-lets you hide ranks you don't care to see in the tree (e.g. collapse straight to
-species, skipping family/genus rows). <b>Expand All</b> beside it opens every branch,
-and keeps the tree open as you change trees or filters until you turn it off again
-(which folds it back to the top levels, keeping the selected taxon in view).</p>
-<p><b>Columns</b>, at the right of that row, shows the tree another way: as columns,
+<b>Photographed</b> filter un-hides it.</p>
+<p><b>The filters</b> sit under the search as chips: <b>Photographed</b>, <b>Seen</b>,
+<b>Coverage</b>, <b>Taken</b>, <b>Where</b> and <b>Ranks</b> (each described below). A chip
+is marked while its filter is on, and says what it's set to (<i>2025</i>, <i>Victoria</i>).
+When the panel is too narrow for two rows of them, they fold into one <b>Filters</b>
+button &mdash; <i>Filters&nbsp;&middot;&nbsp;2</i> says two are on &mdash; whose pop-up has
+the same filters and <b>Clear Filters</b>. <b>Ranks</b> lets you hide ranks you don't care
+to see in the tree (e.g. collapse straight to species, skipping family/genus rows).</p>
+<p><b>The tree</b> fits the panel's width: each row shows a group's rank in short
+(<i>fam.</i>, <i>gen.</i>), the scientific name, the common name in grey, and at the right
+its coverage &mdash; <i>3/7</i> species photographed with a small bar for a group, a
+<b>&#10004;</b> for a species you've photographed. A long name is cut short; rest the
+pointer on it for the whole name, its rank and its status. In the tree, <b>/</b> goes to
+the search, <b>Enter</b> shows the taxon's photos, <b>&larr;</b>/<b>&rarr;</b> close and
+open a branch, <b>*</b> opens everything under it, and typing a letter jumps to the next
+name starting with it. Right-click it for <b>Expand All</b>, which opens every branch and
+keeps the tree open as you change trees or filters until you turn it off again (which
+folds it back to the top levels, keeping the selected taxon in view).</p>
+<p><b>Columns</b>, beside the tree's name (<b>Tree</b>&nbsp;|&nbsp;<b>Columns</b>), shows the tree another way: as columns,
 one step down per column. Click a taxon and what's beneath it opens in the next column
 &mdash; from Life (or the top rank you show) down through the families and genera to
 the species and their subspecies. Each entry shows its scientific name with the common
 name under it, its rank in grey, its coverage (&#10004;, or <i>photographed&nbsp;/&nbsp;total</i>),
-the Seen tick when the Seen column is on, and an arrow when there's more beneath it.
+the Seen tick when Seen is on, and an arrow when there's more beneath it.
 iNaturalist doesn't give every taxon every rank, so a column can mix ranks (genera
-beside subfamilies, say); hide the in-between ranks with <b>Ranks&hellip;</b> to make
+beside subfamilies, say); hide the in-between ranks with <b>Ranks</b> to make
 the columns line up rank by rank. When a species or lower taxon is selected, a card
 beside the columns shows iNaturalist's photo of it, your own cover photo if you have
 one, its names and coverage, and <b>Show Photos</b> and <b>Open on iNaturalist</b>.
@@ -771,10 +788,13 @@ taxon and you see its cover photo, its details, and a grid of just its photos. T
 selected, every photo shown) to a different taxon. The box under it shows <b>Any
 location</b>, or only the photos <b>With a location (GEO)</b>, or only those <b>Without a
 location</b> &mdash; handy for finding the ones still to geotag with <b>Paste Location</b> or
-<b>Set Location on Map&hellip;</b> (the Map tab follows it too). The <b>Coverage</b> column in the
-tree shows a <b>&#10004;</b> for photographed species, a <b>&middot;</b> for missing
-ones, and a &ldquo;have / total&rdquo; count on genera and families.</p>
-<p>The panel under the tree summarises the whole tree: species photographed,
+<b>Set Location on Map&hellip;</b> (the Map tab follows it too). At the right of each row in
+the tree, its coverage shows a <b>&#10004;</b> for photographed species, a <b>&middot;</b>
+for missing ones, and a &ldquo;have/total&rdquo; count with a small bar on genera and
+families.</p>
+<p>The line under the tree says how much of the whole tree you've photographed
+(<i>5 of 12 species photographed</i>, with a bar and the percentage). Click it to open the
+rest of the summary above it, and again to close it (it stays as you left it): species photographed,
 threatened-taxa coverage broken out by status (listed subspecies and varieties count
 as taxa in their own right), introduced species photographed
 (on the right, with the share of the tree's species they make up), the most recent
@@ -785,16 +805,15 @@ undoes it. While filtered, those species are coloured in the tree:
 <span style="color:#2E7D32">green &#10004;</span> for ones you've photographed,
 <span style="color:#C62828">red &#10007;</span> for ones you haven't. Click the introduced
 summary on the right to do the same for the tree's introduced species: they're shown in
-<span style="color:#1E63C8">blue</span> with an asterisk in the Coverage column
+<span style="color:#1E63C8">blue</span> with an asterisk at the right
 (<b>&#10004; *</b> if you've photographed them, <b>*</b> if not). The introduced and
 threatened filters replace each other; click the active one again, or <b>Clear
 filter</b>, to go back to the whole tree. While one of them is on, the genera and
-families count only the filtered taxa (the Coverage heading says which, such as
-<i>Coverage: introduced</i>), so a genus with one introduced species reads
-<b>0&nbsp;/&nbsp;1</b> rather than its count of every species. Whenever any filter
-narrows the tree &mdash; these, <b>Only taxa I&rsquo;ve photographed</b> or the coverage
-box &mdash; a highlighted line above the tree says what's shown, and its <b>Show all</b>
-clears every filter at once.</p>
+families count only the filtered taxa, so a genus with one introduced species reads
+<b>0/1</b> rather than its count of every species. Whenever any filter
+narrows the tree &mdash; these, <b>Photographed</b> or <b>Coverage</b> &mdash; a
+highlighted line above the tree says what's shown (and, for these, that the counts are
+of them only), and its <b>Show all</b> clears every filter at once.</p>
 <p>The <b>Missing</b> tab (Unphotographed Taxa) is a plain list of the gaps, with its own filter
 box &mdash; activate an entry to jump to it in the tree, or right-click it to view its
 reference photo. The count above it says what's missing: species, and subspecies,
@@ -805,9 +824,9 @@ and the tab's count follows it. Turn on <b>Photo grid</b> to see the same taxa a
 small iNaturalist reference photos instead of a list: double-click one to find it in the
 tree, or right-click to view a larger image or open it on iNaturalist. Taxa without a
 reference photo yet show an empty square; <b>Fetch Reference Photos</b>, on the Reference
-tab, gets them. The <b>Only taxa I&rsquo;ve photographed</b> checkbox above the tree
+tab, gets them. The <b>Photographed</b> filter above the tree
 collapses it to just the branches you have a photo somewhere in &mdash; a quick
-&ldquo;what have I got&rdquo; view. Untick it to see the whole reference tree again.</p>
+&ldquo;what have I got&rdquo; view. Turn it off to see the whole reference tree again.</p>
 <p>The <b>Life List</b> tab (Photographic Life List) lists the tree's species you've photographed in
 the order you first photographed them, numbered 1, 2, 3&hellip; &mdash; number 1 is the
 species with the earliest dated photo of any in the tree. Each entry shows the date of
@@ -872,20 +891,20 @@ iNaturalist is asked which of the tree's species have been recorded there then, 
 haven't photographed are listed, the most recorded first, with your <b>Seen</b> ticks
 (the <b>Hide seen</b> chip leaves those out). Double-click one to find it in the tree. Only
 the 500 most recorded species there are looked at.</p>
-<p>The coverage box beside it filters to <b>Fully covered</b> taxa (Coverage
-<b>X&nbsp;/&nbsp;X</b>, or &#10004; for a species) or <b>Not fully covered</b> ones,
-among the ranks you've chosen to show with <b>Ranks&hellip;</b>. For example, show only
+<p>The <b>Coverage</b> filter shows only <b>Fully covered</b> taxa (coverage
+<b>X/X</b>, or &#10004; for a species) or <b>Not fully covered</b> ones,
+among the ranks you've chosen to show with <b>Ranks</b>. For example, show only
 genera and pick <b>Not fully covered</b> to list the genera you're still missing
 species from. Greyed rows aren't a match themselves; they're only there as the path
 to one (such as the incomplete family a complete genus belongs to). It combines with
-<b>Only taxa I&rsquo;ve photographed</b>: together with <b>Not fully covered</b> they
+<b>Photographed</b>: together with <b>Not fully covered</b> they
 show taxa you've photographed some, but not all, of.</p>
-<p><b>Taken</b> and <b>Where</b>, under those, count only some of your photos: the
+<p><b>Taken</b> and <b>Where</b> count only some of your photos: the
 ones taken in a year, between two dates (<b>Choose Dates&hellip;</b> &mdash; a single day or
 a month too), or on a trip, and in a country, state or town, or inside a place saved from the
 map. Every count follows: a taxon is ticked as photographed only if it has a photo from then
-and there, the Coverage numbers and the box under the tree count only those photos,
-<b>Only taxa I&rsquo;ve photographed</b> shows those taxa, <b>Missing</b> lists
+and there, the coverage numbers and the line under the tree count only those photos,
+<b>Photographed</b> shows those taxa, <b>Missing</b> lists
 what's missing from them, and Photos, Best, the Map, the Life List
 and Stats show only them. A line above the tree says what's chosen; <b>Show all</b>
 there counts everything again. PhotoLife always starts at <b>Any time</b> and
@@ -899,7 +918,7 @@ species each, and your saved places at the top. Type to find one. Choosing a sta
 every town in it. A photo with no GPS counts for a town if its file name has the town's name
 in it (<i>Grey Fantail - Anakie Gorge 12-3-2025</i>). <b>No place looked up</b>, under
 Anywhere, keeps only the photos with no town looked up.</p>
-<p>Tick <b>Seen column</b> to keep track of the species you've <i>seen</i> but haven't
+<p>Turn on <b>Seen</b> to keep track of the species you've <i>seen</i> but haven't
 photographed yet. Each species, subspecies, variety and hybrid gets a checkbox: the
 ones you've photographed are ticked already (greyed &mdash; the tick comes from the
 photos), and you tick the others yourself, or right-click one and choose <b>Seen (Not
@@ -1842,6 +1861,13 @@ follows you from view to view. The main ones:</p>
   <tr><td>Upload</td><td><b>C</b> choose species, <b>I</b> identify, <b>L</b> set location, <b>M</b> merge, <b>X</b> split, <b>Delete</b> remove, <b>Alt+Up / Alt+Down</b> move a photo</td></tr>
   <tr><td>Check IDs</td><td><b>U</b> use iNaturalist's name, <b>K</b> keep mine</td></tr>
   <tr><td>Already There?</td><td><b>Y</b> yes, <b>N</b> no, <b>U</b> undo last check</td></tr>
+  <tr><td colspan="2"><i>In the Reference Trees panel's tree:</i></td></tr>
+  <tr><td><b>/</b></td><td>Search the tree</td></tr>
+  <tr><td><b>Enter</b></td><td>Show the taxon's photos</td></tr>
+  <tr><td><b>&larr; / &rarr;</b></td><td>Close / open a branch</td></tr>
+  <tr><td><b>*</b></td><td>Open everything under the taxon</td></tr>
+  <tr><td>A letter</td><td>Jump to the next name starting with it</td></tr>
+  <tr><td><b>F9</b></td><td>Show / hide the panel</td></tr>
   <tr><td colspan="2"><i>In the image viewer:</i></td></tr>
   <tr><td><b>&larr; / &rarr;</b></td><td>Previous / next photo</td></tr>
   <tr><td><b>Home / End</b></td><td>First / last photo</td></tr>
