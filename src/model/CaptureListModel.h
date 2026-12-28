@@ -59,6 +59,7 @@ public:
                           // (only possible when the capture has no JPEG rendition)
         MatchedCommonNameRole,   // matched taxon's common name, or empty
         RunSizeRole,             // in an Unsorted folder: the shots in its run (it stands for them); 0 otherwise
+        PreviewHashRole,         // the shown rendition's content hash (its thumbnail's key)
     };
 
     // Which fields the Qt::DisplayRole caption (shown under each grid thumbnail)

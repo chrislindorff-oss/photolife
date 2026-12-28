@@ -236,6 +236,16 @@ public:
     void setGridThumbSize(const QString &view, int px);
     bool gridPanelShown() const;
     void setGridPanelShown(bool shown);
+    // The full-size viewer's window (and whether it was full screen), its
+    // strip of thumbnails, and Compare's window.
+    QByteArray viewerGeometry() const;
+    void setViewerGeometry(const QByteArray &geometry);
+    bool viewerFullScreen() const;
+    void setViewerFullScreen(bool on);
+    bool viewerFilmstripShown() const;
+    void setViewerFilmstripShown(bool shown);
+    QByteArray compareGeometry() const;
+    void setCompareGeometry(const QByteArray &geometry);
 
     bool showMapLocality() const;
     void setShowMapLocality(bool show);

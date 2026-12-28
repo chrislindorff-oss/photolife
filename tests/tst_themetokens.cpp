@@ -86,13 +86,21 @@ private slots:
                 const ThemeColors c = resolveTokens(v, p);
                 QVERIFY2(contrastRatio(c.viewerText, c.viewerCanvas) >= 4.5,
                          qPrintable(appearance::toString(t)));
+                // The bars round it: labels readable, quieter text still legible.
+                QVERIFY2(contrastRatio(c.viewerChromeText, c.viewerChrome) >= 4.5,
+                         qPrintable(appearance::toString(t)));
+                QVERIFY2(contrastRatio(c.viewerChromeMuted, c.viewerChrome) >= 3.0,
+                         qPrintable(appearance::toString(t)));
             }
         }
         AppearancePrefs p;
         p.viewerCanvas = ViewerCanvasTone::Darkroom;
         QCOMPARE(resolveTokens(ThemeVariant::Light, p).viewerCanvas, QColor("#0E0F10"));
+        // The default is dark in either theme; Light mat is the light one.
         p.viewerCanvas = ViewerCanvasTone::MatchTheme;
         QVERIFY(resolveTokens(ThemeVariant::Dark, p).viewerCanvas.lightnessF() < 0.2);
+        QVERIFY(resolveTokens(ThemeVariant::Light, p).viewerCanvas.lightnessF() < 0.2);
+        p.viewerCanvas = ViewerCanvasTone::LightMat;
         QVERIFY(resolveTokens(ThemeVariant::Light, p).viewerCanvas.lightnessF() > 0.8);
     }
 

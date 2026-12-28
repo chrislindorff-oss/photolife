@@ -1,5 +1,9 @@
 #include "inat/PhotoIdentifier.h"
+#include "settings/Settings.h"
+#include "thumb/ThumbnailCache.h"
 #include "ui/ImageViewer.h"
+#include "ui/PhotoPanel.h"
+#include "ui/ViewerParts.h"
 
 #include <QBuffer>
 #include <QImage>
@@ -7,6 +11,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolButton>
 
 using namespace pl;
 
@@ -15,6 +20,8 @@ class TestImageViewer : public QObject
     Q_OBJECT
 
 private:
+    QTemporaryDir m_home;
+
     static QVector<ImageViewer::Item> items(const QTemporaryDir &dir, bool canReject)
     {
         QVector<ImageViewer::Item> out;
@@ -33,7 +40,185 @@ private:
         return out;
     }
 
+    static QString rowValue(const PhotoPanel *panel, const QString &heading)
+    {
+        for (const PhotoPanel::Row &r : panel->rows())
+            if (r.heading == heading)
+                return r.html;
+        return {};
+    }
+
 private slots:
+    void initTestCase()
+    {
+        // The window and strip settings go to a scratch file, not the real one.
+        QVERIFY(m_home.isValid());
+        qputenv("XDG_CONFIG_HOME", m_home.filePath(QStringLiteral("config")).toUtf8());
+        QCoreApplication::setOrganizationName(QStringLiteral("PhotoLifeTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("tst_imageviewer"));
+    }
+
+    // P hides the details and brings them back, and says so.
+    void pTogglesTheDetails()
+    {
+        QTemporaryDir dir;
+        ImageViewer viewer;
+        viewer.resize(900, 700);
+        viewer.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        viewer.setItems(items(dir, false), 0);
+        QWidget *side = viewer.findChild<QWidget *>(QStringLiteral("viewerSide"));
+        QVERIFY(side && side->isVisible());
+        QSignalSpy spy(&viewer, &ImageViewer::panelShownChanged);
+        QTest::keyClick(&viewer, Qt::Key_P);
+        QVERIFY(!viewer.panelShown());
+        QVERIFY(!side->isVisible());
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), false);
+        QTest::keyClick(&viewer, Qt::Key_P);
+        QVERIFY(viewer.panelShown() && side->isVisible());
+        // Set from outside (the grids' Panel): no signal back.
+        viewer.setPanelShown(false);
+        QVERIFY(!side->isVisible());
+        QCOMPARE(spy.size(), 2);
+    }
+
+    // The panel: when, where, the file and its size.
+    void panelShowsTheDetails()
+    {
+        QTemporaryDir dir;
+        QVector<ImageViewer::Item> list = items(dir, false);
+        list[0].species = QStringLiteral("Petroica phoenicea");
+        list[0].commonName = QStringLiteral("Flame Robin");
+        list[0].taken = QDate(2025, 10, 18);
+        list[0].bestShot = true;
+        ImageViewer viewer;
+        viewer.setItems(list, 0);
+        PhotoPanel *panel = viewer.panel();
+        QCOMPARE(panel->title(), QStringLiteral("Petroica phoenicea"));
+        QVERIFY(panel->badgesText().contains(QStringLiteral("Best shot")));
+        QVERIFY(rowValue(panel, QStringLiteral("Taken")).contains(QStringLiteral("2025")));
+        QVERIFY(rowValue(panel, QStringLiteral("Where")).contains(QStringLiteral("None")));
+        QVERIFY(rowValue(panel, QStringLiteral("File")).contains(QStringLiteral("a.jpg")));
+        QVERIFY(rowValue(panel, QStringLiteral("File")).contains(QStringLiteral("40 × 30")));
+    }
+
+    // The strip: there with thumbnails and more than one photo; T hides it;
+    // a thumbnail picked shows that photo.
+    void filmstripToggleAndPick()
+    {
+        QTemporaryDir dir;
+        thumb::ThumbnailCache thumbs(dir.filePath(QStringLiteral("thumbs")));
+        ImageViewer viewer;
+        viewer.resize(900, 700);
+        viewer.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        viewer.setItems(items(dir, false), 0);
+        QVERIFY(!viewer.filmstripShown());   // no thumbnails, no strip
+        viewer.setThumbnails(&thumbs);
+        QVERIFY(viewer.filmstripShown());
+        auto *strip = viewer.findChild<ViewerFilmstrip *>();
+        QVERIFY(strip);
+        QCOMPARE(strip->count(), 3);
+        emit strip->itemClicked(strip->item(2));
+        QCOMPARE(viewer.currentIndex(), 2);
+        QCOMPARE(viewer.windowTitle(), QStringLiteral("c"));
+        QTest::keyClick(&viewer, Qt::Key_T);
+        QVERIFY(!viewer.filmstripShown());
+        QTest::keyClick(&viewer, Qt::Key_T);
+        QVERIFY(viewer.filmstripShown());
+    }
+
+    // B stars a photo with a species, and only that.
+    void bStarsWhereItCan()
+    {
+        QTemporaryDir dir;
+        QVector<ImageViewer::Item> list = items(dir, false);
+        list[0].captureId = 5;
+        list[0].canBestShot = true;
+        list[1].captureId = 6;
+        ImageViewer viewer;
+        QSignalSpy spy(&viewer, &ImageViewer::bestShotToggleRequested);
+        viewer.setItems(list, 0);
+        QTest::keyClick(&viewer, Qt::Key_B);
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toLongLong(), 5);
+        QCOMPARE(spy.at(0).at(1).toBool(), true);
+        viewer.markBestShot(5, true);
+        QVERIFY(viewer.panel()->badgesText().contains(QStringLiteral("Best shot")));
+        QTest::keyClick(&viewer, Qt::Key_Right);
+        QTest::keyClick(&viewer, Qt::Key_B);   // no species: nothing
+        QCOMPARE(spy.size(), 1);
+    }
+
+    // L on a photo with no location asks the owner to set one -- where it can.
+    void lAsksForALocation()
+    {
+        QTemporaryDir dir;
+        ImageViewer viewer;
+        viewer.setItems(items(dir, false), 1);
+        auto *setLocation = [&viewer] {
+            for (QToolButton *b : viewer.findChildren<QToolButton *>())
+                if (b->text() == QStringLiteral("Set Location…"))
+                    return b;
+            return static_cast<QToolButton *>(nullptr);
+        }();
+        QVERIFY(setLocation);
+        QVERIFY(!setLocation->isVisibleTo(&viewer));   // nobody to ask
+        QSignalSpy spy(&viewer, &ImageViewer::setLocationRequested);
+        viewer.setItems(items(dir, false), 1);
+        QVERIFY(setLocation->isVisibleTo(&viewer));
+        QTest::keyClick(&viewer, Qt::Key_L);
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toInt(), 1);
+    }
+
+    // The zoom shows in the top bar; the navigator only while zoomed in.
+    void zoomTextAndNavigator()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("big.jpg"));
+        QImage image(3000, 2000, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QVERIFY(image.save(path));
+        ImageViewer::Item item;
+        item.path = path;
+        ImageViewer viewer;
+        viewer.resize(900, 700);
+        viewer.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        viewer.setItems({item}, 0);
+        QCOMPARE(viewer.zoomText(), QStringLiteral("Fit"));
+        QVERIFY(!viewer.navigatorShown());
+        QTest::keyClick(&viewer, Qt::Key_A);
+        QCOMPARE(viewer.zoomText(), QStringLiteral("100%"));
+        QVERIFY(viewer.navigatorShown());
+        QTest::keyClick(&viewer, Qt::Key_0);
+        QCOMPARE(viewer.zoomText(), QStringLiteral("Fit"));
+        QVERIFY(!viewer.navigatorShown());
+    }
+
+    // Closed and opened again (even a new one), it's the size it was.
+    void windowSizeRemembered()
+    {
+        Settings settings;
+        ImageViewer::setShared(&settings, nullptr);
+        QTemporaryDir dir;
+        {
+            ImageViewer viewer;
+            viewer.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+            viewer.resize(777, 555);
+            QTRY_COMPARE(viewer.size(), QSize(777, 555));
+            viewer.close();
+        }
+        ImageViewer again;
+        again.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&again));
+        QCOMPARE(again.size(), QSize(777, 555));
+        ImageViewer::setShared(nullptr, nullptr);
+    }
+
     // Organise's viewer: R rejects the photo on view and moves on; on a
     // rejected one it takes the reject back and stays.
     void rRejectsAndMovesOn()

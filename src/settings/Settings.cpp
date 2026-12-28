@@ -724,6 +724,46 @@ void Settings::setGridPanelShown(bool shown)
     m_settings.setValue(QStringLiteral("ui/gridPanel"), shown);
 }
 
+QByteArray Settings::viewerGeometry() const
+{
+    return m_settings.value(QStringLiteral("ui/viewerGeometry")).toByteArray();
+}
+
+void Settings::setViewerGeometry(const QByteArray &geometry)
+{
+    m_settings.setValue(QStringLiteral("ui/viewerGeometry"), geometry);
+}
+
+bool Settings::viewerFullScreen() const
+{
+    return m_settings.value(QStringLiteral("ui/viewerFullScreen"), false).toBool();
+}
+
+void Settings::setViewerFullScreen(bool on)
+{
+    m_settings.setValue(QStringLiteral("ui/viewerFullScreen"), on);
+}
+
+bool Settings::viewerFilmstripShown() const
+{
+    return m_settings.value(QStringLiteral("ui/viewerFilmstrip"), true).toBool();
+}
+
+void Settings::setViewerFilmstripShown(bool shown)
+{
+    m_settings.setValue(QStringLiteral("ui/viewerFilmstrip"), shown);
+}
+
+QByteArray Settings::compareGeometry() const
+{
+    return m_settings.value(QStringLiteral("ui/compareGeometry")).toByteArray();
+}
+
+void Settings::setCompareGeometry(const QByteArray &geometry)
+{
+    m_settings.setValue(QStringLiteral("ui/compareGeometry"), geometry);
+}
+
 QString Settings::lastView() const
 {
     static const QStringList known = {QStringLiteral("tree"), QStringLiteral("library"), QStringLiteral("review"),

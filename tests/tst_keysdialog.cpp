@@ -100,7 +100,7 @@ private slots:
         QStringList keys;
         for (const KeyHint &k : ImageViewer::keys())
             keys << k.key;
-        for (const char *k : {"A", "R", "N", "F11", "Esc"})
+        for (const char *k : {"A", "R", "N", "F11", "Esc", "P", "T", "B", "L", "O"})
             QVERIFY2(keys.contains(QString::fromLatin1(k)), k);
     }
 };

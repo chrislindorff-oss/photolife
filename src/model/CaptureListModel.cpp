@@ -244,6 +244,8 @@ QVariant CaptureListModel::data(const QModelIndex &index, int role) const
         return row.runExtra > 0 ? row.runExtra + 1 : 0;
     case MatchedCommonNameRole:
         return row.matchedCommonName;
+    case PreviewHashRole:
+        return row.previewHash;
     default:
         return {};
     }

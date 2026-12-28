@@ -45,6 +45,9 @@ struct ThemeColors {
     QColor statusErr;       // status.err
     QColor viewerCanvas;    // viewer.canvas: behind a photo in the viewer and Compare
     QColor viewerText;      // ...and messages drawn on it
+    QColor viewerChrome;    // the viewer's bars round the photo: the canvas, a shade lifted
+    QColor viewerChromeText;   // ...their labels
+    QColor viewerChromeMuted;  // ...their quieter text and idle icons
     QColor placeholder;     // a thumbnail not loaded yet
     QColor shadow;          // a hairline round a thumbnail
     int radiusSmall = 4;

@@ -71,6 +71,7 @@
 #include "ui/HelpWindow.h"
 #include "ui/IdentifyPanel.h"
 #include "ui/ImageViewer.h"
+#include "ui/RevealFile.h"
 #include "ui/LifeListPage.h"
 #include "geo/GeotagWriter.h"
 #include "geo/LatLon.h"
@@ -297,6 +298,9 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
     : QMainWindow(parent), m_app(app)
 {
     setWindowTitle(QString::fromLatin1(kDisplayName));
+    // Every full-size viewer keeps its window and strip settings here, and
+    // takes its thumbnails from the library's cache.
+    ImageViewer::setShared(&m_app.settings(), &m_app.thumbnails());
 
     m_model = new model::CaptureListModel(m_app.database(), m_app.thumbnails(), this);
     m_treeModel = new model::TaxonomyTreeModel(m_app.database(), this);
@@ -3286,6 +3290,10 @@ void MainWindow::openViewer(QAbstractItemModel *model, const QModelIndex &clicke
         // From the file name or EXIF only (never a copy's file date).
         item.taken = QDate::fromString(idx.data(model::CaptureListModel::CapturedOnRole).toString().left(10),
                                        Qt::ISODate);
+        item.hash = idx.data(model::CaptureListModel::PreviewHashRole).toString();
+        item.species = idx.data(model::CaptureListModel::MatchedNameRole).toString();
+        item.commonName = idx.data(model::CaptureListModel::MatchedCommonNameRole).toString();
+        item.folder = idx.data(model::CaptureListModel::FolderPathRole).toString();
         if (item.path.isEmpty())
             continue;
         if (r == clicked.row())
@@ -3327,6 +3335,24 @@ void MainWindow::showInViewer(const QVector<ImageViewer::Item> &items, int start
         m_viewer->setIdentifyPanel(new IdentifyPanel(m_app));
         connect(m_viewer, &ImageViewer::taxonChosen, this, [this](int index, const taxonomy::Taxon &taxon) {
             confirmIdentified(m_viewer->item(index).captureId, taxon);
+        });
+        // Its panel goes with the grids' (P in either).
+        connect(m_viewer, &ImageViewer::panelShownChanged, this, &MainWindow::setAllPanelsShown);
+        connect(m_viewer, &ImageViewer::showInLibraryRequested, this,
+                [this](qint64 captureId) { showCaptureInLibrary(int(captureId)); });
+        connect(m_viewer, &ImageViewer::setLocationRequested, this, [this](int index) {
+            ImageViewer::Item item = m_viewer->item(index);
+            if (item.captureId <= 0 || !setLocationOnMap(QList<int>{int(item.captureId)}))
+                return;
+            QSqlQuery q(QSqlDatabase::database(m_app.database().connectionName(), false));
+            q.prepare(QStringLiteral("SELECT latitude, longitude FROM capture WHERE id = ?"));
+            q.addBindValue(item.captureId);
+            if (q.exec() && q.next() && !q.value(0).isNull() && !q.value(1).isNull()) {
+                item.hasGps = true;
+                item.latitude = q.value(0).toDouble();
+                item.longitude = q.value(1).toDouble();
+                m_viewer->updateItem(index, item);
+            }
         });
     }
     // Show before loading the image: on a freshly constructed dialog that has
@@ -4296,33 +4322,6 @@ void MainWindow::newReferenceTree()
     m_builder->start(request);
 }
 
-namespace {
-
-// Opens the platform file manager with `path` pre-selected, where the
-// platform/desktop supports it. Falls through a few common Linux file
-// managers' own "select" flags before giving up and just opening the
-// containing folder.
-void revealInFileManager(const QString &path)
-{
-    if (path.isEmpty() || !QFileInfo::exists(path))
-        return;
-#if defined(Q_OS_WIN)
-    QProcess::startDetached(QStringLiteral("explorer.exe"),
-                            {QStringLiteral("/select,"), QDir::toNativeSeparators(path)});
-#elif defined(Q_OS_MACOS)
-    QProcess::startDetached(QStringLiteral("open"), {QStringLiteral("-R"), path});
-#else
-    if (QProcess::startDetached(QStringLiteral("nautilus"), {QStringLiteral("--select"), path}))
-        return;
-    if (QProcess::startDetached(QStringLiteral("dolphin"), {QStringLiteral("--select"), path}))
-        return;
-    if (QProcess::startDetached(QStringLiteral("nemo"), {path}))
-        return;
-    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
-#endif
-}
-
-} // namespace
 
 void MainWindow::uploadSelection(QListView *grid)
 {
@@ -4362,6 +4361,8 @@ void MainWindow::setAllPanelsShown(bool shown)
         p->setPanelShown(shown);
     if (m_inatView)
         m_inatView->setPanelShown(shown);
+    if (m_viewer && m_viewer->panelShown() != shown)
+        m_viewer->setPanelShown(shown);
 }
 
 TaxonListPage *MainWindow::wrapTaxonList(QWidget *content, TabHeader *header, bool withPanel)

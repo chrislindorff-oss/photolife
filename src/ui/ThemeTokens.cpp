@@ -150,10 +150,25 @@ ThemeColors resolveTokens(ThemeVariant variant, const AppearancePrefs &prefs)
         c.viewerCanvas = QColor(0xED, 0xEB, 0xE6);
         break;
     case ViewerCanvasTone::MatchTheme:
-        c.viewerCanvas = dark ? QColor(0x12, 0x14, 0x17) : QColor(0xE8, 0xE6, 0xE0);
+        // The default: dark in either theme, so photos are judged against
+        // the same ground (Light mat is there for a light one).
+        c.viewerCanvas = QColor(0x12, 0x14, 0x17);
         break;
     }
     c.viewerText = readableOn(c.viewerCanvas);
+    // The bars round it: the canvas lifted a shade towards its text.
+    // Its labels are as readable as body text; the quieter ones as a control.
+    c.viewerChrome = mix(c.viewerCanvas, c.viewerText, 0.07);
+    if (contrastRatio(readableOn(c.viewerChrome), c.viewerChrome) < kText + 0.3) {
+        // A mid tone (neutral grey): lifting it would leave its labels too
+        // faint, so the bars go the other way, away from the text.
+        const QColor away = c.viewerText.lightnessF() > 0.5 ? QColor(Qt::black) : QColor(Qt::white);
+        c.viewerChrome = mix(c.viewerCanvas, away, 0.12);
+    }
+    const QColor chromeInk = readableOn(c.viewerChrome);
+    const bool lightChrome = chromeInk.lightnessF() < 0.5;   // dark ink: darken to gain contrast
+    c.viewerChromeText = ensureContrast(mix(c.viewerChrome, chromeInk, 0.88), {c.viewerChrome}, kText, lightChrome);
+    c.viewerChromeMuted = ensureContrast(mix(c.viewerChrome, chromeInk, 0.62), {c.viewerChrome}, kUi, lightChrome);
     c.placeholder = dark ? QColor(255, 255, 255, 26) : QColor(0, 0, 0, 28);
     c.shadow = dark ? QColor(0, 0, 0, 160) : QColor(0, 0, 0, 90);
 

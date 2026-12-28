@@ -425,3 +425,112 @@ QToolButton#inatAccountChip[needsSetup="true"] {
     color: @accent@;
     font-weight: 600;
 }
+
+/* ---------- The full-size viewer and Compare ---------- */
+
+/* The frame round the photo: the canvas lifted a shade, its text light on it
+   (or dark, on a light mat), whatever the app's theme. */
+QDialog#imageViewer, QDialog#compareViewer {
+    background: @viewerCanvas@;
+}
+
+QFrame#viewerBar {
+    background: @viewerChrome@;
+    border: none;
+}
+
+QFrame#viewerBar QLabel {
+    color: @viewerChromeText@;
+}
+
+QLabel#viewerTitle {
+    font-weight: 600;
+}
+
+QLabel[viewerMuted="true"] {
+    color: @viewerChromeMuted@;
+}
+
+/* A mark in the top bar: best shot, rejected, on iNaturalist. */
+QLabel[viewerMark="true"] {
+    border: 1px solid @viewerChromeBorder@;
+    border-radius: 9px;
+    padding: 0px 7px;
+}
+
+QLabel[viewerMark="true"][tone="gold"] {
+    color: #E8B52C;
+    border-color: #E8B52C;
+}
+
+QLabel[viewerMark="true"][tone="error"] {
+    color: @statusErr@;
+    border-color: @statusErr@;
+}
+
+QLabel[viewerMark="true"][tone="ok"] {
+    color: @statusOk@;
+    border-color: @statusOk@;
+}
+
+QToolButton[viewerButton="true"] {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: @radiusSmall@px;
+    color: @viewerChromeText@;
+    padding: 3px 7px;
+}
+
+QToolButton[viewerButton="true"]:hover {
+    background: @viewerChromeHover@;
+}
+
+QToolButton[viewerButton="true"]:checked {
+    background: @viewerChromeHover@;
+    border: 1px solid @accent@;
+}
+
+QToolButton[viewerButton="true"]:disabled {
+    color: @viewerChromeMuted@;
+}
+
+QToolButton[viewerButton="true"]::menu-indicator {
+    image: none;
+    width: 0px;
+}
+
+/* Back and forward, over the photo's edges. */
+QToolButton[viewerEdge="true"] {
+    background: rgba(0, 0, 0, 110);
+    border: none;
+    border-radius: 10px;
+}
+
+QToolButton[viewerEdge="true"]:hover {
+    background: rgba(0, 0, 0, 170);
+}
+
+QListWidget#viewerFilmstrip {
+    background: @viewerChrome@;
+    border: none;
+    border-top: 1px solid @viewerChromeBorder@;
+}
+
+QListWidget#viewerFilmstrip::item {
+    border: 2px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+}
+
+QListWidget#viewerFilmstrip::item:selected {
+    border: 2px solid @accent@;
+    background: transparent;
+}
+
+QWidget#viewerSide {
+    background: @canvas@;
+}
+
+QLabel#viewerSideTitle {
+    font-weight: 600;
+}

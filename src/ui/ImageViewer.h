@@ -9,17 +9,34 @@
 #include <QRectF>
 #include <QVector>
 
+#include <QHash>
+
+#include <memory>
 #include <optional>
 
 class QLabel;
 class QPushButton;
 class QRubberBand;
 class QScrollArea;
+class QToolButton;
+class QFrame;
+class QTimer;
 
 namespace pl {
 
 class IdentifyPanel;
 class ImageCanvas;
+class PhotoPanel;
+class Settings;
+class ViewerFilmstrip;
+class ViewerNavigator;
+
+namespace scan {
+struct ExifData;
+}
+namespace thumb {
+class ThumbnailCache;
+}
 
 // Full-image viewer with prev/next navigation over a fixed set of images.
 // Fits each image to the window; arrow keys / Page keys navigate, Esc closes.
@@ -34,6 +51,13 @@ class ImageCanvas;
 // photo shows -- or, after a Shift+drag round something small, just that
 // part -- and the suggestions show at the right; one picked comes back
 // through taxonChosen() for the owner to act on.
+//
+// The frame: the photo on a dark canvas between two slim bars -- the title,
+// "3 of 12", marks and the zoom above; the actions below -- with the photo's
+// details in a panel at the right (P; Identify's suggestions open there
+// too), a strip of thumbnails along the bottom (T), and a small navigator in
+// a corner while zoomed in. An action shows only where it applies: its flag
+// is set on the item, or its signal is connected.
 class ImageViewer : public QDialog
 {
     Q_OBJECT
@@ -55,12 +79,34 @@ public:
         bool canName = false;       // N names it (Organise)
         bool canIdentify = false;   // I identifies it (with an IdentifyPanel set)
         QDate taken;                // when it was taken, if known -- for identifying
+        // For the panel (all optional).
+        QString hash;               // content hash, for the filmstrip's thumbnail
+        QString species;            // its name, if it has one
+        QString commonName;
+        bool onInat = false;        // on iNaturalist already
+        QString folder;             // shown as its folder; else the file's own
     };
 
     explicit ImageViewer(QWidget *parent = nullptr);
 
     // The viewer's keys, for the Keys window (kept beside keyPressEvent).
     static QList<KeyHint> keys();
+
+    // Where every viewer keeps its window, strip and panel settings, and
+    // where it gets thumbnails from (set once, at start-up). Without
+    // settings nothing is remembered; without thumbnails there's no strip.
+    static void setShared(Settings *settings, thumb::ThumbnailCache *thumbnails);
+    void setThumbnails(thumb::ThumbnailCache *thumbnails);
+
+    // The details panel at the right (P), shown in the photo grids too.
+    void setPanelShown(bool shown);
+    bool panelShown() const { return m_panelShown; }
+    bool filmstripShown() const;
+    int currentIndex() const { return m_index; }
+    // For tests: the zoom ("Fit", "100%"), and whether the navigator is up.
+    QString zoomText() const;
+    bool navigatorShown() const;
+    PhotoPanel *panel() const { return m_panel; }
 
     void setItems(const QVector<Item> &items, int startIndex);
     Item item(int index) const { return m_items.value(index); }
@@ -84,11 +130,20 @@ signals:
     void nameRequested(int index);
     // A suggestion was picked for the photo at `index`.
     void taxonChosen(int index, const pl::taxonomy::Taxon &taxon);
+    // P, or the panel button: the owner may want its own panels to follow.
+    void panelShownChanged(bool shown);
+    // Set Location... (or L) on a photo with no location. Offered only when
+    // connected.
+    void setLocationRequested(int index);
+    // Show in Library on a catalogued photo. Offered only when connected.
+    void showInLibraryRequested(qint64 captureId);
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     void step(int delta);
@@ -103,6 +158,22 @@ private:
     void updateCounter();
     void updateBestShotButton();
     void updateMapButton();
+    void updateActions();
+    void updateMarks();
+    void updatePanel();
+    void updateSide();
+    void updateNavigator();
+    void placeOverlays();
+    void showEdges();
+    void setFilmstripShown(bool shown);
+    void updateFilmstripVisibility();
+    void closeIdentify();
+    void openMap();
+    void requestLocation();
+    void copyImage();
+    bool offersLocation() const;
+    bool offersLibrary() const;
+    void loadExif(const QString &path);
     // The photo background and message colour, from the theme.
     void applyTone();
     void updateRejectButton();
@@ -116,13 +187,36 @@ private:
 
     QScrollArea *m_scroll;
     ImageCanvas *m_image;
-    QLabel *m_caption;
+    QLabel *m_title;
     QLabel *m_counter;
-    QPushButton *m_bestShot;
-    QPushButton *m_viewOnMap;
-    QPushButton *m_reject;
-    QPushButton *m_name;
-    QPushButton *m_identifyButton;
+    QLabel *m_bestMark;
+    QLabel *m_rejectMark;
+    QLabel *m_inatMark;
+    QToolButton *m_zoom;
+    QToolButton *m_panelButton;
+    QToolButton *m_filmstripButton;
+    QToolButton *m_bestShot;
+    QToolButton *m_viewOnMap;
+    QToolButton *m_setLocation;
+    QToolButton *m_reject;
+    QToolButton *m_name;
+    QToolButton *m_identifyButton;
+    QToolButton *m_openFolder;
+    QToolButton *m_showInLibrary;
+    QToolButton *m_copy;
+    QToolButton *m_prevEdge;
+    QToolButton *m_nextEdge;
+    QTimer *m_edgeTimer;
+    QWidget *m_side;
+    PhotoPanel *m_panel;
+    QWidget *m_identifyHeader;
+    QLabel *m_identifyTitle;
+    ViewerFilmstrip *m_filmstrip;
+    ViewerNavigator *m_navigator;
+    thumb::ThumbnailCache *m_thumbnails = nullptr;
+    bool m_panelShown = true;
+    bool m_restored = false;
+    QHash<QString, std::shared_ptr<scan::ExifData>> m_exif;   // by path
 
     QVector<Item> m_items;
     int m_index = 0;

@@ -17,8 +17,27 @@ enum class Id {
     Guide,      // Getting Started
     Catalogue,  // a local catalogue
     Server,     // a server catalogue
+    // The full-size viewer's bars.
+    Star,       // best shot (filled when on)
+    Pin,        // on a map
+    PinAdd,     // set a location
+    Reject,     // reject / keep
+    Name,       // name it
+    Identify,   // ask iNaturalist
+    Folder,     // open in the file manager
+    Copy,       // copy the image
+    Panel,      // the info panel
+    Filmstrip,  // the strip of thumbnails
+    FullScreen, // full screen
+    Close,      // close
+    Previous,   // the photo before
+    Next,       // the photo after
 };
 
-QIcon icon(Id id);
+// Where an icon sits: on the app's own surfaces, or on the viewer's bars
+// (light on its dark frame, whatever the theme).
+enum class Ink { Theme, Viewer };
+
+QIcon icon(Id id, Ink ink = Ink::Theme);
 
 } // namespace pl::icons

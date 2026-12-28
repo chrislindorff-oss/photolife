@@ -133,7 +133,7 @@ AppearanceDialog::AppearanceDialog(Settings &settings, QWidget *parent)
     m_canvas = new QButtonGroup(this);
     form->addRow(tr("Photo background:"),
                  radioRow(m_canvas,
-                          {{int(ViewerCanvasTone::MatchTheme), tr("Match the theme")},
+                          {{int(ViewerCanvasTone::MatchTheme), tr("Dark (default)")},
                            {int(ViewerCanvasTone::NeutralGrey), tr("Neutral grey")},
                            {int(ViewerCanvasTone::Darkroom), tr("Darkroom")},
                            {int(ViewerCanvasTone::LightMat), tr("Light mat")}},
