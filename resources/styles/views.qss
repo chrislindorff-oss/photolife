@@ -591,12 +591,60 @@ QListWidget#viewerFilmstrip::item:selected {
     background: transparent;
 }
 
+/* The viewer's side column: its details and Identify's suggestions, on the
+   viewer's dark ground in either theme. */
 QWidget#viewerSide {
-    background: @canvas@;
+    background: @viewerCanvas@;
+}
+
+QWidget#viewerSide QLabel,
+QWidget#viewerSide QCheckBox {
+    color: @viewerChromeText@;
 }
 
 QLabel#viewerSideTitle {
     font-weight: 600;
+}
+
+QWidget#viewerSide QListWidget {
+    background: @viewerChrome@;
+    alternate-background-color: @viewerChrome@;
+    color: @viewerChromeText@;
+    border: 1px solid @viewerChromeBorder@;
+}
+
+QWidget#viewerSide QListWidget::item:selected {
+    background: @viewerChromeHover@;
+    color: @viewerChromeText@;
+}
+
+QWidget#viewerSide QPushButton {
+    background: @viewerChrome@;
+    color: @viewerChromeText@;
+    border: 1px solid @viewerChromeBorder@;
+}
+
+QWidget#viewerSide QPushButton:hover {
+    background: @viewerChromeHover@;
+}
+
+QWidget#viewerSide QPushButton:disabled {
+    color: @viewerChromeMuted@;
+}
+
+/* The photo panel there: the viewer's chrome, not the theme's surface. */
+QFrame#photoPanel[onDark="true"] {
+    background: @viewerChrome@;
+    border: 1px solid @viewerChromeBorder@;
+}
+
+QFrame#photoPanel[onDark="true"] QLabel {
+    color: @viewerChromeText@;
+}
+
+QFrame#photoPanel[onDark="true"] QLabel[keyHint="true"],
+QFrame#photoPanel[onDark="true"] QLabel[inspectorHeading="true"] {
+    color: @viewerChromeMuted@;
 }
 
 /* A Compare photo's caption, over its bottom edge. */

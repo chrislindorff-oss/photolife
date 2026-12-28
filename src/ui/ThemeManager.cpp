@@ -260,6 +260,7 @@ QString ThemeManager::buildStyleSheet(const ThemeColors &c, QStringList *unknown
         {QStringLiteral("viewerChrome"), c.viewerChrome.name()},
         {QStringLiteral("viewerChromeText"), c.viewerChromeText.name()},
         {QStringLiteral("viewerChromeMuted"), c.viewerChromeMuted.name()},
+        {QStringLiteral("viewerAccent"), c.viewerAccent.name()},
         {QStringLiteral("viewerChromeHover"), theme::mix(c.viewerChrome, c.viewerText, 0.14).name()},
         {QStringLiteral("viewerChromeBorder"), theme::mix(c.viewerChrome, c.viewerText, 0.18).name()},
         {QStringLiteral("radiusSmall"), px(c.radiusSmall)},

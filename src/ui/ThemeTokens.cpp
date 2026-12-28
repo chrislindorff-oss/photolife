@@ -245,6 +245,16 @@ ThemeColors resolveTokens(ThemeVariant variant, const AppearancePrefs &prefs)
     c.positive = c.statusOk;
     c.danger = c.statusErr;
     c.introduced = ensureContrast(dark ? QColor(0x64, 0xB5, 0xF6) : QColor(0x1E, 0x63, 0xC8), grounds, kText, !dark);
+    // The viewer's marks and links, on its chrome (a dark ground in either
+    // theme, by default): the same hues, as readable there as body text.
+    {
+        const bool lightChrome = readableOn(c.viewerChrome).lightnessF() < 0.5;
+        c.viewerAccent = ensureContrast(c.accent, {c.viewerChrome}, kText, lightChrome);
+        c.viewerGold = ensureContrast(c.bestShotGold, {c.viewerChrome}, kUi, lightChrome);
+        c.viewerError = ensureContrast(c.statusErr, {c.viewerChrome}, kText, lightChrome);
+        c.viewerOk = ensureContrast(c.statusOk, {c.viewerChrome}, kText, lightChrome);
+        c.viewerWarn = ensureContrast(c.statusWarn, {c.viewerChrome}, kText, lightChrome);
+    }
     return c;
 }
 

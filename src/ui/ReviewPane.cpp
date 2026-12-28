@@ -867,8 +867,13 @@ void ReviewPane::openViewerAt(const QModelIndex &groupIndex)
         item.path = idx.data(ReviewQueueModel::PreviewPathRole).toString();
         item.caption = idx.data(ReviewQueueModel::BaseNameRole).toString();
         if (const QString guess = idx.data(ReviewQueueModel::GuessNameRole).toString();
-            !guess.isEmpty())
+            !guess.isEmpty()) {
             item.caption += QStringLiteral("  ·  ") + guess;
+            // The details panel's name: the suggestion, said to be one.
+            item.species = guess;
+            item.commonName = tr("Suggested, not confirmed yet");
+        }
+        item.folder = idx.data(ReviewQueueModel::FolderPathRole).toString();
         if (item.path.isEmpty())
             continue;
         if (idx.data(ReviewQueueModel::CaptureIdRole).toLongLong() == targetId)
@@ -880,8 +885,9 @@ void ReviewPane::openViewerAt(const QModelIndex &groupIndex)
     if (items.isEmpty())
         return;
     m_viewerCaptureIds = ids;
-    // Where and when each was taken, for identifying: one query for them all.
-    if (m_makePanel) {
+    // Where and when each was taken (for identifying), and its picture's
+    // hash (for the strip): one query for them all.
+    {
         QStringList idList;
         for (qint64 id : std::as_const(ids))
             idList << QString::number(id);
@@ -890,7 +896,10 @@ void ReviewPane::openViewerAt(const QModelIndex &groupIndex)
             at.insert(ids.at(i), i);
         QSqlQuery q(QSqlDatabase::database(m_db.connectionName(), false));
         q.setForwardOnly(true);
-        if (q.exec(QStringLiteral("SELECT id, latitude, longitude, captured_on FROM capture WHERE id IN (%1)")
+        if (q.exec(QStringLiteral("SELECT c.id, c.latitude, c.longitude, c.captured_on, "
+                                  "  (SELECT r.content_hash FROM rendition r WHERE r.capture_id = c.id "
+                                  "     ORDER BY (r.kind = 'raw'), r.id LIMIT 1) "
+                                  "FROM capture c WHERE c.id IN (%1)")
                        .arg(idList.join(QLatin1Char(','))))) {
             while (q.next()) {
                 ImageViewer::Item &item = items[at.value(q.value(0).toLongLong())];
@@ -900,6 +909,7 @@ void ReviewPane::openViewerAt(const QModelIndex &groupIndex)
                     item.longitude = q.value(2).toDouble();
                 }
                 item.taken = QDate::fromString(q.value(3).toString().left(10), Qt::ISODate);
+                item.hash = q.value(4).toString();
             }
         }
     }

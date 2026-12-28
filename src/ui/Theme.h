@@ -48,6 +48,7 @@ struct ThemeColors {
     QColor viewerChrome;    // the viewer's bars round the photo: the canvas, a shade lifted
     QColor viewerChromeText;   // ...their labels
     QColor viewerChromeMuted;  // ...their quieter text and idle icons
+    QColor viewerAccent, viewerGold, viewerError, viewerOk, viewerWarn;   // ...marks and links on them
     QColor placeholder;     // a thumbnail not loaded yet
     QColor shadow;          // a hairline round a thumbnail
     int radiusSmall = 4;

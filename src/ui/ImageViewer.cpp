@@ -377,6 +377,7 @@ ImageViewer::ImageViewer(QWidget *parent)
     m_side->setObjectName(QStringLiteral("viewerSide"));   // views.qss
     m_side->setAttribute(Qt::WA_StyledBackground);
     m_panel = new PhotoPanel(m_side);
+    m_panel->setOnDark(true);   // the viewer's colours, in either theme
     m_panel->setWidthChars(32);
     m_identifyHeader = new QWidget(m_side);
     m_identifyTitle = new QLabel(m_identifyHeader);

@@ -91,6 +91,10 @@ private slots:
                          qPrintable(appearance::toString(t)));
                 QVERIFY2(contrastRatio(c.viewerChromeMuted, c.viewerChrome) >= 3.0,
                          qPrintable(appearance::toString(t)));
+                // Its marks and links (the details panel's, on that chrome).
+                for (const QColor &text : {c.viewerAccent, c.viewerError, c.viewerOk, c.viewerWarn})
+                    QVERIFY2(contrastRatio(text, c.viewerChrome) >= 4.5, qPrintable(appearance::toString(t)));
+                QVERIFY2(contrastRatio(c.viewerGold, c.viewerChrome) >= 3.0, qPrintable(appearance::toString(t)));
             }
         }
         AppearancePrefs p;

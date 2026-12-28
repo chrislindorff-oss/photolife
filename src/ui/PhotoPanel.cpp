@@ -4,6 +4,7 @@
 
 #include <QEvent>
 #include <QLabel>
+#include <QStyle>
 #include <QVBoxLayout>
 
 namespace pl {
@@ -20,7 +21,7 @@ QLabel *valueLabel(QWidget *parent)
     return label;
 }
 
-QColor toneColour(PhotoPanel::Tone tone)
+QColor themeTone(PhotoPanel::Tone tone)
 {
     const ThemeColors &c = ThemeManager::instance().colors();
     switch (tone) {
@@ -97,8 +98,45 @@ PhotoPanel::PhotoPanel(QWidget *parent) : QFrame(parent)
     // The marks' colours, and the width, follow the theme and text size.
     followTheme(this, [this] {
         applyWidth();
+        if (m_onDark)
+            setOnDark(true);   // the viewer's link colour, again
         render();
     });
+}
+
+void PhotoPanel::setOnDark(bool onDark)
+{
+    m_onDark = onDark;
+    if (property("onDark").toBool() != onDark) {
+        setProperty("onDark", onDark);   // views.qss
+        style()->unpolish(this);
+        style()->polish(this);
+        for (QWidget *child : findChildren<QWidget *>()) {
+            style()->unpolish(child);
+            style()->polish(child);
+        }
+    }
+    QPalette pal = palette();
+    pal.setColor(QPalette::Link, onDark ? ThemeManager::instance().colors().viewerAccent
+                                        : ThemeManager::instance().colors().accent);
+    setPalette(pal);
+    render();
+}
+
+QColor PhotoPanel::toneColour(Tone tone) const
+{
+    if (!m_onDark)
+        return themeTone(tone);
+    const ThemeColors &c = ThemeManager::instance().colors();
+    switch (tone) {
+    case Tone::Error: return c.viewerError;
+    case Tone::Gold: return c.viewerGold;
+    case Tone::Accent: return c.viewerAccent;
+    case Tone::Ok: return c.viewerOk;
+    case Tone::Warn: return c.viewerWarn;
+    case Tone::Muted: return c.viewerChromeMuted;
+    }
+    return c.viewerChromeMuted;
 }
 
 void PhotoPanel::applyWidth()
@@ -191,7 +229,14 @@ void PhotoPanel::render()
 {
     m_title->setText(m_title->fontMetrics().elidedText(m_titleText, Qt::ElideMiddle, std::max(60, width() - 24)));
     m_title->setToolTip(m_titleText);
-    m_subtitle->setText(m_subtitleHtml);
+    // The muted spans (muted()) in the viewer's muted colour, on its chrome.
+    const ThemeColors &c = ThemeManager::instance().colors();
+    const auto shade = [this, &c](QString html) {
+        if (m_onDark)
+            html.replace(c.textMuted.name(), c.viewerChromeMuted.name(), Qt::CaseInsensitive);
+        return html;
+    };
+    m_subtitle->setText(shade(m_subtitleHtml));
     m_subtitle->setVisible(!m_subtitleHtml.isEmpty());
     QStringList badges;
     for (const Badge &b : std::as_const(m_badgeData))
@@ -201,7 +246,7 @@ void PhotoPanel::render()
     m_badges->setVisible(!badges.isEmpty());
     for (int i = 0; i < m_rowData.size() && 2 * i + 1 < m_rowLabels.size(); ++i) {
         m_rowLabels.at(2 * i)->setText(m_rowData.at(i).heading);
-        m_rowLabels.at(2 * i + 1)->setText(m_rowData.at(i).html);
+        m_rowLabels.at(2 * i + 1)->setText(shade(m_rowData.at(i).html));
         m_rowLabels.at(2 * i + 1)->setToolTip(m_rowData.at(i).tooltip);
     }
 }

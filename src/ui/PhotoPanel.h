@@ -46,6 +46,12 @@ public:
     void addSection(QWidget *section, const QString &heading = {}, int stretch = 0);
     // About `chars` average characters wide; it follows the text size.
     void setWidthChars(int chars);
+    // On the viewer's dark chrome: its text, muted text, marks and links in
+    // the viewer's colours (views.qss, and the colours it writes itself).
+    void setOnDark(bool onDark);
+    bool isOnDark() const { return m_onDark; }
+    // A mark's colour here (tests).
+    QColor toneColour(Tone tone) const;
 
     QString title() const { return m_titleText; }
     QString badgesText() const;   // the marks, plain, for tests
@@ -77,6 +83,7 @@ private:
     QList<Badge> m_badgeData;
     QList<Row> m_rowData;
     int m_widthChars = 32;
+    bool m_onDark = false;
 };
 
 } // namespace pl

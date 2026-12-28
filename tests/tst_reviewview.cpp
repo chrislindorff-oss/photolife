@@ -7,6 +7,7 @@
 #include "net/HttpClient.h"
 #include "settings/Settings.h"
 #include "ui/IdentifyPanel.h"
+#include "ui/ImageViewer.h"
 #include "db/Database.h"
 #include "match/MatchEngine.h"
 #include "model/ReviewQueueModel.h"
@@ -228,6 +229,28 @@ private slots:
     void cleanupTestCase()
     {
         m_app.reset();
+    }
+
+    // V: the full-size viewer, its details naming the engine's guess as one.
+    void viewerShowsTheGuess()
+    {
+        auto pane = makePane();
+        auto *queue = pane->findChild<QTreeView *>();
+        QVERIFY(queue);
+        queue->setFocus();
+        press(queue, Qt::Key_V);
+        auto *viewer = pane->findChild<ImageViewer *>();
+        QVERIFY(viewer && viewer->isVisible());
+        // The list on show (To Confirm): each with its folder, and its guess.
+        int shown = 0;
+        for (; !viewer->item(shown).path.isEmpty(); ++shown) {
+            const ImageViewer::Item item = viewer->item(shown);
+            QVERIFY(item.folder.endsWith(QStringLiteral("Caladenia carnea")));
+            QCOMPARE(item.species, QStringLiteral("Caladenia carnea"));
+            QCOMPARE(item.commonName, QStringLiteral("Suggested, not confirmed yet"));
+        }
+        QVERIFY(shown > 0);
+        viewer->close();
     }
 
     // First, as it doesn't decide anything.

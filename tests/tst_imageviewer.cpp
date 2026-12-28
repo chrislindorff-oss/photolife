@@ -2,6 +2,8 @@
 #include "settings/Settings.h"
 #include "thumb/ThumbnailCache.h"
 #include "ui/ImageViewer.h"
+#include "ui/ThemeTokens.h"
+#include "ui/ThemeManager.h"
 #include "ui/PhotoPanel.h"
 #include "ui/ViewerParts.h"
 
@@ -96,6 +98,12 @@ private slots:
         viewer.setItems(list, 0);
         PhotoPanel *panel = viewer.panel();
         QCOMPARE(panel->title(), QStringLiteral("Petroica phoenicea"));
+        // On the viewer's chrome: its colours, readable there, in either theme.
+        QVERIFY(panel->isOnDark());
+        const ThemeColors &c = ThemeManager::instance().colors();
+        QCOMPARE(panel->toneColour(PhotoPanel::Tone::Muted), c.viewerChromeMuted);
+        QVERIFY(theme::contrastRatio(panel->toneColour(PhotoPanel::Tone::Error), c.viewerChrome) >= 4.5);
+        QVERIFY(theme::contrastRatio(panel->toneColour(PhotoPanel::Tone::Gold), c.viewerChrome) >= 3.0);
         QVERIFY(panel->badgesText().contains(QStringLiteral("Best shot")));
         QVERIFY(rowValue(panel, QStringLiteral("Taken")).contains(QStringLiteral("2025")));
         QVERIFY(rowValue(panel, QStringLiteral("Where")).contains(QStringLiteral("None")));
