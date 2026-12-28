@@ -67,10 +67,12 @@ CapturePanel::CapturePanel(QWidget *parent) : PhotoPanel(parent)
     auto *grid = new QGridLayout(actions);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setSpacing(4);
-    // The long ones get a row of their own; Basic hides the iNaturalist row.
+    // The long ones get a row of their own (half the panel's width cuts "Match
+    // with iNat…" short); Basic hides the iNaturalist rows.
     const QList<QList<Action>> rows{{Action::FullSize, Action::SetLocation},
                                     {Action::BestShot},
-                                    {Action::MatchInat, Action::Upload},
+                                    {Action::MatchInat},
+                                    {Action::Upload},
                                     {Action::Reveal}};
     for (int r = 0; r < rows.size(); ++r) {
         for (int c = 0; c < rows.at(r).size(); ++c)
