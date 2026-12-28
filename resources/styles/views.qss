@@ -19,23 +19,49 @@ QDockWidget > QWidget {
     background: @canvas@;
 }
 
-/* The Reference Trees panel's tree chooser: which tree you're looking at
-   decides everything below it, so it stands out from ordinary inputs. */
-QComboBox#referenceTreeSelector {
-    background: @selectedRow@;
-    border: 2px solid @accent@;
+/* The Reference Trees panel's header: the tree on show, as a button whose
+   menu chooses another. Everything below follows it, so it's bold. */
+QPushButton#treePickerButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: @radiusSmall@;
+    padding: @padCombo@;
+    min-height: 0;
     font-weight: 600;
-    padding: @padCombo@;
+    text-align: left;
 }
 
-QComboBox#referenceTreeSelector:hover {
-    border-color: @secondaryAccent@;
+QPushButton#treePickerButton:hover {
+    background: @accentTintHover@;
+    border-color: @borderSubtle@;
 }
 
-/* Already ringed in the accent: focus shows in the text colour. */
-QComboBox#referenceTreeSelector:focus {
-    border-color: @textPrimary@;
-    padding: @padCombo@;
+QPushButton#treePickerButton:focus {
+    border-color: @accent@;
+}
+
+/* Tree | Columns: a segmented switch, the one that's on filled. */
+QWidget#treeModeSwitch {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radiusSmall@;
+}
+
+QWidget#treeModeSwitch QToolButton {
+    border: none;
+    border-radius: @radiusSmall@;
+    padding: @padChip@;
+    background: transparent;
+}
+
+QWidget#treeModeSwitch QToolButton:hover {
+    background: @accentTintHover@;
+}
+
+QWidget#treeModeSwitch QToolButton:checked {
+    background: @accent@;
+    color: @accentText@;
+    font-weight: 600;
 }
 
 /* ---------- Trees / lists / tables ---------- */

@@ -65,6 +65,7 @@ class CaptureGridPage;
 class TaxonListPage;
 class EmptyCard;
 class TabHeader;
+class TreePanelHeader;
 class ReviewChangesDialog;
 class ServerStatusDialog;
 
@@ -293,7 +294,7 @@ private:
     void deleteReferenceTree();
     void renameReferenceTree();
     // Right-click on the tree selector: Rename, plus the tree's own commands.
-    void showTreeSelectorMenu(const QPoint &pos);
+    void fillTreeSelectorMenu(QMenu *menu);   // the current tree's Rename…, Refresh, Export…, Delete
     void fetchInfraspecificTaxa();
     void startInfraspecificFetch(qint64 scopeInatId, const QString &scopeName);
     void showTreeContextMenu(const QPoint &pos);
@@ -729,7 +730,8 @@ private:
 
     model::TaxonomyTreeModel *m_treeModel = nullptr;
     QTreeView *m_treeView = nullptr;
-    QComboBox *m_projectCombo = nullptr;
+    QComboBox *m_projectCombo = nullptr;   // the trees, out of sight: m_treePanelHeader shows them
+    TreePanelHeader *m_treePanelHeader = nullptr;
     QLineEdit *m_treeSearch = nullptr;
     QList<qint64> m_treeSearchHits;   // current search matches, best first
     int m_treeSearchPos = 0;          // which hit is focused (Enter cycles)

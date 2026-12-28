@@ -89,6 +89,7 @@
 #include "ui/TaxonPanel.h"
 #include "ui/EmptyCard.h"
 #include "ui/TabHeader.h"
+#include "ui/TreePanelHeader.h"
 #include "ui/OrganiseView.h"
 #include "ui/TaxonColumnView.h"
 #include "ui/LibraryFoldersDialog.h"
@@ -1812,10 +1813,14 @@ void MainWindow::buildReferenceTreeDock()
     auto *layout = new QVBoxLayout(panel);
     layout->setContentsMargins(6, 6, 6, 6);
 
+    // The trees: kept in a combo out of sight (much else reads it); the
+    // header above the tree shows and sets it.
     m_projectCombo = new QComboBox(panel);
-    m_projectCombo->setObjectName(QStringLiteral("referenceTreeSelector"));   // styled in theme.qss
-    m_projectCombo->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_projectCombo->setToolTip(tr("The reference tree shown. Right-click for Rename and more."));
+    m_projectCombo->setObjectName(QStringLiteral("referenceTreeSelector"));
+    m_projectCombo->hide();
+    m_treePanelHeader = new TreePanelHeader(m_projectCombo, panel);
+    m_treePanelHeader->setNewTreeAction(m_newTreeAction);
+    m_treePanelHeader->setTreeItems([this](QMenu *menu) { fillTreeSelectorMenu(menu); });
     if (m_chooseTreeAction) {   // the Tree tabs' cards: only with a tree to choose, else just New Tree…
         const auto any = [this] { m_chooseTreeAction->setVisible(m_projectCombo->count() > 0); };
         connect(m_projectCombo->model(), &QAbstractItemModel::rowsInserted, this, any);
@@ -1823,8 +1828,6 @@ void MainWindow::buildReferenceTreeDock()
         connect(m_projectCombo->model(), &QAbstractItemModel::modelReset, this, any);
         any();
     }
-    connect(m_projectCombo, &QWidget::customContextMenuRequested, this,
-            &MainWindow::showTreeSelectorMenu);
     connect(m_projectCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
         m_treeModel->setProject(index >= 0 ? m_projectCombo->itemData(index).toInt() : -1);
         m_treeView->expandToDepth(1);
@@ -2095,7 +2098,7 @@ void MainWindow::buildReferenceTreeDock()
     split->setStretchFactor(0, 4);
     split->setStretchFactor(1, 1);
 
-    layout->addWidget(m_projectCombo);
+    layout->addWidget(m_treePanelHeader);
     layout->addWidget(m_treeSearch);
     // These rows wrap when the panel is narrow (FlowLayout).
     auto *filterRow = new FlowLayout;
@@ -2115,9 +2118,20 @@ void MainWindow::buildReferenceTreeDock()
     treeButtons->addWidget(m_rankFilterButton);
     treeButtons->addWidget(m_expandAllButton);
     treeButtons->addStretch();
-    treeButtons->addWidget(m_treeModeButton);
-    treeButtons->addWidget(m_columnsModeButton);
     layout->addLayout(treeButtons);
+    // Tree | Columns, at the header's right.
+    auto *modeSwitch = new QWidget(panel);
+    modeSwitch->setObjectName(QStringLiteral("treeModeSwitch"));   // a segmented switch (views.qss)
+    modeSwitch->setAttribute(Qt::WA_StyledBackground);
+    auto *modeRow = new QHBoxLayout(modeSwitch);
+    modeRow->setContentsMargins(2, 2, 2, 2);
+    modeRow->setSpacing(0);
+    for (QToolButton *b : {m_treeModeButton, m_columnsModeButton}) {
+        b->setProperty("toggle", QVariant());   // the switch marks the one that's on
+        b->setFocusPolicy(Qt::TabFocus);
+        modeRow->addWidget(b);
+    }
+    m_treePanelHeader->addTrailing(modeSwitch);
     layout->addWidget(split, 1);
     dock->setWidget(panel);
     addDockWidget(Qt::LeftDockWidgetArea, dock);
@@ -3601,18 +3615,16 @@ void MainWindow::addTaxonToTree(int pid, qint64 inatId, const QString &name)
     });
 }
 
-void MainWindow::showTreeSelectorMenu(const QPoint &pos)
+void MainWindow::fillTreeSelectorMenu(QMenu *menu)
 {
     if (currentProjectId() <= 0)
         return;
-    QMenu menu(this);
-    menu.addAction(tr("&Rename…"), this, &MainWindow::renameReferenceTree);
-    menu.addSeparator();
-    menu.addAction(m_refreshTreeAction);
-    menu.addAction(tr("E&xport Reference Tree…"), this, &MainWindow::exportReferenceTree);
-    menu.addSeparator();
-    menu.addAction(m_deleteTreeAction);
-    menu.exec(m_projectCombo->mapToGlobal(pos));
+    menu->addAction(tr("&Rename…"), this, &MainWindow::renameReferenceTree);
+    menu->addSeparator();
+    menu->addAction(m_refreshTreeAction);
+    menu->addAction(tr("E&xport Reference Tree…"), this, &MainWindow::exportReferenceTree);
+    menu->addSeparator();
+    menu->addAction(m_deleteTreeAction);
 }
 
 void MainWindow::renameReferenceTree()
@@ -6101,12 +6113,12 @@ void MainWindow::buildCentralWidget()
     // are in its tooltip (labelTreeTab()).
     // What the tabs' empty cards offer, besides New Reference Tree and Review.
     m_chooseTreeAction = new QAction(tr("Choose a Reference Tree…"), this);
-    m_chooseTreeAction->setToolTip(tr("Pick one of your reference trees, on the left."));
+    m_chooseTreeAction->setToolTip(tr("Pick one of your reference trees, at the top of the Reference Trees panel."));
     connect(m_chooseTreeAction, &QAction::triggered, this, [this] {
-        if (!m_projectCombo)
+        if (!m_treePanelHeader)
             return;
-        m_projectCombo->setFocus(Qt::OtherFocusReason);
-        m_projectCombo->showPopup();
+        m_treeDock->show();
+        m_treePanelHeader->showMenu();
     });
     // Enabled once there's a tree to choose (buildReferenceTreeDock).
     m_clearTakenWhereAction = new QAction(tr("Clear Taken and Where"), this);
