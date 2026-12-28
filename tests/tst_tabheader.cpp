@@ -94,6 +94,19 @@ private slots:
         QCOMPARE(open->text(), QStringLiteral("&Review Unmatched (3)"));
         review.setEnabled(false);
         QVERIFY(!open->isEnabled());
+
+        // A hidden action hides its button though the message lists it
+        // (Choose a Reference Tree… with no trees), and back.
+        review.setVisible(false);
+        QVERIFY(open->isHidden());
+        card.setMessage(QStringLiteral("Again"), {}, {open});
+        QVERIFY(open->isHidden());
+        review.setVisible(true);
+        QVERIFY(!open->isHidden());
+        card.clear();
+        review.setVisible(false);
+        review.setVisible(true);
+        QVERIFY(open->isHidden());   // not listed now
     }
 
     void aClearedCardDoesNotSizeTheWindow()

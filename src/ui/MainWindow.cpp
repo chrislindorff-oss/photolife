@@ -1816,8 +1816,8 @@ void MainWindow::buildReferenceTreeDock()
     m_projectCombo->setObjectName(QStringLiteral("referenceTreeSelector"));   // styled in theme.qss
     m_projectCombo->setContextMenuPolicy(Qt::CustomContextMenu);
     m_projectCombo->setToolTip(tr("The reference tree shown. Right-click for Rename and more."));
-    if (m_chooseTreeAction) {   // the Tree tabs' cards: only with a tree to choose
-        const auto any = [this] { m_chooseTreeAction->setEnabled(m_projectCombo->count() > 0); };
+    if (m_chooseTreeAction) {   // the Tree tabs' cards: only with a tree to choose, else just New Tree…
+        const auto any = [this] { m_chooseTreeAction->setVisible(m_projectCombo->count() > 0); };
         connect(m_projectCombo->model(), &QAbstractItemModel::rowsInserted, this, any);
         connect(m_projectCombo->model(), &QAbstractItemModel::rowsRemoved, this, any);
         connect(m_projectCombo->model(), &QAbstractItemModel::modelReset, this, any);

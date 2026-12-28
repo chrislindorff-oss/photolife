@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QWidget>
 
@@ -23,7 +24,8 @@ public:
     explicit EmptyCard(QWidget *parent = nullptr);
 
     QPushButton *addButton(const QString &text);
-    // A button that is `action`: its text, its enabled state, and triggering it.
+    // A button that is `action`: its text, its enabled state, and triggering
+    // it. A hidden action hides the button, even when the message lists it.
     QPushButton *addButton(QAction *action);
     // The message, with only `buttons` (of those added) showing.
     void setMessage(const QString &title, const QString &text, const QList<QPushButton *> &buttons = {});
@@ -40,6 +42,9 @@ private:
     QLabel *m_text = nullptr;
     QHBoxLayout *m_buttons = nullptr;
     QList<QPushButton *> m_all;
+    QList<QPushButton *> m_listed;              // the last message's buttons
+    QHash<QPushButton *, QAction *> m_actions;  // the buttons that are an action
+    void showButtons();
 };
 
 } // namespace pl

@@ -65,10 +65,13 @@ QPushButton *EmptyCard::addButton(const QString &text)
 QPushButton *EmptyCard::addButton(QAction *action)
 {
     QPushButton *button = addButton(action->text());
-    const auto sync = [button, action] {
+    m_actions.insert(button, action);
+    const auto sync = [this, button, action] {
         button->setText(action->text());
         button->setEnabled(action->isEnabled());
         button->setToolTip(action->toolTip());
+        if (button->isHidden() == (m_listed.contains(button) && action->isVisible()))
+            showButtons();
     };
     sync();
     connect(action, &QAction::changed, button, sync);
@@ -81,8 +84,16 @@ void EmptyCard::setMessage(const QString &title, const QString &text, const QLis
     m_title->setText(title);
     m_text->setText(text);
     m_text->setVisible(!text.isEmpty());
-    for (QPushButton *b : std::as_const(m_all))
-        b->setVisible(buttons.contains(b));
+    m_listed = buttons;
+    showButtons();
+}
+
+void EmptyCard::showButtons()
+{
+    for (QPushButton *b : std::as_const(m_all)) {
+        const QAction *action = m_actions.value(b);
+        b->setVisible(m_listed.contains(b) && (!action || action->isVisible()));
+    }
     // Measured again now: hiding a button invalidates only its parent's own
     // layout, and the rows nested in it (the buttons', the card's) keep
     // their old width -- which a stack counts even for a page not on show.
