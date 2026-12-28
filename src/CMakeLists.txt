@@ -204,6 +204,7 @@ qt_add_library(photolife_core STATIC
     ui/RunStrip.h ui/RunStrip.cpp
     ui/InatObservationPanel.h ui/InatObservationPanel.cpp
     ui/InatTabPage.h ui/InatTabPage.cpp
+    ui/InatAccountChip.h ui/InatAccountChip.cpp
     ui/OrganiseStepper.h ui/OrganiseStepper.cpp
     ui/ServerBar.h          ui/ServerBar.cpp
     ui/ServerDialogs.h      ui/ServerDialogs.cpp

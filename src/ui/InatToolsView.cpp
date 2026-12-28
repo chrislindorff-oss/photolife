@@ -3,13 +3,13 @@
 #include "app/Application.h"
 #include "net/INatClient.h"
 #include "settings/Settings.h"
+#include "ui/InatAccountChip.h"
 #include "ui/InatComparePage.h"
 #include "ui/InatDownloadPage.h"
 #include "ui/InatTokenGetter.h"
 #include "ui/InatCheckIdsPage.h"
 #include "ui/InatPresencePage.h"
 #include "ui/InatUploadPage.h"
-#include "ui/Theme.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -44,9 +44,7 @@ InatAccountBar::InatAccountBar(Application &app, QWidget *parent)
                             "copied."));
     connect(getToken, &QPushButton::clicked, this, [this] { InatTokenGetter::start(m_app); });
     m_tokenStatus = new QLabel(this);
-    QPalette pal = m_tokenStatus->palette();
-    pal.setColor(QPalette::WindowText, themeColors(currentThemeVariant()).mutedText);
-    m_tokenStatus->setPalette(pal);
+    m_tokenStatus->setProperty("keyHint", true);   // muted, following the theme
     connect(&m_app, &Application::inatApiTokenChanged, this, [this](const QString &token) {
         m_token->setText(token);
         showTokenStatus();
@@ -60,13 +58,33 @@ InatAccountBar::InatAccountBar(Application &app, QWidget *parent)
     connect(m_username, &QLineEdit::editingFinished, this, &InatAccountBar::commit);
     connect(m_token, &QLineEdit::editingFinished, this, &InatAccountBar::commit);
 
-    auto *layout = new QHBoxLayout(this);
+    connect(m_username, &QLineEdit::textChanged, this, &InatAccountBar::fieldsChanged);
+    connect(m_token, &QLineEdit::textChanged, this, &InatAccountBar::fieldsChanged);
+
+    // In the account chip's pop-up, one above the other.
+    auto *title = new QLabel(tr("Your iNaturalist account"), this);
+    title->setProperty("inspectorHeading", true);
+    auto *note = new QLabel(tr("The username finds your observations. The token, from iNaturalist, lets "
+                               "PhotoLife upload, and see exact places of obscured species."),
+                            this);
+    note->setWordWrap(true);
+    note->setProperty("keyHint", true);
+    m_tokenStatus->setWordWrap(true);
+    auto *tokenRow = new QHBoxLayout;
+    tokenRow->addWidget(getToken);
+    tokenRow->addWidget(m_tokenStatus, 1);
+    auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(new QLabel(tr("iNaturalist account:"), this));
-    layout->addWidget(m_username, 1);
-    layout->addWidget(m_token, 1);
-    layout->addWidget(getToken);
-    layout->addWidget(m_tokenStatus);
+    layout->addWidget(title);
+    layout->addWidget(note);
+    layout->addWidget(m_username);
+    layout->addWidget(m_token);
+    layout->addLayout(tokenRow);
+}
+
+QString InatAccountBar::token() const
+{
+    return m_token->text().trimmed();
 }
 
 void InatAccountBar::showTokenStatus()
@@ -89,6 +107,7 @@ void InatAccountBar::commit()
 
 void InatAccountBar::focusUsername()
 {
+    emit focusRequested();   // the chip shows its pop-up
     m_username->setFocus();
     m_username->selectAll();
 }
@@ -103,13 +122,26 @@ InatToolsView::InatToolsView(Application &app, QWidget *parent)
 
     m_tabs = new QTabWidget(this);
     m_tabs->setObjectName(QStringLiteral("inatTabs"));
-    m_tabs->addTab(m_downloadPage, tr("Download My Observations"));
-    m_tabs->addTab(m_comparePage, tr("Compare Species"));
-    m_tabs->addTab(m_uploadPage, tr("Upload Observations"));
+    // Short names, the full ones in the tooltips (as the Reference Tree's tabs).
+    const auto add = [this](QWidget *page, const QString &name, const QString &full) {
+        const int i = m_tabs->addTab(page, name);
+        m_tabs->setTabToolTip(i, full);
+        m_tabNames.insert(page, name);
+    };
+    add(m_downloadPage, tr("Download"), tr("Download My Observations: your observations on iNaturalist that "
+                                           "aren't in your library yet"));
+    add(m_comparePage, tr("Compare"), tr("Compare Species: an observer's species on iNaturalist against your "
+                                         "reference trees"));
+    add(m_uploadPage, tr("Upload"), tr("Upload Observations: send your photos to iNaturalist as observations"));
     m_checkIdsPage = new InatCheckIdsPage(app, *m_account, this);
-    m_tabs->addTab(m_checkIdsPage, tr("Check Identifications"));
+    add(m_checkIdsPage, tr("Check IDs"), tr("Check Identifications: where iNaturalist's name for your photos "
+                                            "differs from yours"));
     m_presencePage = new InatPresencePage(app, *m_account, this);
-    m_tabs->addTab(m_presencePage, tr("Already on iNaturalist?"));
+    add(m_presencePage, tr("Already There?"), tr("Already on iNaturalist?: which of your photos are on "
+                                                 "iNaturalist already"));
+    // The account, at the tabs' right.
+    m_accountChip = new InatAccountChip(m_account, this);
+    m_tabs->setCornerWidget(m_accountChip, Qt::TopRightCorner);
 
     // In a scroll area, so the view never asks for more width than the main
     // window has beside its docked panels: Qt 6.4 crashes laying out the
@@ -117,7 +149,6 @@ InatToolsView::InatToolsView(Application &app, QWidget *parent)
     // it scrolls instead.
     auto *content = new QWidget(this);
     auto *contentLayout = new QVBoxLayout(content);
-    contentLayout->addWidget(m_account);
     contentLayout->addWidget(m_tabs, 1);
     auto *scroll = new QScrollArea(this);
     scroll->setWidget(content);

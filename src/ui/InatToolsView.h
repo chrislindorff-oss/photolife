@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QWidget>
@@ -13,6 +14,7 @@ class QTabWidget;
 namespace pl {
 
 class Application;
+class InatAccountChip;
 class InatComparePage;
 class InatDownloadPage;
 class InatUploadPage;
@@ -30,6 +32,7 @@ public:
     explicit InatAccountBar(Application &app, QWidget *parent = nullptr);
 
     QString username() const;
+    QString token() const;
 
     // Saves both fields to Settings and applies the token to the shared
     // INatClient. Tools call this before any request, so whatever is typed
@@ -40,6 +43,10 @@ public:
 signals:
     // After commit(), with the saved username.
     void usernameCommitted(const QString &username);
+    // Either field edited (not yet saved).
+    void fieldsChanged();
+    // focusUsername(): wherever the fields are, show them.
+    void focusRequested();
 
 private:
     void showTokenStatus();
@@ -78,7 +85,9 @@ public:
 
 private:
     InatAccountBar *m_account = nullptr;
+    InatAccountChip *m_accountChip = nullptr;
     QTabWidget *m_tabs = nullptr;
+    QHash<QWidget *, QString> m_tabNames;   // the short names, before any count or "•"
     InatDownloadPage *m_downloadPage = nullptr;
     InatComparePage *m_comparePage = nullptr;
     InatUploadPage *m_uploadPage = nullptr;
