@@ -13,7 +13,9 @@ RunStrip::RunStrip(QWidget *parent) : QWidget(parent)
     m_text = new QLabel(this);
     m_text->setWordWrap(true);
     m_text->setMinimumWidth(1);   // wraps, never widens the window
-    m_text->setTextFormat(Qt::PlainText);
+    m_text->setTextFormat(Qt::AutoText);   // a message may carry a link
+    m_text->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    m_text->setOpenExternalLinks(true);
     m_bar = new QProgressBar(this);
     m_bar->setTextVisible(false);
     m_bar->setFixedWidth(160);

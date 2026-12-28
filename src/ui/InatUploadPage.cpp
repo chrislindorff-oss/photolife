@@ -14,7 +14,12 @@
 #include "ui/IdentifyPanel.h"
 #include "ui/ImageViewer.h"
 #include "ui/InatTokenGetter.h"
+#include "ui/EmptyCard.h"
+#include "ui/InatObservationPanel.h"
 #include "ui/InatToolsView.h"
+#include "ui/KeysDialog.h"
+#include "ui/RunStrip.h"
+#include "ui/TabHeader.h"
 #include "ui/TaxonPickerDialog.h"
 #include "ui/Theme.h"
 #include "ui/UploadDuplicateDialog.h"
@@ -31,12 +36,13 @@
 #include <QDropEvent>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QLineEdit>
+#include <QAction>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPointer>
-#include <QProgressBar>
 #include <QPainter>
 #include <QPushButton>
 #include <QPlainTextEdit>
@@ -45,7 +51,6 @@
 #include <QSpinBox>
 #include <QSqlDatabase>
 #include <QSqlQuery>
-#include <QStackedWidget>
 #include <QStyle>
 #include <QTreeWidget>
 #include <QUrl>
@@ -137,13 +142,14 @@ protected:
 } // namespace
 
 InatUploadPage::InatUploadPage(Application &app, InatAccountBar &account, QWidget *parent)
-    : QWidget(parent), m_app(app), m_account(account)
+    : InatTabPage(tr("Filter by species…"), parent), m_app(app), m_account(account)
 {
     m_uploader = new inat::ObservationUploader(m_app.inat(), m_app.database().connectionName(), this);
     m_check = new inat::InatDuplicateCheck(m_app.inat(), m_app.database().connectionName(), this);
     connect(m_check, &inat::InatDuplicateCheck::finished, this, &InatUploadPage::checkFinished);
     connect(m_check, &inat::InatDuplicateCheck::progress, this, [this](int done, int total) {
-        m_message->setText(tr("Looking for these among your iNaturalist observations… %1 of %2").arg(done).arg(total));
+        runStrip()->progress(done, total,
+                             tr("Looking for these among your iNaturalist observations… %1 of %2").arg(done).arg(total));
     });
 
     m_who = new QLabel(this);
@@ -199,21 +205,27 @@ InatUploadPage::InatUploadPage(Application &app, InatAccountBar &account, QWidge
         m_tree->setIconSize(QSize(px, px));
     });
 
-    // Two rows, to keep the view narrow enough to sit beside the docked panels.
-    auto *top = new QHBoxLayout;
+    // ---- How they go: the query strip.
+    m_getToken = new QPushButton(tr("Get Token…"), this);
+    m_getToken->setToolTip(tr("Opens iNaturalist's token page in your browser; PhotoLife takes the token from what "
+                              "you copy there."));
+    m_getToken->setAutoDefault(false);
+    connect(m_getToken, &QPushButton::clicked, this, [this] { InatTokenGetter::start(m_app); });
+    QHBoxLayout *top = addQueryRow();
     top->addWidget(m_who, 1);
-    top->addWidget(new QLabel(tr("Photo size:"), this));
-    top->addWidget(m_photoSize);
-    top->addSpacing(16);
+    top->addWidget(m_getToken);
+    top->addSpacing(8);
     top->addWidget(new QLabel(tr("Geoprivacy:"), this));
     top->addWidget(m_geoprivacy);
-    auto *grouping = new QHBoxLayout;
+    QHBoxLayout *grouping = addQueryRow();
     grouping->addWidget(new QLabel(tr("One observation per species within"), this));
     grouping->addWidget(m_gap);
     grouping->addWidget(m_byDistance);
     grouping->addWidget(m_distance);
     grouping->addWidget(m_regroup);
     grouping->addStretch(1);
+    grouping->addWidget(new QLabel(tr("Size:"), this));
+    grouping->addWidget(m_photoSize);
 
     auto *tree = new UploadTree(this);
     tree->onDrop = [this](int fromRow, int from, int toRow, int to) { movePhoto(fromRow, from, toRow, to); };
@@ -270,32 +282,13 @@ InatUploadPage::InatUploadPage(Application &app, InatAccountBar &account, QWidge
             viewPhoto(r, 0);
     });
 
-    // Shown while there's nothing to upload.
-    auto *empty = new QWidget(this);
-    auto *emptyAdd = new QPushButton(tr("Add Photos…"), empty);
-    connect(emptyAdd, &QPushButton::clicked, this, &InatUploadPage::addPhotos);
-    auto *emptyText = new QLabel(
-        tr("Add the photos to upload: search the library for them, or choose a folder of new photos, here; "
-           "or select them in the Library and right-click → <b>Upload to iNaturalist…</b><br><br>"
-           "Photos of the same species taken close together become one observation, with the species, "
-           "date and location the photos already have. Before anything is sent, PhotoLife looks for each "
-           "among your observations already on iNaturalist. Each photo is sent as a 2048 px copy; your files "
-           "aren't changed."),
-        empty);
-    emptyText->setWordWrap(true);
-    emptyText->setAlignment(Qt::AlignCenter);
-    QPalette muted = emptyText->palette();
-    muted.setColor(QPalette::WindowText, themeColors(currentThemeVariant()).mutedText);
-    emptyText->setPalette(muted);
-    auto *emptyLayout = new QVBoxLayout(empty);
-    emptyLayout->addStretch(1);
-    emptyLayout->addWidget(emptyText);
-    emptyLayout->addWidget(emptyAdd, 0, Qt::AlignHCenter);
-    emptyLayout->addStretch(2);
+    setList(m_tree, m_tree);
+    // The species filter: observations whose species doesn't match hide.
+    connect(header()->filter(), &QLineEdit::textChanged, this, &InatUploadPage::applyFilter);
 
-    m_stack = new QStackedWidget(this);
-    m_stack->addWidget(empty);
-    m_stack->addWidget(m_tree);
+    // Shown while there's nothing to upload.
+    m_cardAdd = card()->addButton(tr("Add Photos…"));
+    connect(m_cardAdd, &QPushButton::clicked, this, &InatUploadPage::addPhotos);
 
     auto button = [this](const QString &text, const QString &tip, void (InatUploadPage::*slot)()) {
         auto *b = new QPushButton(text, this);
@@ -321,7 +314,15 @@ InatUploadPage::InatUploadPage(Application &app, InatAccountBar &account, QWidge
         auto *b = new QPushButton(this);
         b->setIcon(style()->standardIcon(icon));
         b->setToolTip(tip);
-        b->setShortcut(keys);
+        // On the page, not the button: it works with the panel hidden too.
+        auto *action = new QAction(this);
+        action->setShortcut(keys);
+        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        connect(action, &QAction::triggered, b, [b] {
+            if (b->isEnabled())
+                b->click();
+        });
+        addAction(action);
         connect(b, &QPushButton::clicked, this, [this, by] { moveSelected(by); });
         return b;
     };
@@ -340,58 +341,69 @@ InatUploadPage::InatUploadPage(Application &app, InatAccountBar &account, QWidge
                       &InatUploadPage::reviewMatch);
     m_open = button(tr("Open on iNaturalist"), tr("Open the selected observation in your browser."),
                     &InatUploadPage::openOnInat);
-    // As tall as the buttons beside them, and square.
-    const int side = m_split->sizeHint().height();
-    m_up->setFixedSize(side, side);
-    m_down->setFixedSize(side, side);
-    // Three short rows rather than one long one -- what to send, how it's
-    // grouped and checked, and sending it: the view's minimum width is its
-    // widest row, and the main window has the tree panel and the guide
-    // beside it.
-    auto *edits = new QHBoxLayout;
-    for (QPushButton *b : {m_add, m_species, m_identify, m_location, m_date, m_remove})
-        edits->addWidget(b);
-    edits->addStretch(1);
-    auto *arrange = new QHBoxLayout;
-    for (QPushButton *b : {m_merge, m_split, m_up, m_down})
-        arrange->addWidget(b);
-    arrange->addStretch(1);
-    for (QPushButton *b : {m_checkButton, m_review, m_open})
-        arrange->addWidget(b);
+    m_noteButton = button(tr("Note…"), tr("Write a note, sent as the observation's description."), &InatUploadPage::editSelectedNote);
+    m_viewButton = button(tr("Full Size"), tr("See the photos full size. (Space)"), &InatUploadPage::viewSelected);
+    m_species->setToolTip(m_species->toolTip() + tr(" (C)"));
+    m_identify->setToolTip(m_identify->toolTip() + tr(" (I)"));
+    m_location->setToolTip(m_location->toolTip() + tr(" (L)"));
+    m_merge->setToolTip(m_merge->toolTip() + tr(" (M)"));
+    m_split->setToolTip(m_split->toolTip() + tr(" (X)"));
+    m_remove->setToolTip(m_remove->toolTip() + tr(" (Delete)"));
+    m_open->setToolTip(m_open->toolTip() + tr(" (O)"));
 
+    // ---- The header: the count, the filter, Add Photos.
+    header()->addWidget(m_add);
+
+    // ---- The panel: the observation selected, and what changes it.
+    m_panel = new InatObservationPanel(nullptr, &m_app.thumbnails(), this);
+    // Long labels get a row of their own: half the panel's width cuts them short.
+    m_panel->addActions({{m_species},
+                         {m_identify, m_location},
+                         {m_date, m_noteButton},
+                         {m_merge, m_split},
+                         {m_up, m_down},
+                         {m_viewButton, m_remove},
+                         {m_checkButton},
+                         {m_review},
+                         {m_open}},
+                        {{{QStringLiteral("C"), tr("species")}, {QStringLiteral("I"), tr("identify")}},
+                         {{QStringLiteral("L"), tr("location")}, {tr("Space"), tr("full size")}},
+                         {{QStringLiteral("M"), tr("merge")}, {QStringLiteral("X"), tr("split")}},
+                         {{tr("Del"), tr("remove")}, {QStringLiteral("O"), tr("iNaturalist")}},
+                         {{QStringLiteral("/"), tr("filter")}, {QStringLiteral("P"), tr("panel")}}},
+                        tr("Single keys work while the list has the keyboard. ? lists them all."));
+    setPanel(m_panel);
+    const auto click = [](QPushButton *b) {
+        return [b] {
+            if (b->isEnabled())
+                b->click();
+        };
+    };
+    setKeys({
+        {Qt::Key_C, QStringLiteral("C"), tr("Choose the species of the selected observations."), click(m_species)},
+        {Qt::Key_I, QStringLiteral("I"), tr("Identify it with iNaturalist."), click(m_identify)},
+        {Qt::Key_L, QStringLiteral("L"), tr("Set the location on a map."), click(m_location)},
+        {Qt::Key_M, QStringLiteral("M"), tr("Merge the selected observations."), click(m_merge)},
+        {Qt::Key_X, QStringLiteral("X"), tr("Split the observation at the selected photo."), click(m_split)},
+        {Qt::Key_Delete, tr("Delete"), tr("Take the selection out of this upload."), click(m_remove)},
+        {Qt::Key_Space, tr("Space"), tr("See the photos full size."), click(m_viewButton)},
+        {Qt::Key_O, QStringLiteral("O"), tr("Open the observation on iNaturalist."), click(m_open)},
+    });
+
+    // ---- Sending: the run strip, then Upload.
     m_upload = button(tr("Upload"), {}, &InatUploadPage::upload);
     m_upload->setDefault(true);
-    m_stop = new QPushButton(tr("Stop"), this);
-    m_stop->setToolTip(tr("Stops once the photo being sent has gone."));
-    connect(m_stop, &QPushButton::clicked, this, [this] {
+    addBottomWidget(m_upload);
+    runStrip()->stopButton()->setToolTip(tr("Stops once the photo being sent has gone."));
+    connect(runStrip(), &RunStrip::stopRequested, this, [this] {
         if (m_check->isRunning()) {
             m_checkStopped = true;
             m_check->cancel();
         }
         else
             m_uploader->stop();
-        m_stop->setEnabled(false);
-        m_message->setText(tr("Stopping…"));
+        runStrip()->setText(tr("Stopping…"));
     });
-    m_progress = new QProgressBar(this);
-    m_progress->setVisible(false);
-    m_message = new QLabel(this);
-    m_message->setWordWrap(true);
-    m_message->setTextInteractionFlags(Qt::TextBrowserInteraction);
-    m_message->setOpenExternalLinks(true);
-    auto *bottom = new QHBoxLayout;
-    bottom->addWidget(m_message, 1);
-    bottom->addWidget(m_progress);
-    bottom->addWidget(m_stop);
-    bottom->addWidget(m_upload);
-
-    auto *layout = new QVBoxLayout(this);
-    layout->addLayout(top);
-    layout->addLayout(grouping);
-    layout->addWidget(m_stack, 1);
-    layout->addLayout(edits);
-    layout->addLayout(arrange);
-    layout->addLayout(bottom);
 
     connect(m_uploader, &inat::ObservationUploader::jobStarted, this, [this](int r) {
         if (r < 0 || r >= m_rows.size())
@@ -418,7 +430,9 @@ InatUploadPage::InatUploadPage(Application &app, InatAccountBar &account, QWidge
             if (p.captureId == captureId)
                 p.photoId = photoId;
         m_rows[r].status = tr("Sent %1 of %2 photos").arg(sent).arg(total);
-        m_progress->setValue(m_progress->value() + 1);
+        ++m_sentPhotos;
+        runStrip()->progress(m_sentPhotos, m_sendTotal,
+                             tr("Uploading… %1 of %2 photos sent").arg(m_sentPhotos).arg(m_sendTotal));
         refreshRow(r);
     });
     connect(m_uploader, &inat::ObservationUploader::jobFinished, this, [this](int r, const QString &error, int) {
@@ -472,10 +486,12 @@ void InatUploadPage::showWho()
 {
     const QString token = m_app.settings().inatApiToken();
     if (!InatTokenGetter::isUsable(token)) {
-        m_who->setText(tr("Uploading needs your iNaturalist token: <b>Get Token…</b> above."));
+        m_who->setText(tr("Uploading needs your iNaturalist token."));
+        m_getToken->show();
         return;
     }
     m_who->setText(tr("Checking your iNaturalist account…"));
+    m_getToken->hide();
     m_login.clear();
     m_app.inat().setAccessToken(token);
     QPointer<InatUploadPage> self(this);
@@ -487,7 +503,10 @@ void InatUploadPage::showWho()
             self->m_who->setText(tr("Uploading as <b>@%1</b>").arg(out.value.toHtmlEscaped()));
         }
         else if (out.status == 401)
-            self->m_who->setText(tr("Your token has expired: <b>Get Token…</b> above."));
+        {
+            self->m_who->setText(tr("Your token has expired."));
+            self->m_getToken->show();
+        }
         else
             self->m_who->setText(tr("Couldn't reach iNaturalist (%1).").arg(out.error.toHtmlEscaped()));
     });
@@ -581,7 +600,7 @@ void InatUploadPage::rebuild()
         top->setSelected(selectedRowsBefore.contains(r));
         refreshRow(r);
     }
-    m_stack->setCurrentIndex(m_rows.isEmpty() ? 0 : 1);
+    applyFilter();
     updateButtons();
 }
 
@@ -701,7 +720,6 @@ void InatUploadPage::updateButtons()
         return row.obs.observationId <= 0 && row.obs.observedAt().isValid();
     }));
     m_open->setEnabled(rows.size() == 1 && m_rows.at(rows.first()).obs.observationId > 0);
-    m_stop->setVisible(busy);
 
     int ready = 0, photos = 0;
     for (const Row &row : std::as_const(m_rows))
@@ -718,12 +736,159 @@ void InatUploadPage::updateButtons()
     m_upload->setEnabled(!busy && ready > 0);
     m_upload->setToolTip(ready > 0 ? plural(photos, tr("1 photo to send."), tr("%1 photos to send."))
                                    : tr("Tick the observations to upload; each needs a species, a location and a date."));
+    m_noteButton->setEnabled(!busy && rows.size() == 1 && m_rows.at(rows.first()).obs.observationId <= 0);
+    m_viewButton->setEnabled(!rows.isEmpty());
+    m_cardAdd->setEnabled(!busy);
+    emit waitingChanged(ready);
+    updateCount();
+    updatePanel();
+}
+
+void InatUploadPage::say(const QString &text)
+{
+    if (runStrip()->isRunning())
+        runStrip()->setText(text);
+    else
+        runStrip()->say(text);
+}
+
+void InatUploadPage::updateCount()
+{
+    if (m_rows.isEmpty()) {
+        header()->setCount(QString());
+        return;
+    }
+    int photos = 0, ready = 0, sent = 0, hidden = 0;
+    for (int r = 0; r < m_rows.size(); ++r) {
+        const Row &row = m_rows.at(r);
+        photos += int(row.obs.photos.size());
+        ready += row.use && !row.obs.problems() && !row.obs.uploaded() ? 1 : 0;
+        sent += row.obs.uploaded() ? 1 : 0;
+        if (QTreeWidgetItem *top = m_tree->topLevelItem(r); top && top->isHidden())
+            ++hidden;
+    }
+    QStringList more{tr("%n photo(s)", nullptr, photos), tr("%n ready", nullptr, ready)};
+    if (sent > 0)
+        more << tr("%n on iNaturalist", nullptr, sent);
+    if (hidden > 0)
+        more << tr("%n hidden", nullptr, hidden);
+    header()->setCount(tr("%n observation(s)", nullptr, int(m_rows.size())),
+                       QStringLiteral("\u00B7 ") + more.join(QStringLiteral(" \u00B7 ")));
+}
+
+void InatUploadPage::applyFilter()
+{
+    const QString text = header()->filter()->text().trimmed();
+    int shown = 0;
+    for (int r = 0; r < m_tree->topLevelItemCount(); ++r) {
+        QTreeWidgetItem *top = m_tree->topLevelItem(r);
+        const bool match = text.isEmpty() || top->text(SpeciesColumn).contains(text, Qt::CaseInsensitive);
+        top->setHidden(!match);
+        shown += match ? 1 : 0;
+    }
+    if (m_rows.isEmpty())
+        showCard(tr("Nothing to upload yet"),
+                 tr("Add the photos to upload: search the library for them, or choose a folder of new photos, here; "
+                    "or select them in the Library and right-click → <b>Upload to iNaturalist…</b><br><br>"
+                    "Photos of the same species taken close together become one observation, with the species, "
+                    "date and location the photos already have. Before anything is sent, PhotoLife looks for each "
+                    "among your observations already on iNaturalist. Each photo is sent as a 2048 px copy; your "
+                    "files aren't changed."),
+                 {m_cardAdd});
+    else if (shown == 0)
+        showCard(tr("Nothing shown"), tr("No observation's species matches the filter."));
+    else
+        showList();
+    updateCount();
+}
+
+void InatUploadPage::updatePanel()
+{
+    const QList<int> rows = selectedRows();
+    if (rows.isEmpty()) {
+        m_panel->clear(tr("Select an observation"));
+        return;
+    }
+    if (rows.size() > 1) {
+        int photos = 0;
+        QSet<qint64> species;
+        for (int r : rows) {
+            photos += int(m_rows.at(r).obs.photos.size());
+            species.insert(m_rows.at(r).obs.taxon.inatId);
+        }
+        m_panel->setPhotos({});
+        m_panel->setHeader(tr("%n observations selected", nullptr, int(rows.size())),
+                           PhotoPanel::muted(tr("%n species", nullptr, int(species.size()))));
+        m_panel->setRows({{tr("Photos"), QString::number(photos), {}}});
+        return;
+    }
+    const Row &row = m_rows.at(rows.first());
+    const inat::ProposedObservation &obs = row.obs;
+    const taxonomy::Taxon &t = obs.taxon;
+    const bool hasCommon = !t.commonName.isEmpty() && t.commonName != t.name;
+    QList<PhotoPanel::Badge> badges;
+    if (obs.uploaded())
+        badges.append({PhotoPanel::Tone::Ok, tr("On iNaturalist")});
+    else if (row.failed)
+        badges.append({PhotoPanel::Tone::Error, tr("Couldn't be sent")});
+    else if (row.held())
+        badges.append({PhotoPanel::Tone::Warn, tr("Held: looks like one there")});
+    else if (obs.problems())
+        badges.append({PhotoPanel::Tone::Warn, tr("Not ready")});
+    else if (row.use)
+        badges.append({PhotoPanel::Tone::Accent, tr("Will be sent")});
+    if (obs.taxonFromVision)
+        badges.append({PhotoPanel::Tone::Muted, tr("From Identify")});
+    m_panel->setHeader(t.inatId <= 0 ? tr("No species yet") : hasCommon ? t.commonName : t.name,
+                       t.inatId > 0 && hasCommon ? QStringLiteral("<i>%1</i>").arg(t.name.toHtmlEscaped()) : QString(),
+                       badges);
+    QList<PhotoPanel::Row> details;
+    const QDateTime at = obs.observedAt();
+    details.append({tr("Taken"),
+                    !at.isValid()    ? PhotoPanel::muted(tr("No date: Set Date…"))
+                    : obs.hasTime() ? QLocale().toString(at, QLocale::ShortFormat).toHtmlEscaped()
+                                     : QLocale().toString(at.date(), QLocale::ShortFormat).toHtmlEscaped(),
+                    {}});
+    const std::optional<QPointF> where = obs.where();
+    details.append({tr("Location"),
+                    where ? QStringLiteral("%1, %2").arg(where->y(), 0, 'f', 5).arg(where->x(), 0, 'f', 5)
+                          : PhotoPanel::muted(tr("None: Set Location…")),
+                    {}});
+    details.append({tr("Photos"), QString::number(obs.photos.size()), {}});
+    if (!obs.note.isEmpty())
+        details.append({tr("Note"), obs.note.section(QLatin1Char('\n'), 0, 0).toHtmlEscaped(), obs.note});
+    if (const QString status = statusOf(row); !status.isEmpty())
+        details.append({tr("Status"), status.toHtmlEscaped(), {}});
+    m_panel->setRows(details);
+    QList<InatObservationPanel::Photo> photos;
+    for (const inat::UploadPhoto &p : obs.photos)
+        photos.append({{}, p.contentHash, p.path});
+    m_panel->setPhotos(photos);
+}
+
+void InatUploadPage::editSelectedNote()
+{
+    const QList<int> rows = selectedRows();
+    if (rows.size() == 1)
+        editNote(rows.first());
+}
+
+void InatUploadPage::viewSelected()
+{
+    const auto [r, index] = selectedPhoto();
+    if (r >= 0) {
+        viewPhoto(r, index);
+        return;
+    }
+    const QList<int> rows = selectedRows();
+    if (!rows.isEmpty())
+        viewPhoto(rows.first(), 0);
 }
 
 void InatUploadPage::addCaptures(const QList<int> &captureIds)
 {
     if (isBusy()) {
-        m_message->setText(tr("Wait for the upload to finish before adding photos."));
+        say(tr("Wait for the upload to finish before adding photos."));
         return;
     }
     QSet<int> present;
@@ -748,7 +913,7 @@ void InatUploadPage::addCaptures(const QList<int> &captureIds)
     }
     rebuild();
     if (!photos.isEmpty())
-        m_message->setText(plural(int(photos.size()), tr("Added 1 photo."), tr("Added %1 photos."))
+        say(plural(int(photos.size()), tr("Added 1 photo."), tr("Added %1 photos."))
                            + (already > 0 ? QLatin1Char(' ')
                                                 + plural(already, tr("1 of its observations is already on iNaturalist."),
                                                          tr("%1 of their observations are already on iNaturalist."))
@@ -758,7 +923,7 @@ void InatUploadPage::addCaptures(const QList<int> &captureIds)
                                                         tr("%1 are copies of photos that are on iNaturalist already."))
                                          : QString()));
     else if (!captureIds.isEmpty())
-        m_message->setText(tr("Those photos are here already."));
+        say(tr("Those photos are here already."));
 }
 
 void InatUploadPage::addPhotos()
@@ -1157,7 +1322,7 @@ void InatUploadPage::contextMenuAt(const QPoint &pos)
     connect(copy, &QAction::triggered, this, [this, where] {
         const QString text = geo::formatLatLon(where->y(), where->x());
         QApplication::clipboard()->setText(text);
-        m_message->setText(tr("Copied the location %1: right-click photos → Paste Location.").arg(text));
+        say(tr("Copied the location %1: right-click photos → Paste Location.").arg(text));
     });
     QAction *paste = menu.addAction(clip ? tr("Paste Location (%1)").arg(geo::formatLatLon(clip->y(), clip->x()))
                                          : tr("Paste Location"));
@@ -1226,7 +1391,7 @@ void InatUploadPage::notOnInatAnyMore()
         return;
 
     const QString title = tr("Not on iNaturalist Any More");
-    m_message->setText(tr("Asking iNaturalist which of these are still there…"));
+    say(tr("Asking iNaturalist which of these are still there…"));
     m_app.inat().setAccessToken(m_app.settings().inatApiToken());
     QPointer<InatUploadPage> self(this);
     m_app.inat().fetchObservationsById(observations, [self, photos, title](
@@ -1237,7 +1402,7 @@ void InatUploadPage::notOnInatAnyMore()
         for (const inat::UploadPhoto &p : photos)
             captures << p.captureId;
         if (!out.ok()) {
-            self->m_message->setText(tr("Couldn't reach iNaturalist: %1").arg(out.error));
+            self->say(tr("Couldn't reach iNaturalist: %1").arg(out.error));
             if (QMessageBox::warning(self.data(), title,
                                      tr("Couldn't ask iNaturalist what's still there (%1).\n\nMark these %2 as not "
                                         "on iNaturalist anyway? Upload then sends them as a new observation; any "
@@ -1274,12 +1439,12 @@ void InatUploadPage::notOnInatAnyMore()
             if (box.clickedButton() == all)
                 photosGone += plan.stillThere;
             else if (!keep || box.clickedButton() != keep) {
-                self->m_message->clear();
+                self->say({});
                 return;
             }
         }
         if (plan.goneObservations.isEmpty() && photosGone.isEmpty()) {
-            self->m_message->setText(plan.copies.isEmpty()
+            self->say(plan.copies.isEmpty()
                                          ? tr("Those are still on iNaturalist: nothing changed.")
                                          : tr("Those are copies of photos still on iNaturalist: nothing changed."));
             return;
@@ -1296,7 +1461,7 @@ void InatUploadPage::notOnInatAnyMore()
         if (!plan.copies.isEmpty())
             said << plural(int(plan.copies.size()), tr("1 is a copy of a photo still there, so it stays."),
                            tr("%1 are copies of photos still there, so they stay."));
-        self->m_message->setText(said.join(QLatin1Char(' ')) + tr(" Press Upload to send them."));
+        self->say(said.join(QLatin1Char(' ')) + tr(" Press Upload to send them."));
     });
 }
 
@@ -1305,7 +1470,7 @@ void InatUploadPage::forgetAndReload(const QList<qint64> &observationIds, const 
 {
     if (!inat::ObservationUploader::forget(m_app.database().connectionName(), observationIds, photoCaptureIds,
                                            wholeCaptureIds)) {
-        m_message->setText(tr("Couldn't update the catalogue: nothing changed."));
+        say(tr("Couldn't update the catalogue: nothing changed."));
         return;
     }
     // The observations holding them, grouped again from what's recorded now.
@@ -1391,7 +1556,7 @@ void InatUploadPage::reviewMatch()
             if (!p.done())
                 ids << p.captureId;
         if (!inat::ObservationUploader::link(m_app.database().connectionName(), ids, id)) {
-            m_message->setText(tr("Couldn't record that in the catalogue."));
+            say(tr("Couldn't record that in the catalogue."));
             return;
         }
         for (inat::UploadPhoto &p : row.obs.photos)
@@ -1402,7 +1567,7 @@ void InatUploadPage::reviewMatch()
         row.obs.observationId = id;
         row.use = false;
         row.hits.clear();
-        m_message->setText(tr("Those photos are now recorded as of observation #%1; nothing was sent.").arg(id));
+        say(tr("Those photos are now recorded as of observation #%1; nothing was sent.").arg(id));
         emit uploaded();
         break;
     }
@@ -1488,15 +1653,14 @@ void InatUploadPage::checkInat(bool thenUpload)
         if (thenUpload)
             sendReady();
         else
-            m_message->setText(knownOnInat().isEmpty() ? tr("Nothing to look for: each needs a date.")
+            say(knownOnInat().isEmpty() ? tr("Nothing to look for: each needs a date.")
                                                        : knownOnInat() + tr(" There's nothing else to look for."));
         return;
     }
     m_uploadAfterCheck = thenUpload;
     m_checkStopped = false;
     const QString login = !m_login.isEmpty() ? m_login : m_account.username();
-    m_message->setText(tr("Looking for these among your iNaturalist observations…"));
-    m_stop->setEnabled(true);
+    runStrip()->start(tr("Looking for these among your iNaturalist observations…"), int(groups.size()));
     m_check->start(login, groups);
     updateButtons();
 }
@@ -1517,6 +1681,7 @@ void InatUploadPage::checkFinished(bool ok, const QString &error, int status,
         }
     }
     m_checking.clear();
+    runStrip()->finish();   // what it found, said below
     rebuild();
 
     const QString title = tr("Upload to iNaturalist");
@@ -1526,12 +1691,12 @@ void InatUploadPage::checkFinished(bool ok, const QString &error, int status,
     const QString heldText = plural(held, tr("1 observation looks like one already on iNaturalist"),
                                     tr("%1 observations look like ones already on iNaturalist"));
     if (!ok && m_checkStopped) {
-        m_message->setText(tr("Stopped looking; nothing was sent."));
+        say(tr("Stopped looking; nothing was sent."));
         return;
     }
     if (!ok) {
         const QString why = status == 401 ? tr("your token has expired. Get Token, then try again.") : error;
-        m_message->setText(tr("Couldn't look on iNaturalist: %1").arg(why)
+        say(tr("Couldn't look on iNaturalist: %1").arg(why)
                            + (held > 0 ? QLatin1Char(' ') + heldText + tr(" in your library.") : QString()));
         if (!m_uploadAfterCheck || ready == 0)
             return;
@@ -1546,14 +1711,14 @@ void InatUploadPage::checkFinished(bool ok, const QString &error, int status,
     }
     const QString known = knownOnInat();
     if (held == 0) {
-        m_message->setText(known.isEmpty()
+        say(known.isEmpty()
                                ? tr("None of these is on iNaturalist already, as far as PhotoLife can tell.")
                                : known + tr(" Of the others, none looks like one already there."));
         if (m_uploadAfterCheck)
             sendReady();
         return;
     }
-    m_message->setText((known.isEmpty() ? QString() : known + QLatin1Char(' '))
+    say((known.isEmpty() ? QString() : known + QLatin1Char(' '))
                        + heldText + tr(": they're held. Double-click their Status to compare and decide."));
     if (!m_uploadAfterCheck)
         return;
@@ -1624,18 +1789,16 @@ void InatUploadPage::sendReady()
         return;
 
     m_sentThisRun.clear();
-    m_progress->setRange(0, photos);
-    m_progress->setValue(0);
-    m_progress->setVisible(true);
-    m_stop->setEnabled(true);
-    m_message->setText(tr("Uploading…"));
+    m_sentPhotos = 0;
+    m_sendTotal = photos;
+    runStrip()->start(tr("Uploading…"), photos);
     m_uploader->start(jobs);
     updateButtons();
 }
 
 void InatUploadPage::uploadFinished(bool tokenExpired)
 {
-    m_progress->setVisible(false);
+    runStrip()->finish();   // what was sent, said below
     int failed = 0;
     for (const Row &row : std::as_const(m_rows))
         failed += row.failed ? 1 : 0;
@@ -1653,7 +1816,7 @@ void InatUploadPage::uploadFinished(bool tokenExpired)
     if (done > 0 && last > 0)
         parts << QStringLiteral("<a href=\"%1\">%2</a>")
                      .arg(observationUrl(last).toString(), tr("Open the last one"));
-    m_message->setText(parts.join(QLatin1Char(' ')));
+    say(parts.join(QLatin1Char(' ')));
 
     // What went up whole is done with here (the photos say they're on
     // iNaturalist, so they aren't offered again); what didn't stays, to retry.

@@ -145,6 +145,8 @@ InatToolsView::InatToolsView(Application &app, QWidget *parent)
     m_accountChip = new InatAccountChip(m_account, this);
     m_tabs->setCornerWidget(m_accountChip, Qt::TopRightCorner);
     connect(m_tabs, &QTabWidget::currentChanged, this, &InatToolsView::currentToolChanged);
+    connect(m_uploadPage, &InatUploadPage::waitingChanged, this,
+            [this](int n) { setTabCount(m_uploadPage, n); });
     for (InatTabPage *page : pages()) {
         connect(page, &InatTabPage::panelShownChanged, this, &InatToolsView::panelShownChanged);
         // A dot on the tab while it asks iNaturalist something.

@@ -51,6 +51,7 @@ InatTabPage::InatTabPage(const QString &filterPlaceholder, QWidget *parent) : QW
     m_bottomLayout = new QHBoxLayout(m_bottom);
     m_bottomLayout->setContentsMargins(0, 0, 0, 0);
     m_bottomLayout->addWidget(m_run, 1);
+    m_bottomLayout->addStretch(0);   // takes the room while the run strip is hidden
     m_run->installEventFilter(this);   // the bottom row hides with it
 
     auto *layout = new QVBoxLayout(this);
@@ -165,7 +166,7 @@ void InatTabPage::addBottomWidget(QWidget *widget)
 void InatTabPage::updateBottom()
 {
     // Only the run strip, and it idle and silent: no empty row.
-    m_bottom->setVisible(m_bottomLayout->count() > 1 || !m_run->isHidden());
+    m_bottom->setVisible(m_bottomLayout->count() > 2 || !m_run->isHidden());
 }
 
 KeySection InatTabPage::keySection(const QString &title) const

@@ -2,6 +2,7 @@
 
 #include "inat/DuplicateFinder.h"
 #include "inat/ObservationGrouper.h"
+#include "ui/InatTabPage.h"
 
 #include <QHash>
 #include <QList>
@@ -13,11 +14,9 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
-class QProgressBar;
 class QPushButton;
 class QSlider;
 class QSpinBox;
-class QStackedWidget;
 class QTreeWidget;
 
 namespace pl {
@@ -25,6 +24,7 @@ namespace pl {
 class Application;
 class ImageViewer;
 class InatAccountBar;
+class InatObservationPanel;
 namespace inat {
 class InatDuplicateCheck;
 class ObservationUploader;
@@ -39,8 +39,10 @@ class ObservationUploader;
 // Before sending, each is looked for among the user's own observations on
 // iNaturalist, and one that looks the same is held for the user to review.
 // Sent observations and photos are recorded on their captures, so they're
-// never sent again -- and Download My Observations knows them.
-class InatUploadPage : public QWidget
+// never sent again -- and Download My Observations knows them. The
+// observation selected is in the panel beside the list, with the buttons
+// that change it.
+class InatUploadPage : public InatTabPage
 {
     Q_OBJECT
 
@@ -72,6 +74,8 @@ public:
 signals:
     // Captures now carry iNaturalist ids: the grids may want to reload.
     void uploaded();
+    // How many observations are waiting to go (the tab shows it).
+    void waitingChanged(int observations);
 
 private:
     struct Row
@@ -97,6 +101,11 @@ private:
     // The photo selected, as (row, photo); (-1, -1) when it isn't one photo.
     std::pair<int, int> selectedPhoto() const;
     void updateButtons();
+    void updatePanel();
+    void updateCount();
+    void applyFilter();
+    // A message in the run strip: while it runs, what it's doing; after, the outcome.
+    void say(const QString &text);
     void showWho();
     bool isBusy() const;   // uploading or checking
     // Row `r`'s photos or species changed: whatever was found for it is stale.
@@ -125,6 +134,8 @@ private:
     void moveSelected(int by);
     void reviewMatch();
     void editNote(int r);
+    void editSelectedNote();
+    void viewSelected();   // Full Size: the photo selected, or the observation's first
     // The full-screen viewer, over row `r`'s photos, at photo `index`.
     void viewPhoto(int r, int index);
     void contextMenuAt(const QPoint &pos);
@@ -167,8 +178,14 @@ private:
     QSlider *m_photoSize = nullptr;
     ImageViewer *m_viewer = nullptr;
     QComboBox *m_geoprivacy = nullptr;
-    QStackedWidget *m_stack = nullptr;
     QTreeWidget *m_tree = nullptr;
+    InatObservationPanel *m_panel = nullptr;
+    QPushButton *m_getToken = nullptr;
+    QPushButton *m_noteButton = nullptr;
+    QPushButton *m_viewButton = nullptr;
+    QPushButton *m_cardAdd = nullptr;
+    int m_sentPhotos = 0;   // in this Upload, for the run strip
+    int m_sendTotal = 0;
     QPushButton *m_add = nullptr;
     QPushButton *m_species = nullptr;
     QPushButton *m_identify = nullptr;
@@ -184,9 +201,6 @@ private:
     QPushButton *m_review = nullptr;
     QPushButton *m_open = nullptr;
     QPushButton *m_upload = nullptr;
-    QPushButton *m_stop = nullptr;
-    QProgressBar *m_progress = nullptr;
-    QLabel *m_message = nullptr;
 };
 
 } // namespace pl
