@@ -8,7 +8,9 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QProgressBar>
+#include <QResizeEvent>
 #include <QScrollArea>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -111,7 +113,7 @@ bool CoverageFooter::isOpenedOut() const
 
 QString CoverageFooter::summaryText() const
 {
-    return m_percent->isHidden() ? m_summary->text() : m_summary->text() + QLatin1Char(' ') + m_percent->text();
+    return m_percent->isHidden() ? m_fullSummary : m_fullSummary + QLatin1Char(' ') + m_percent->text();
 }
 
 void CoverageFooter::refresh()
@@ -120,11 +122,12 @@ void CoverageFooter::refresh()
     QString headline = m_panel->headline();
     if (headline.endsWith(QLatin1Char('.')))
         headline.chop(1);
-    m_summary->setText(headline);
-    m_summary->setToolTip(any ? tr("Click for the rest: threatened and introduced species, the most recent "
-                                   "photo, the reference photos downloaded")
-                              : QString());
-    m_line->setToolTip(m_summary->toolTip());
+    m_fullSummary = headline;
+    m_line->setToolTip(any ? headline + QLatin1Char('\n')
+                                 + tr("Click for the rest: threatened and introduced species, the most recent "
+                                      "photo, the reference photos downloaded")
+                           : headline);
+    m_summary->setToolTip(m_line->toolTip());
     m_bar->setValue(m_panel->percent());
     m_bar->setVisible(any);
     m_percent->setText(QStringLiteral("%1%").arg(m_panel->percent()));
@@ -136,6 +139,21 @@ void CoverageFooter::refresh()
     m_toggle->setArrowType(shown ? Qt::DownArrow : Qt::RightArrow);
     m_toggle->setToolTip(shown ? tr("Hide the coverage summary") : tr("Show the whole coverage summary"));
     m_scroll->setVisible(shown);
+    elide();
+}
+
+void CoverageFooter::elide()
+{
+    const int room = m_summary->width();
+    m_summary->setText(room > 20 ? m_summary->fontMetrics().elidedText(m_fullSummary, Qt::ElideRight, room)
+                                 : m_fullSummary);
+}
+
+void CoverageFooter::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    // The label has its new width once the layout has run.
+    QTimer::singleShot(0, this, &CoverageFooter::elide);
 }
 
 bool CoverageFooter::eventFilter(QObject *watched, QEvent *event)

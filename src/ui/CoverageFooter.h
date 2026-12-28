@@ -37,9 +37,11 @@ signals:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     void refresh();
+    void elide();   // the line cut short to its width (whole in the tooltip)
 
     CoveragePanel *m_panel = nullptr;
     QScrollArea *m_scroll = nullptr;
@@ -49,6 +51,7 @@ private:
     QProgressBar *m_bar = nullptr;
     QLabel *m_percent = nullptr;
     bool m_open = false;
+    QString m_fullSummary;
 };
 
 } // namespace pl
