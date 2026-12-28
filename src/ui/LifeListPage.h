@@ -32,8 +32,8 @@ class Application;
 namespace model {
 class LifeListModel;
 }
-class TreeEmptyCard;
-class TreeTabHeader;
+class EmptyCard;
+class TabHeader;
 
 // The Photographic Life List tab: a reference tree's species in the order
 // they were first photographed, numbered, with a filter, the subspecies
@@ -61,7 +61,7 @@ public:
     // tree's Taken and Where), only its photos count: a year's list, a trip's.
     void reload(int projectId, const QString &treeName = QString(), const coverage::PhotoFilter &filter = {});
 
-    TreeTabHeader *header() const { return m_header; }
+    TabHeader *header() const { return m_header; }
     QTreeView *view() const { return m_view; }
     // The species' entry (all time), when it's on the list.
     std::optional<coverage::LifeListEntry> entry(qint64 inatId) const;
@@ -98,10 +98,10 @@ private:
     QLineEdit *m_search = nullptr;
     QAbstractButton *m_infra = nullptr;     // subspecies, varieties and hybrids as entries
     QAbstractButton *m_thumbs = nullptr;    // each entry's first photo
-    TreeTabHeader *m_header = nullptr;
+    TabHeader *m_header = nullptr;
     QWidget *m_details = nullptr;       // since when, Columns…, Share…
     QStackedWidget *m_body = nullptr;   // the list, or the card
-    TreeEmptyCard *m_card = nullptr;
+    EmptyCard *m_card = nullptr;
     QPushButton *m_clearSearch = nullptr;
     QPushButton *m_showAll = nullptr;   // Only new off
     QPushButton *m_chooseTree = nullptr;

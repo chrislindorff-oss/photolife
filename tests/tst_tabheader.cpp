@@ -2,8 +2,8 @@
 // when narrow) and their empty card (only the buttons asked for; never
 // sized by buttons it hid).
 
-#include "ui/TreeEmptyCard.h"
-#include "ui/TreeTabHeader.h"
+#include "ui/EmptyCard.h"
+#include "ui/TabHeader.h"
 
 #include <QAction>
 #include <QLineEdit>
@@ -14,14 +14,14 @@
 
 using namespace pl;
 
-class TestTreeTabHeader : public QObject
+class TestTabHeader : public QObject
 {
     Q_OBJECT
 
 private slots:
     void countAndChips()
     {
-        TreeTabHeader header(QStringLiteral("Filter…"));
+        TabHeader header(QStringLiteral("Filter…"));
         header.setCount(QStringLiteral("7 species missing"), QStringLiteral("\u00B7 1 below species"));
         QCOMPARE(header.countText(), QStringLiteral("7 species missing \u00B7 1 below species"));
         header.setCount(QStringLiteral("No species"));
@@ -36,13 +36,13 @@ private slots:
         QCOMPARE(toggled.count(), 1);
         QVERIFY(!chip->isChecked());
 
-        TreeTabHeader noFilter{QString()};
+        TabHeader noFilter{QString()};
         QVERIFY(!noFilter.filter());
     }
 
     void escapeClearsThenGoesBack()
     {
-        TreeTabHeader header(QStringLiteral("Filter…"));
+        TabHeader header(QStringLiteral("Filter…"));
         int back = 0;
         header.setReturnFocus([&back] { ++back; });
         header.filter()->setText(QStringLiteral("dius"));
@@ -55,7 +55,7 @@ private slots:
 
     void twoRowsWhenNarrow()
     {
-        TreeTabHeader header(QStringLiteral("Filter by common or scientific name…"));
+        TabHeader header(QStringLiteral("Filter by common or scientific name…"));
         header.setCount(QStringLiteral("5 species photographed"));
         header.addToggle(QStringLiteral("Only new"), {}, false);
         header.addToggle(QStringLiteral("Subspecies (12)"), {}, false);
@@ -75,7 +75,7 @@ private slots:
 
     void cardShowsOnlyItsButtons()
     {
-        TreeEmptyCard card;
+        EmptyCard card;
         QPushButton *clear = card.addButton(QStringLiteral("Clear Filter"));
         QAction review(QStringLiteral("&Review Unmatched"));
         QPushButton *open = card.addButton(&review);
@@ -98,7 +98,7 @@ private slots:
 
     void aClearedCardDoesNotSizeTheWindow()
     {
-        TreeEmptyCard card;
+        EmptyCard card;
         QPushButton *a = card.addButton(QStringLiteral("Choose a Reference Tree…"));
         QPushButton *b = card.addButton(QStringLiteral("New Reference Tree…"));
         card.setMessage(QStringLiteral("Choose a reference tree"), {}, {a, b});
@@ -114,5 +114,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestTreeTabHeader)
-#include "tst_treetabheader.moc"
+QTEST_MAIN(TestTabHeader)
+#include "tst_tabheader.moc"

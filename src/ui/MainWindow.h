@@ -63,8 +63,8 @@ class AppearanceDialog;
 class KeysDialog;
 class CaptureGridPage;
 class TaxonListPage;
-class TreeEmptyCard;
-class TreeTabHeader;
+class EmptyCard;
+class TabHeader;
 class ReviewChangesDialog;
 class ServerStatusDialog;
 
@@ -540,7 +540,7 @@ private:
     // panel (`withPanel`), and its keys; panel shown or hidden as one with
     // the photo grids'.
     QList<TaxonListPage *> m_taxonPages;
-    TaxonListPage *wrapTaxonList(QWidget *content, TreeTabHeader *header, bool withPanel);
+    TaxonListPage *wrapTaxonList(QWidget *content, TabHeader *header, bool withPanel);
     void taxonAction(int action, qint64 inatId);
     void untreedAction(int action, qint64 inatId);
     void setAllPanelsShown(bool shown);
@@ -601,9 +601,9 @@ private:
     QAbstractButton *m_missingInfra = nullptr;   // show subspecies, varieties and forms
     // ...and the same taxa as a grid of their reference photos.
     QAbstractButton *m_missingAsGrid = nullptr;
-    TreeTabHeader *m_missingHeader = nullptr;
+    TabHeader *m_missingHeader = nullptr;
     QStackedWidget *m_missingBody = nullptr;   // the list or grid, or the card
-    TreeEmptyCard *m_missingCard = nullptr;
+    EmptyCard *m_missingCard = nullptr;
     QPushButton *m_missingClearFilter = nullptr;
     QPushButton *m_missingShowBelow = nullptr;
     QPushButton *m_missingChooseTree = nullptr;
@@ -627,9 +627,9 @@ private:
     // selected tree / identified only to genus or higher.
     QComboBox *m_untreedMode = nullptr;
     QLabel *m_untreedHeader = nullptr;   // what the mode lists (a muted line)
-    TreeTabHeader *m_untreedTabHeader = nullptr;
+    TabHeader *m_untreedTabHeader = nullptr;
     QStackedWidget *m_untreedBody = nullptr;   // the list and photos, or the card
-    TreeEmptyCard *m_untreedCard = nullptr;
+    EmptyCard *m_untreedCard = nullptr;
     QPushButton *m_untreedClearFilter = nullptr;
     QPushButton *m_untreedChooseTree = nullptr;
     QPushButton *m_untreedNewTree = nullptr;

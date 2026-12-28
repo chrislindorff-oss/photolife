@@ -16,8 +16,8 @@ namespace pl {
 
 class Application;
 class BarChart;
-class TreeEmptyCard;
-class TreeTabHeader;
+class EmptyCard;
+class TabHeader;
 
 // Statistics for a reference tree's photos: species photographed each year
 // (and how many were new), new species each year with the running total,
@@ -33,7 +33,7 @@ public:
     explicit StatisticsPage(Application &app, QWidget *parent = nullptr);
     void reload(int projectId, const coverage::PhotoFilter &filter = {});
 
-    TreeTabHeader *header() const { return m_header; }
+    TabHeader *header() const { return m_header; }
     // The window's actions the empty card offers.
     void setCardActions(QAction *chooseTree, QAction *newTree, QAction *clearTakenWhere, QAction *openReview);
     bool isCardShown() const;
@@ -53,9 +53,9 @@ private:
     void showCard(const QString &title, const QString &text, const QList<QPushButton *> &buttons);
 
     Application &m_app;
-    TreeTabHeader *m_header = nullptr;
+    TabHeader *m_header = nullptr;
     QStackedWidget *m_body = nullptr;
-    TreeEmptyCard *m_card = nullptr;
+    EmptyCard *m_card = nullptr;
     QPushButton *m_chooseTree = nullptr;
     QPushButton *m_newTree = nullptr;
     QPushButton *m_clearTakenWhere = nullptr;

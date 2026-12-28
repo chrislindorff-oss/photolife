@@ -1,4 +1,4 @@
-#include "ui/TreeEmptyCard.h"
+#include "ui/EmptyCard.h"
 
 #include <QAction>
 #include <QFrame>
@@ -11,10 +11,10 @@
 
 namespace pl {
 
-TreeEmptyCard::TreeEmptyCard(QWidget *parent) : QWidget(parent)
+EmptyCard::EmptyCard(QWidget *parent) : QWidget(parent)
 {
     auto *card = new QFrame(this);
-    card->setObjectName(QStringLiteral("treeEmpty"));   // the card style (views.qss)
+    card->setObjectName(QStringLiteral("emptyCard"));   // the card style (views.qss)
     card->setMaximumWidth(520);
     m_frame = card;
     m_title = new QLabel(card);
@@ -53,7 +53,7 @@ TreeEmptyCard::TreeEmptyCard(QWidget *parent) : QWidget(parent)
     layout->addStretch(2);
 }
 
-QPushButton *TreeEmptyCard::addButton(const QString &text)
+QPushButton *EmptyCard::addButton(const QString &text)
 {
     auto *button = new QPushButton(text, this);
     button->hide();
@@ -62,7 +62,7 @@ QPushButton *TreeEmptyCard::addButton(const QString &text)
     return button;
 }
 
-QPushButton *TreeEmptyCard::addButton(QAction *action)
+QPushButton *EmptyCard::addButton(QAction *action)
 {
     QPushButton *button = addButton(action->text());
     const auto sync = [button, action] {
@@ -76,7 +76,7 @@ QPushButton *TreeEmptyCard::addButton(QAction *action)
     return button;
 }
 
-void TreeEmptyCard::setMessage(const QString &title, const QString &text, const QList<QPushButton *> &buttons)
+void EmptyCard::setMessage(const QString &title, const QString &text, const QList<QPushButton *> &buttons)
 {
     m_title->setText(title);
     m_text->setText(text);
@@ -99,12 +99,12 @@ void TreeEmptyCard::setMessage(const QString &title, const QString &text, const 
     updateGeometry();
 }
 
-QString TreeEmptyCard::title() const
+QString EmptyCard::title() const
 {
     return m_title->text();
 }
 
-QString TreeEmptyCard::text() const
+QString EmptyCard::text() const
 {
     return m_text->text();
 }

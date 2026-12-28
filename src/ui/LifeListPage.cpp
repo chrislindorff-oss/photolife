@@ -1,7 +1,7 @@
 #include "ui/LifeListPage.h"
 
-#include "ui/TreeEmptyCard.h"
-#include "ui/TreeTabHeader.h"
+#include "ui/EmptyCard.h"
+#include "ui/TabHeader.h"
 
 #include <QCoreApplication>
 
@@ -60,7 +60,7 @@ LifeListPage::LifeListPage(Application &app, Hooks hooks, QWidget *parent)
     : QWidget(parent), m_app(app), m_hooks(std::move(hooks))
 {
     using LL = model::LifeListModel;
-    m_header = new TreeTabHeader(tr("Filter by common or scientific name, or place…"), this);
+    m_header = new TabHeader(tr("Filter by common or scientific name, or place…"), this);
     m_search = m_header->filter();
 
     // The chips: Only new (with Taken or Where), Subspecies, Thumbnails.
@@ -214,7 +214,7 @@ LifeListPage::LifeListPage(Application &app, Hooks hooks, QWidget *parent)
 
 
     // With nothing to list: why, and the next step.
-    m_card = new TreeEmptyCard(this);
+    m_card = new EmptyCard(this);
     m_clearSearch = m_card->addButton(tr("Clear Filter"));
     connect(m_clearSearch, &QPushButton::clicked, m_search, &QLineEdit::clear);
     m_showAll = m_card->addButton(tr("Show All"));

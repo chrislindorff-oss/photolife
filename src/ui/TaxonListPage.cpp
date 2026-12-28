@@ -1,6 +1,6 @@
 #include "ui/TaxonListPage.h"
 
-#include "ui/TreeTabHeader.h"
+#include "ui/TabHeader.h"
 
 #include <QAbstractItemView>
 #include <QEvent>
@@ -14,7 +14,7 @@
 
 namespace pl {
 
-TaxonListPage::TaxonListPage(QWidget *content, TreeTabHeader *header, TaxonPanel *panel, QWidget *parent)
+TaxonListPage::TaxonListPage(QWidget *content, TabHeader *header, TaxonPanel *panel, QWidget *parent)
     : QWidget(parent), m_header(header), m_panel(panel)
 {
     auto *layout = new QHBoxLayout(this);

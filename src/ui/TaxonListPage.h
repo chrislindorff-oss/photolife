@@ -15,7 +15,7 @@ class QToolButton;
 
 namespace pl {
 
-class TreeTabHeader;
+class TabHeader;
 
 // A Reference Tree tab's species list (or lists: Missing's list and grid)
 // with the taxon panel beside it, and single keys on the list: Enter shows
@@ -28,7 +28,7 @@ class TaxonListPage : public QWidget
 
 public:
     // `content`: the tab as it was (header, notes, list). `panel` may be null.
-    TaxonListPage(QWidget *content, TreeTabHeader *header, TaxonPanel *panel, QWidget *parent = nullptr);
+    TaxonListPage(QWidget *content, TabHeader *header, TaxonPanel *panel, QWidget *parent = nullptr);
 
     // A list whose current row is the taxon: its iNat id in `role` of `column`.
     void addList(QAbstractItemView *view, int role, int column = 0);
@@ -64,7 +64,7 @@ private:
     bool listKey(QKeyEvent *event);
     void updatePanelVisibility();
 
-    TreeTabHeader *m_header = nullptr;
+    TabHeader *m_header = nullptr;
     TaxonPanel *m_panel = nullptr;
     QScrollArea *m_panelScroll = nullptr;
     QToolButton *m_panelButton = nullptr;

@@ -3,7 +3,7 @@
 // filter and back, and P (or Panel) shows or hides the panel.
 
 #include "ui/TaxonListPage.h"
-#include "ui/TreeTabHeader.h"
+#include "ui/TabHeader.h"
 
 #include <QApplication>
 #include <QLineEdit>
@@ -26,7 +26,7 @@ private:
     struct Page
     {
         std::unique_ptr<TaxonListPage> page;
-        TreeTabHeader *header = nullptr;
+        TabHeader *header = nullptr;
         QTreeWidget *list = nullptr;
         TaxonPanel *panel = nullptr;
     };
@@ -36,7 +36,7 @@ private:
         Page p;
         auto *content = new QWidget;
         auto *layout = new QVBoxLayout(content);
-        p.header = new TreeTabHeader(QStringLiteral("Filter…"), content);
+        p.header = new TabHeader(QStringLiteral("Filter…"), content);
         p.list = new QTreeWidget(content);
         p.list->setHeaderHidden(true);
         for (const auto &[id, name] : QList<QPair<qint64, QString>>{{900013, QStringLiteral("Caladenia fuscata")},

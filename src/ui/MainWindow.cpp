@@ -86,8 +86,8 @@
 #include "ui/CaptureGridPage.h"
 #include "ui/TaxonListPage.h"
 #include "ui/TaxonPanel.h"
-#include "ui/TreeEmptyCard.h"
-#include "ui/TreeTabHeader.h"
+#include "ui/EmptyCard.h"
+#include "ui/TabHeader.h"
 #include "ui/OrganiseView.h"
 #include "ui/TaxonColumnView.h"
 #include "ui/LibraryFoldersDialog.h"
@@ -4357,7 +4357,7 @@ void MainWindow::setAllPanelsShown(bool shown)
         p->setPanelShown(shown);
 }
 
-TaxonListPage *MainWindow::wrapTaxonList(QWidget *content, TreeTabHeader *header, bool withPanel)
+TaxonListPage *MainWindow::wrapTaxonList(QWidget *content, TabHeader *header, bool withPanel)
 {
     auto *page = new TaxonListPage(content, header, withPanel ? new TaxonPanel(&m_app.photoCache()) : nullptr, this);
     page->setPanelShown(m_app.settings().gridPanelShown());
@@ -6497,7 +6497,7 @@ QWidget *MainWindow::buildBestShotsPage()
 
 QWidget *MainWindow::buildMissingPage()
 {
-    m_missingHeader = new TreeTabHeader(tr("Filter by common or scientific name…"), this);
+    m_missingHeader = new TabHeader(tr("Filter by common or scientific name…"), this);
     m_missingSearch = m_missingHeader->filter();
     connect(m_missingSearch, &QLineEdit::textChanged, this, &MainWindow::updateMissingList);
 
@@ -6595,7 +6595,7 @@ QWidget *MainWindow::buildMissingPage()
     });
 
     // With nothing to list: why, and the next step.
-    m_missingCard = new TreeEmptyCard(this);
+    m_missingCard = new EmptyCard(this);
     m_missingChooseTree = m_missingCard->addButton(m_chooseTreeAction);
     m_missingNewTree = m_missingCard->addButton(m_newTreeAction);
     m_missingShowBelow = m_missingCard->addButton(tr("Show Subspecies"));
@@ -6679,7 +6679,7 @@ QWidget *MainWindow::buildUntreedPage()
     m_untreedHeader->setWordWrap(true);
     m_untreedHeader->setProperty("keyHint", true);   // muted, under the header
 
-    m_untreedTabHeader = new TreeTabHeader(tr("Filter by common or scientific name…"), this);
+    m_untreedTabHeader = new TabHeader(tr("Filter by common or scientific name…"), this);
     m_untreedSearch = m_untreedTabHeader->filter();
     connect(m_untreedSearch, &QLineEdit::textChanged, this, &MainWindow::updateUntreedList);
 
@@ -6744,7 +6744,7 @@ QWidget *MainWindow::buildUntreedPage()
     split->setStretchFactor(1, 3);
 
     // With nothing to list: why, and the next step.
-    m_untreedCard = new TreeEmptyCard(this);
+    m_untreedCard = new EmptyCard(this);
     m_untreedChooseTree = m_untreedCard->addButton(m_chooseTreeAction);
     m_untreedNewTree = m_untreedCard->addButton(m_newTreeAction);
     m_untreedClearFilter = m_untreedCard->addButton(tr("Clear Filter"));

@@ -10,8 +10,8 @@
 #include "settings/Settings.h"
 #include "taxonomy/TaxonomyStore.h"
 #include "ui/Theme.h"
-#include "ui/TreeEmptyCard.h"
-#include "ui/TreeTabHeader.h"
+#include "ui/EmptyCard.h"
+#include "ui/TabHeader.h"
 
 #include <QToolButton>
 
@@ -81,7 +81,7 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     for (int m = 1; m <= 12; ++m)
         m_month->addItem(QLocale().standaloneMonthName(m), m);
     m_month->setCurrentIndex(QDate::currentDate().month());
-    m_header = new TreeTabHeader(tr("Filter by common or scientific name…"), this);
+    m_header = new TabHeader(tr("Filter by common or scientific name…"), this);
     m_hideSeen = m_header->addToggle(tr("Hide seen"), tr("Leave out species ticked in the Seen column (seen, not "
                                                          "photographed)."),
                                      false);
@@ -128,7 +128,7 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     m_status->setProperty("keyHint", true);   // muted, under the header
 
     // With nothing to list: why, and the next step.
-    m_card = new TreeEmptyCard(this);
+    m_card = new EmptyCard(this);
     m_choosePlace = m_card->addButton(tr("Choose a Place…"));
     connect(m_choosePlace, &QPushButton::clicked, this, [this] {
         m_where->setFocus(Qt::OtherFocusReason);

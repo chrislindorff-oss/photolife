@@ -1,4 +1,4 @@
-#include "ui/TreeTabHeader.h"
+#include "ui/TabHeader.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -18,7 +18,7 @@ constexpr int kFilterChars = 16;      // what one row leaves the filter, at leas
 constexpr int kFilterMinChars = 10;   // ...and two rows
 } // namespace
 
-TreeTabHeader::TreeTabHeader(const QString &filterPlaceholder, QWidget *parent) : QWidget(parent)
+TabHeader::TabHeader(const QString &filterPlaceholder, QWidget *parent) : QWidget(parent)
 {
     m_strong = new QLabel(this);
     m_strong->setObjectName(QStringLiteral("treeTabCount"));   // bold (views.qss)
@@ -52,7 +52,7 @@ TreeTabHeader::TreeTabHeader(const QString &filterPlaceholder, QWidget *parent) 
     rows->addLayout(m_row2);
 }
 
-void TreeTabHeader::setCount(const QString &strong, const QString &muted)
+void TabHeader::setCount(const QString &strong, const QString &muted)
 {
     m_strong->setText(strong);
     m_strong->setToolTip(muted.isEmpty() ? strong : strong + QLatin1Char(' ') + muted);
@@ -62,12 +62,12 @@ void TreeTabHeader::setCount(const QString &strong, const QString &muted)
     fit();
 }
 
-QString TreeTabHeader::countText() const
+QString TabHeader::countText() const
 {
     return m_muted->text().isEmpty() ? m_strong->text() : m_strong->text() + QLatin1Char(' ') + m_muted->text();
 }
 
-void TreeTabHeader::focusFilter()
+void TabHeader::focusFilter()
 {
     if (!m_filter)
         return;
@@ -75,7 +75,7 @@ void TreeTabHeader::focusFilter()
     m_filter->selectAll();
 }
 
-QToolButton *TreeTabHeader::addToggle(const QString &text, const QString &tooltip, bool checked)
+QToolButton *TabHeader::addToggle(const QString &text, const QString &tooltip, bool checked)
 {
     auto *chip = new QToolButton(this);
     chip->setText(text);
@@ -88,13 +88,13 @@ QToolButton *TreeTabHeader::addToggle(const QString &text, const QString &toolti
     return chip;
 }
 
-void TreeTabHeader::addWidget(QWidget *widget)
+void TabHeader::addWidget(QWidget *widget)
 {
     widget->setParent(this);
     addTrailing(widget);
 }
 
-void TreeTabHeader::addTrailing(QWidget *widget)
+void TabHeader::addTrailing(QWidget *widget)
 {
     m_trailing << widget;
     // Shown, hidden or renamed ("Subspecies (3)"): one row may fit, or not.
@@ -103,7 +103,7 @@ void TreeTabHeader::addTrailing(QWidget *widget)
     fit();
 }
 
-int TreeTabHeader::oneRowWidth() const
+int TabHeader::oneRowWidth() const
 {
     int w = m_strong->sizeHint().width() + 8;
     if (!m_muted->isHidden())
@@ -117,7 +117,7 @@ int TreeTabHeader::oneRowWidth() const
     return w;
 }
 
-int TreeTabHeader::twoRowMinimum() const
+int TabHeader::twoRowMinimum() const
 {
     const int row1 = m_strong->sizeHint().width() + 8 + (!m_muted->isHidden() ? 1 + kSpacing : 0)
                      + (m_filter ? m_filter->minimumWidth() + kSpacing : 0);
@@ -129,7 +129,7 @@ int TreeTabHeader::twoRowMinimum() const
     return std::max(row1, row2);
 }
 
-void TreeTabHeader::arrange(bool twoRows)
+void TabHeader::arrange(bool twoRows)
 {
     m_twoRows = twoRows;
     for (QWidget *t : std::as_const(m_trailing)) {
@@ -139,7 +139,7 @@ void TreeTabHeader::arrange(bool twoRows)
     }
 }
 
-void TreeTabHeader::fit()
+void TabHeader::fit()
 {
     // Never wider than two rows need: the window isn't held wide for one.
     setMinimumWidth(twoRowMinimum());
@@ -148,22 +148,22 @@ void TreeTabHeader::fit()
         arrange(two);
 }
 
-bool TreeTabHeader::event(QEvent *event)
+bool TabHeader::event(QEvent *event)
 {
     // A chip renamed ("Subspecies (3)") asks its parent to lay out again.
     if (event->type() == QEvent::LayoutRequest)
-        QTimer::singleShot(0, this, &TreeTabHeader::fit);
+        QTimer::singleShot(0, this, &TabHeader::fit);
     return QWidget::event(event);
 }
 
-void TreeTabHeader::resizeEvent(QResizeEvent *event)
+void TabHeader::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
     if (event->size().width() != event->oldSize().width())
         fit();
 }
 
-bool TreeTabHeader::eventFilter(QObject *watched, QEvent *event)
+bool TabHeader::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_filter && event->type() == QEvent::KeyPress
         && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
@@ -175,7 +175,7 @@ bool TreeTabHeader::eventFilter(QObject *watched, QEvent *event)
     }
     if (event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent) {
         if (m_trailing.contains(static_cast<QWidget *>(watched)))
-            QTimer::singleShot(0, this, &TreeTabHeader::fit);
+            QTimer::singleShot(0, this, &TabHeader::fit);
     }
     return QWidget::eventFilter(watched, event);
 }

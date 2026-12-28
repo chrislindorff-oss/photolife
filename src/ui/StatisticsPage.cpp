@@ -1,7 +1,7 @@
 #include "ui/StatisticsPage.h"
 
-#include "ui/TreeEmptyCard.h"
-#include "ui/TreeTabHeader.h"
+#include "ui/EmptyCard.h"
+#include "ui/TabHeader.h"
 
 #include "app/Application.h"
 #include "coverage/LifeList.h"
@@ -288,8 +288,8 @@ StatisticsPage::StatisticsPage(Application &app, QWidget *parent) : QWidget(pare
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidget(content);
-    m_header = new TreeTabHeader(QString(), this);   // no filter box
-    m_card = new TreeEmptyCard(this);
+    m_header = new TabHeader(QString(), this);   // no filter box
+    m_card = new EmptyCard(this);
     m_body = new QStackedWidget(this);
     m_body->addWidget(scroll);
     m_body->addWidget(m_card);

@@ -12,20 +12,20 @@ class QToolButton;
 
 namespace pl {
 
-// The row at the top of a Reference Tree tab (Missing, Life List, Stats,
-// Targets, Not in Any Tree), the same on each: a count on the left ("212
-// species missing"), the filter box, and the tab's options as toggle chips,
+// The row at the top of a list tab -- the Reference Tree's Missing, Life
+// List, Stats, Targets and Not in Any Tree, and the iNaturalist tools -- the
+// same on each: a count on the left ("212 species missing"), the filter box, and the tab's options as toggle chips,
 // then anything else the tab needs (Panel, the Show list). When the row
 // doesn't fit (a narrow window, a large text size), the chips and the rest
 // go to a second row -- the count is never cut short, and the window is
 // never made wider for it.
-class TreeTabHeader : public QWidget
+class TabHeader : public QWidget
 {
     Q_OBJECT
 
 public:
     // `filterPlaceholder` empty: no filter box (Stats).
-    explicit TreeTabHeader(const QString &filterPlaceholder, QWidget *parent = nullptr);
+    explicit TabHeader(const QString &filterPlaceholder, QWidget *parent = nullptr);
 
     // "212 species missing", and a muted part after it ("· 30 below species").
     void setCount(const QString &strong, const QString &muted = {});

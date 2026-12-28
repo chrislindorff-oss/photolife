@@ -20,8 +20,8 @@ class QTreeWidget;
 namespace pl {
 
 class Application;
-class TreeEmptyCard;
-class TreeTabHeader;
+class EmptyCard;
+class TabHeader;
 
 // Targets: what could be photographed at a place in a month. The species of
 // the current reference tree that iNaturalist has records of within a radius
@@ -36,7 +36,7 @@ public:
     // The tree whose species are looked for.
     void setProject(int projectId);
 
-    TreeTabHeader *header() const { return m_header; }
+    TabHeader *header() const { return m_header; }
     QTreeWidget *list() const { return m_tree; }
     static constexpr int kInatIdRole = Qt::UserRole + 1;   // on the Species column
     static constexpr int kNameColumn = 1;
@@ -66,9 +66,9 @@ private:
     QSpinBox *m_radius = nullptr;
     QComboBox *m_month = nullptr;
     QAbstractButton *m_hideSeen = nullptr;
-    TreeTabHeader *m_header = nullptr;
+    TabHeader *m_header = nullptr;
     QStackedWidget *m_body = nullptr;
-    TreeEmptyCard *m_card = nullptr;
+    EmptyCard *m_card = nullptr;
     QPushButton *m_choosePlace = nullptr;
     QPushButton *m_showSeen = nullptr;
     QPushButton *m_clearSearch = nullptr;
