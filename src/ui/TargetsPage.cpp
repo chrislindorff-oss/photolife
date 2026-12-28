@@ -10,8 +10,12 @@
 #include "settings/Settings.h"
 #include "taxonomy/TaxonomyStore.h"
 #include "ui/Theme.h"
+#include "ui/TreeEmptyCard.h"
+#include "ui/TreeTabHeader.h"
 
-#include <QCheckBox>
+#include <QToolButton>
+
+#include <QStackedWidget>
 #include <QCompleter>
 #include <QEvent>
 #include <QStringListModel>
@@ -38,7 +42,7 @@
 namespace pl {
 namespace {
 enum Column { CountColumn, NameColumn, SeenColumn };
-constexpr int kInatIdRole = Qt::UserRole + 1;
+static_assert(NameColumn == TargetsPage::kNameColumn);
 constexpr int kPerPage = 500;   // iNaturalist's most per page: the most recorded 500 are plenty
 } // namespace
 
@@ -77,9 +81,12 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     for (int m = 1; m <= 12; ++m)
         m_month->addItem(QLocale().standaloneMonthName(m), m);
     m_month->setCurrentIndex(QDate::currentDate().month());
-    m_hideSeen = new QCheckBox(tr("Hide ones I've seen"), this);
-    m_hideSeen->setToolTip(tr("Leave out species ticked in the Seen column (seen, not photographed)."));
-    connect(m_hideSeen, &QCheckBox::toggled, this, &TargetsPage::fill);
+    m_header = new TreeTabHeader(tr("Filter by common or scientific name…"), this);
+    m_hideSeen = m_header->addToggle(tr("Hide seen"), tr("Leave out species ticked in the Seen column (seen, not "
+                                                         "photographed)."),
+                                     false);
+    connect(m_hideSeen, &QAbstractButton::toggled, this, &TargetsPage::fill);
+    connect(m_header->filter(), &QLineEdit::textChanged, this, &TargetsPage::fill);
     m_find = new QPushButton(tr("Find Targets"), this);
     m_find->setDefault(true);
     connect(m_find, &QPushButton::clicked, this, &TargetsPage::findPlace);
@@ -91,7 +98,6 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     row->addWidget(m_radius);
     row->addWidget(new QLabel(tr("in"), this));
     row->addWidget(m_month);
-    row->addWidget(m_hideSeen);
     row->addWidget(m_find);
 
     m_status = new QLabel(this);
@@ -119,12 +125,84 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
     });
 
+    m_status->setProperty("keyHint", true);   // muted, under the header
+
+    // With nothing to list: why, and the next step.
+    m_card = new TreeEmptyCard(this);
+    m_choosePlace = m_card->addButton(tr("Choose a Place…"));
+    connect(m_choosePlace, &QPushButton::clicked, this, [this] {
+        m_where->setFocus(Qt::OtherFocusReason);
+        m_where->selectAll();
+    });
+    m_showSeen = m_card->addButton(tr("Show Seen"));
+    connect(m_showSeen, &QPushButton::clicked, this, [this] { m_hideSeen->setChecked(false); });
+    m_clearSearch = m_card->addButton(tr("Clear Filter"));
+    connect(m_clearSearch, &QPushButton::clicked, m_header->filter(), &QLineEdit::clear);
+    m_body = new QStackedWidget(this);
+    m_body->addWidget(m_tree);
+    m_body->addWidget(m_card);
+
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(intro);
     layout->addLayout(row);
     layout->addWidget(m_place);
+    layout->addWidget(m_header);
     layout->addWidget(m_status);
-    layout->addWidget(m_tree, 1);
+    layout->addWidget(m_body, 1);
+    fill();
+}
+
+void TargetsPage::setCardActions(QAction *chooseTree, QAction *newTree)
+{
+    m_chooseTree = chooseTree ? m_card->addButton(chooseTree) : nullptr;
+    m_newTree = newTree ? m_card->addButton(newTree) : nullptr;
+    updateCard();
+}
+
+bool TargetsPage::isCardShown() const
+{
+    return m_body->currentWidget() == m_card;
+}
+
+void TargetsPage::updateCard()
+{
+    const QString search = m_header->filter()->text().trimmed();
+    bool card = true;
+    if (m_projectId <= 0) {
+        QList<QPushButton *> buttons;
+        for (QPushButton *b : {m_chooseTree, m_newTree})
+            if (b)
+                buttons << b;
+        m_card->setMessage(tr("Choose a reference tree"),
+                           tr("Targets looks for a tree's species, near a place, that you haven't photographed yet."),
+                           buttons);
+    } else if (!m_at) {
+        m_card->setMessage(tr("Where are you going?"),
+                           tr("Type a place, coordinates or a saved place above: Find Targets lists what you could "
+                              "photograph there, the most recorded first."),
+                           {m_choosePlace});
+    } else if (m_searched && m_results.isEmpty()) {
+        m_card->setMessage(tr("Nothing left to find there"),
+                           tr("iNaturalist has no records near %1 of this tree's species you haven't photographed. "
+                              "Try further out, or another month.")
+                               .arg(m_place->text().toHtmlEscaped()));
+    } else if (!m_results.isEmpty() && m_tree->topLevelItemCount() == 0 && search.isEmpty()) {
+        m_card->setMessage(tr("You've seen them all"),
+                           tr("Every species left to find there is ticked as seen."), {m_showSeen});
+    } else if (!m_results.isEmpty() && m_tree->topLevelItemCount() == 0) {
+        m_card->setMessage(tr("No species match \u201C%1\u201D").arg(search), {}, {m_clearSearch});
+    } else {
+        card = false;
+        m_card->clear();
+    }
+    const bool was = isCardShown();
+    m_body->setCurrentWidget(card ? static_cast<QWidget *>(m_card) : m_tree);
+    m_status->setVisible(!m_status->text().isEmpty() && !(card && m_projectId <= 0));
+    const int shown = m_tree->topLevelItemCount();
+    m_header->setCount(m_results.isEmpty() ? tr("No targets") : tr("%n target(s)", nullptr, shown),
+                       shown < m_results.size() ? tr("\u00B7 %1 hidden").arg(m_results.size() - shown) : QString());
+    if (was != card)
+        emit cardShown(card);
 }
 
 void TargetsPage::setProject(int projectId)
@@ -133,8 +211,10 @@ void TargetsPage::setProject(int projectId)
         return;
     m_projectId = projectId;
     m_results.clear();
+    m_searched = false;
     m_tree->clear();
-    m_status->setText(projectId > 0 ? QString() : tr("Select a reference tree."));
+    m_status->clear();
+    updateCard();
 }
 
 bool TargetsPage::eventFilter(QObject *watched, QEvent *event)
@@ -196,14 +276,15 @@ void TargetsPage::findPlace()
 void TargetsPage::find()
 {
     if (!m_at || m_projectId <= 0 || !m_app.database().isOpen()) {
-        if (m_projectId <= 0)
-            m_status->setText(tr("Select a reference tree."));
+        updateCard();
         return;
     }
+    m_searched = false;
     const taxonomy::TaxonomyStore store(m_app.database().connectionName());
     const qint64 root = store.projectRootTaxonInatId(m_projectId).value_or(0);
     const int generation = ++m_generation;
     m_status->setText(tr("Asking iNaturalist…"));
+    updateCard();
     m_find->setEnabled(false);
     QPointer<TargetsPage> self(this);
     m_app.inat().speciesCountsNear(
@@ -214,6 +295,7 @@ void TargetsPage::find()
             self->m_find->setEnabled(true);
             if (!out.ok()) {
                 self->m_status->setText(tr("iNaturalist couldn't be asked: %1").arg(out.error));
+                self->updateCard();
                 return;
             }
             // The tree's species only, not photographed: a photo of a
@@ -237,7 +319,7 @@ void TargetsPage::find()
                 }
                 self->m_results << c;
             }
-            self->fill();
+            self->m_searched = true;
             self->m_status->setText(
                 tr("%n species recorded there that you haven't photographed", nullptr, int(self->m_results.size()))
                 + tr("; you've photographed %n of the tree's others there", nullptr, alreadyHave)
@@ -246,6 +328,7 @@ void TargetsPage::find()
                        ? QStringLiteral(". ")
                              + tr("Only the %1 most recorded of %2 were looked at.").arg(kPerPage).arg(out.value.totalResults)
                        : QStringLiteral(".")));
+            self->fill();
         });
 }
 
@@ -253,10 +336,15 @@ void TargetsPage::fill()
 {
     m_tree->setSortingEnabled(false);
     m_tree->clear();
-    const QSet<qint64> seen = catalogue::SeenStore(m_app.database().connectionName()).seenTaxa();
+    const QSet<qint64> seen = m_results.isEmpty() ? QSet<qint64>{}
+                                                  : catalogue::SeenStore(m_app.database().connectionName()).seenTaxa();
+    const QString search = m_header->filter()->text().trimmed();
     for (const net::SpeciesCount &c : std::as_const(m_results)) {
         const bool isSeen = seen.contains(c.taxon.inatId);
         if (isSeen && m_hideSeen->isChecked())
+            continue;
+        if (!search.isEmpty() && !c.taxon.name.contains(search, Qt::CaseInsensitive)
+            && !c.taxon.commonName.contains(search, Qt::CaseInsensitive))
             continue;
         auto *item = new QTreeWidgetItem(m_tree);
         item->setData(CountColumn, Qt::DisplayRole, c.count);
@@ -270,6 +358,7 @@ void TargetsPage::fill()
     m_tree->setSortingEnabled(true);
     m_tree->sortByColumn(CountColumn, Qt::DescendingOrder);
     m_tree->resizeColumnToContents(CountColumn);
+    updateCard();
 }
 
 } // namespace pl

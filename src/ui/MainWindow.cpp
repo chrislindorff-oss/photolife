@@ -84,6 +84,10 @@
 #include "ui/InatUploadPage.h"
 #include "ui/KeysDialog.h"
 #include "ui/CaptureGridPage.h"
+#include "ui/TaxonListPage.h"
+#include "ui/TaxonPanel.h"
+#include "ui/TreeEmptyCard.h"
+#include "ui/TreeTabHeader.h"
 #include "ui/OrganiseView.h"
 #include "ui/TaxonColumnView.h"
 #include "ui/LibraryFoldersDialog.h"
@@ -1622,6 +1626,10 @@ void MainWindow::refreshKeyboardShortcuts()
         || (view == QLatin1String("tree") && m_tabs && m_tabs->currentWidget()
             && m_tabs->currentWidget()->findChild<CaptureGridPage *>()))
         sections.append(CaptureGridPage::keySection(m_advancedFeatures));
+    // A species list on show: Missing, Life List, Targets, Not in Any Tree.
+    if (view == QLatin1String("tree") && m_tabs
+        && qobject_cast<TaxonListPage *>(m_tabs->currentWidget()))
+        sections.append(TaxonListPage::keySection());
     sections.append({tr("Everywhere"), keysFromActions(menuBar()->actions())});
     sections.append({tr("In the full-size viewer"), ImageViewer::keys()});
     m_keysDialog->setSections(sections);
@@ -1799,6 +1807,13 @@ void MainWindow::buildReferenceTreeDock()
     m_projectCombo->setObjectName(QStringLiteral("referenceTreeSelector"));   // styled in theme.qss
     m_projectCombo->setContextMenuPolicy(Qt::CustomContextMenu);
     m_projectCombo->setToolTip(tr("The reference tree shown. Right-click for Rename and more."));
+    if (m_chooseTreeAction) {   // the Tree tabs' cards: only with a tree to choose
+        const auto any = [this] { m_chooseTreeAction->setEnabled(m_projectCombo->count() > 0); };
+        connect(m_projectCombo->model(), &QAbstractItemModel::rowsInserted, this, any);
+        connect(m_projectCombo->model(), &QAbstractItemModel::rowsRemoved, this, any);
+        connect(m_projectCombo->model(), &QAbstractItemModel::modelReset, this, any);
+        any();
+    }
     connect(m_projectCombo, &QWidget::customContextMenuRequested, this,
             &MainWindow::showTreeSelectorMenu);
     connect(m_projectCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
@@ -2547,6 +2562,9 @@ void MainWindow::refreshCoverageNow()
     if (pid <= 0 || !m_app.database().isOpen()) {
         m_coveragePanel->clear();
         mutateTreePreservingState([this] { m_treeModel->setCoverage({}); });
+        // No tree: nothing missing from one (Missing's card says to choose one).
+        m_coverage = {};
+        updateMissingList();
         reloadLifeList();
         onTreeSelectionChanged();
         lap("tree");
@@ -2895,15 +2913,14 @@ void MainWindow::updateMissingList()
         missing.append(tc);
     }
     if (m_missingInfra) {
-        m_missingInfra->setText(tr("Show subspecies, varieties and hybrids (%1)").arg(missingBelow));
-        m_missingInfra->setEnabled(missingBelow > 0 || !showBelow);
+        m_missingInfra->setText(missingBelow > 0 ? tr("Subspecies (%1)").arg(missingBelow) : tr("Subspecies"));
+        m_missingInfra->setEnabled(missingBelow > 0 || showBelow);
     }
-    if (m_missingCounts) {
-        const QString species = missingSpecies == 1 ? tr("1 species") : tr("%1 species").arg(missingSpecies);
-        const QString below = missingBelow == 1 ? tr("1 subspecies, variety, form or hybrid")
-                                                : tr("%1 subspecies, varieties, forms and hybrids").arg(missingBelow);
-        m_missingCounts->setText(showBelow ? tr("Unphotographed: %1 and %2").arg(species, below)
-                                           : tr("Unphotographed: %1 (%2 hidden)").arg(species, below));
+    if (m_missingHeader) {
+        const QString below = missingBelow == 0 ? QString()
+                              : showBelow ? tr("\u00B7 %n below species", nullptr, missingBelow)
+                                          : tr("\u00B7 %n below species hidden", nullptr, missingBelow);
+        m_missingHeader->setCount(tr("%n species missing", nullptr, missingSpecies), below);
     }
 
     // Split into missing species (top-level rows) and missing infraspecific
@@ -2986,6 +3003,42 @@ void MainWindow::updateMissingList()
 
     labelTreeTab(m_missingPage, tr("Missing"), tr("Unphotographed Taxa: the tree's taxa you haven't photographed yet"),
                  int(missing.size()));
+    updateMissingCard(missingSpecies, missingBelow, showBelow, m_missingList->topLevelItemCount());
+}
+
+void MainWindow::updateMissingCard(int missingSpecies, int missingBelow, bool showBelow, int shown)
+{
+    if (!m_missingCard)
+        return;
+    bool card = true;
+    const QString filter = m_missingSearch->text().trimmed();
+    if (currentProjectId() <= 0) {
+        m_missingCard->setMessage(tr("Choose a reference tree"),
+                                  tr("Missing lists the species of a reference tree that you haven't photographed "
+                                     "yet. Choose one on the left, or make one."),
+                                  {m_missingChooseTree, m_missingNewTree});
+    } else if (m_coverage.byTaxon.isEmpty()) {
+        m_missingCard->setMessage(tr("This tree has no species yet"),
+                                  tr("Build or refresh the tree from iNaturalist, or import a checklist into it, "
+                                     "from the Reference Tree menu."));
+    } else if (missingSpecies == 0 && (missingBelow == 0 || showBelow)) {
+        m_missingCard->setMessage(tr("Well done!"), tr("You've photographed every species in this tree."));
+    } else if (missingSpecies == 0) {
+        m_missingCard->setMessage(tr("Every species photographed"),
+                                  tr("Only subspecies, varieties and hybrids are left: %n of them.", nullptr,
+                                     missingBelow),
+                                  {m_missingShowBelow});
+    } else if (shown == 0 && !filter.isEmpty()) {
+        m_missingCard->setMessage(tr("No species match \u201C%1\u201D").arg(filter), {}, {m_missingClearFilter});
+    } else {
+        card = false;
+        m_missingCard->clear();
+    }
+    m_missingBody->setCurrentWidget(card ? static_cast<QWidget *>(m_missingCard) : m_missingStack);
+    if (auto *page = qobject_cast<TaxonListPage *>(m_missingPage))
+        page->setPanelSuppressed(card);
+    if (card)
+        m_missingGridNote->hide();
 }
 
 void MainWindow::reassignPhotos(QListView *grid, model::CaptureListModel *model)
@@ -3094,7 +3147,7 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
         if (m_viewInatAction->isChecked())
             m_viewTreeAction->setChecked(true);
         QWidget *tab = m_tabs->currentWidget();
-        if (tab == m_targetsPage || tab == m_untreedPage)
+        if (tab == m_targetsTab || tab == m_untreedPage)
             m_tabs->setCurrentIndex(0);
     }
     for (QAction *a : std::as_const(m_advancedActions))
@@ -3105,7 +3158,7 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
     m_manageCataloguesAction->setVisible(advancedFeatures || server);
     if (m_navRail)   // the catalogue tile: which catalogue, and a way to switch
         m_navRail->setCatalogueVisible(advancedFeatures || server || m_pgConnected.has_value());
-    for (QWidget *page : {static_cast<QWidget *>(m_targetsPage), m_untreedPage}) {
+    for (QWidget *page : {static_cast<QWidget *>(m_targetsTab), m_untreedPage}) {
         if (const int i = m_tabs->indexOf(page); i >= 0)
             m_tabs->setTabVisible(i, advancedFeatures);
     }
@@ -4287,16 +4340,118 @@ CaptureGridPage *MainWindow::wrapGrid(QListView *grid, QAbstractItemModel *model
     page->setAdvanced(m_advancedFeatures);
     connect(page, &CaptureGridPage::thumbSizeChanged, this,
             [this, viewKey](int px) { m_app.settings().setGridThumbSize(viewKey, px); });
-    // One setting for every grid: they all follow.
-    connect(page, &CaptureGridPage::panelShownChanged, this, [this](bool shown) {
-        m_app.settings().setGridPanelShown(shown);
-        for (CaptureGridPage *p : std::as_const(m_gridPages))
-            p->setPanelShown(shown);
-    });
+    // One setting for every grid, and the species lists: they all follow.
+    connect(page, &CaptureGridPage::panelShownChanged, this, &MainWindow::setAllPanelsShown);
     connect(page, &CaptureGridPage::actionRequested, this,
             [this, grid, model](CapturePanel::Action action) { gridAction(grid, model, int(action)); });
     m_gridPages << page;
     return page;
+}
+
+void MainWindow::setAllPanelsShown(bool shown)
+{
+    m_app.settings().setGridPanelShown(shown);
+    for (CaptureGridPage *p : std::as_const(m_gridPages))
+        p->setPanelShown(shown);
+    for (TaxonListPage *p : std::as_const(m_taxonPages))
+        p->setPanelShown(shown);
+}
+
+TaxonListPage *MainWindow::wrapTaxonList(QWidget *content, TreeTabHeader *header, bool withPanel)
+{
+    auto *page = new TaxonListPage(content, header, withPanel ? new TaxonPanel(&m_app.photoCache()) : nullptr, this);
+    page->setPanelShown(m_app.settings().gridPanelShown());
+    connect(page, &TaxonListPage::panelShownChanged, this, &MainWindow::setAllPanelsShown);
+    if (withPanel) {
+        connect(page, &TaxonListPage::actionRequested, this,
+                [this](TaxonPanel::Action action, qint64 id) { taxonAction(int(action), id); });
+        // What the panel shows: the tree's coverage, the life list, and the
+        // reference photo the taxonomy cache knows of.
+        page->setInfoSource([this](qint64 inatId) {
+            TaxonPanel::Info info;
+            info.inatId = inatId;
+            if (const auto it = m_coverage.byTaxon.constFind(inatId); it != m_coverage.byTaxon.constEnd()) {
+                info.name = it->name;
+                info.commonName = it->commonName;
+                info.rank = it->rank;
+                info.status = it->status;
+                info.introduced = it->introduced;
+                info.photoCount = it->captureCount;
+            }
+            const auto photo = m_app.taxonomyStore().taxonPhoto(inatId);
+            if (photo.found) {
+                if (info.name.isEmpty())
+                    info.name = photo.name;
+                if (info.commonName.isEmpty())
+                    info.commonName = photo.commonName;
+                info.photoUrl = photo.photoUrl;
+                info.attribution = photo.attribution;
+            }
+            if (m_lifeListPage) {
+                if (const auto entry = m_lifeListPage->entry(inatId)) {
+                    info.firstOn = entry->firstOn;
+                    info.firstPlace = entry->locality;
+                    info.photoCount = std::max(info.photoCount, entry->photoCount);
+                    if (info.rank.isEmpty())
+                        info.rank = entry->rank;
+                }
+            }
+            return info;
+        });
+    } else {
+        connect(page, &TaxonListPage::actionRequested, this,
+                [this](TaxonPanel::Action action, qint64 id) { untreedAction(int(action), id); });
+    }
+    m_taxonPages << page;
+    return page;
+}
+
+void MainWindow::taxonAction(int action, qint64 inatId)
+{
+    if (inatId <= 0)
+        return;
+    switch (TaxonPanel::Action(action)) {
+    case TaxonPanel::Action::ShowInTree:
+        selectTaxonInTree(inatId);
+        if (m_treeView)
+            m_treeView->setFocus(Qt::OtherFocusReason);
+        break;
+    case TaxonPanel::Action::ShowPhotos:
+        selectTaxonInTree(inatId);
+        switchToTreeTab(m_tabs->widget(0));   // Photos of Tree Selection
+        break;
+    case TaxonPanel::Action::ViewLarger:
+        viewReferencePhoto(inatId);
+        break;
+    case TaxonPanel::Action::OpenInat:
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.inaturalist.org/taxa/%1").arg(inatId)));
+        break;
+    }
+}
+
+void MainWindow::untreedAction(int action, qint64 inatId)
+{
+    switch (TaxonPanel::Action(action)) {
+    case TaxonPanel::Action::ShowInTree:   // Enter: the tab's button (add it to the tree, or reassign)
+        if (m_untreedAddButton->isEnabled())
+            m_untreedAddButton->click();
+        break;
+    case TaxonPanel::Action::ShowPhotos:   // S: over to its photos, beside the list
+        if (m_untreedGrid->isVisible()) {
+            m_untreedGrid->setFocus(Qt::OtherFocusReason);
+            if (!m_untreedGrid->currentIndex().isValid() && m_untreedModel->rowCount() > 0)
+                m_untreedGrid->setCurrentIndex(m_untreedModel->index(0, 0));
+        }
+        break;
+    case TaxonPanel::Action::ViewLarger:
+        if (inatId > 0)
+            viewReferencePhoto(inatId);
+        break;
+    case TaxonPanel::Action::OpenInat:
+        if (inatId > 0)
+            QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.inaturalist.org/taxa/%1").arg(inatId)));
+        break;
+    }
 }
 
 void MainWindow::gridAction(QListView *grid, QAbstractItemModel *model, int action)
@@ -5933,6 +6088,20 @@ void MainWindow::buildCentralWidget()
     // it via m_tabs->widget(0) rather than by name/index lookup.
     // Short names, so all the tabs fit; the full name and what each holds
     // are in its tooltip (labelTreeTab()).
+    // What the tabs' empty cards offer, besides New Reference Tree and Review.
+    m_chooseTreeAction = new QAction(tr("Choose a Reference Tree…"), this);
+    m_chooseTreeAction->setToolTip(tr("Pick one of your reference trees, on the left."));
+    connect(m_chooseTreeAction, &QAction::triggered, this, [this] {
+        if (!m_projectCombo)
+            return;
+        m_projectCombo->setFocus(Qt::OtherFocusReason);
+        m_projectCombo->showPopup();
+    });
+    // Enabled once there's a tree to choose (buildReferenceTreeDock).
+    m_clearTakenWhereAction = new QAction(tr("Clear Taken and Where"), this);
+    m_clearTakenWhereAction->setToolTip(tr("Count every photo again, from any time and place."));
+    connect(m_clearTakenWhereAction, &QAction::triggered, this, [this] { setPhotoFilter({}); });
+
     QWidget *browsePage = buildBrowsePage();
     m_tabs->addTab(browsePage, QString());
     labelTreeTab(browsePage, tr("Photos"), tr("Photos of Tree Selection: the photos of the taxon chosen in the tree"));
@@ -5945,18 +6114,25 @@ void MainWindow::buildCentralWidget()
     m_tabs->addTab(buildMissingPage(), QString());
     labelTreeTab(m_missingPage, tr("Missing"), tr("Unphotographed Taxa: the tree's taxa you haven't photographed yet"));
     m_tabs->addTab(buildLifeListPage(), QString());
-    labelTreeTab(m_lifeListPage, tr("Life List"),
+    labelTreeTab(m_lifeListTab, tr("Life List"),
                  tr("Photographic Life List: every species, by the date of its first photo"));
     m_statisticsPage = new StatisticsPage(m_app, this);
+    m_statisticsPage->setCardActions(m_chooseTreeAction, m_newTreeAction, m_clearTakenWhereAction,
+                                     m_viewReviewAction);
     connect(m_statisticsPage, &StatisticsPage::periodChosen, this, &MainWindow::choosePeriod);
     connect(m_statisticsPage, &StatisticsPage::placeChosen, this, &MainWindow::choosePlace);
     connect(m_statisticsPage, &StatisticsPage::noPlaceChosen, this, &MainWindow::showPhotosWithNoPlace);
     m_tabs->addTab(m_statisticsPage, QString());
     labelTreeTab(m_statisticsPage, tr("Stats"), tr("Statistics: your photos by year, month, trip and place"));
     m_targetsPage = new TargetsPage(m_app, this);
+    m_targetsPage->setCardActions(m_chooseTreeAction, m_newTreeAction);
     connect(m_targetsPage, &TargetsPage::showTaxon, this, [this](qint64 inatId) { selectTaxonInTree(inatId); });
-    m_tabs->addTab(m_targetsPage, QString());
-    labelTreeTab(m_targetsPage, tr("Targets"), tr("Targets: species still to find, and where to look"));
+    m_targetsTab = wrapTaxonList(m_targetsPage, m_targetsPage->header(), true);
+    m_targetsTab->addList(m_targetsPage->list(), TargetsPage::kInatIdRole, TargetsPage::kNameColumn);
+    m_targetsTab->setPanelSuppressed(m_targetsPage->isCardShown());
+    connect(m_targetsPage, &TargetsPage::cardShown, m_targetsTab, &TaxonListPage::setPanelSuppressed);
+    m_tabs->addTab(m_targetsTab, QString());
+    labelTreeTab(m_targetsTab, tr("Targets"), tr("Targets: species still to find, and where to look"));
     m_untreedPage = buildUntreedPage();
     m_tabs->addTab(m_untreedPage, QString());
     labelTreeTab(m_untreedPage, tr("Untreed"),
@@ -6019,11 +6195,11 @@ void MainWindow::buildCentralWidget()
         if (m_refPhotoPage && m_tabs->widget(i) == m_refPhotoPage)
             maybeFetchReferencePhotos();
         // Cheap (a few ms), and catches anything that changed it unannounced.
-        if (m_lifeListPage && m_tabs->widget(i) == m_lifeListPage)
+        if (m_lifeListTab && m_tabs->widget(i) == m_lifeListTab)
             reloadLifeList();
         if (m_statisticsPage && m_tabs->widget(i) == m_statisticsPage)
             m_statisticsPage->reload(currentProjectId(), m_photoFilter);
-        if (m_targetsPage && m_tabs->widget(i) == m_targetsPage)
+        if (m_targetsTab && m_tabs->widget(i) == m_targetsTab)
             m_targetsPage->setProject(currentProjectId());
     });
 
@@ -6321,25 +6497,24 @@ QWidget *MainWindow::buildBestShotsPage()
 
 QWidget *MainWindow::buildMissingPage()
 {
-    m_missingSearch = new QLineEdit(this);
-    m_missingSearch->setPlaceholderText(tr("Filter by common or scientific name…"));
-    m_missingSearch->setClearButtonEnabled(true);
+    m_missingHeader = new TreeTabHeader(tr("Filter by common or scientific name…"), this);
+    m_missingSearch = m_missingHeader->filter();
     connect(m_missingSearch, &QLineEdit::textChanged, this, &MainWindow::updateMissingList);
 
-    m_missingInfra = new QCheckBox(tr("Show subspecies, varieties and hybrids"), this);
-    m_missingInfra->setToolTip(tr("Also list subspecies, varieties, forms and hybrids you haven't photographed, "
-                                  "under their species or genus. Off: species only."));
-    m_missingInfra->setChecked(m_app.settings().missingShowsInfraspecific());
-    connect(m_missingInfra, &QCheckBox::toggled, this, [this](bool on) {
+    m_missingInfra = m_missingHeader->addToggle(
+        tr("Subspecies"),
+        tr("Also list subspecies, varieties, forms and hybrids you haven't photographed, under their species or "
+           "genus. Off: species only."),
+        m_app.settings().missingShowsInfraspecific());
+    connect(m_missingInfra, &QAbstractButton::toggled, this, [this](bool on) {
         m_app.settings().setMissingShowsInfraspecific(on);
         updateMissingList();
     });
-    m_missingCounts = new QLabel(this);
-    m_missingCounts->setObjectName(QStringLiteral("muted"));
-    m_missingAsGrid = new QCheckBox(tr("Photo grid"), this);
-    m_missingAsGrid->setToolTip(tr("Show these taxa as a grid of their iNaturalist reference photos (Fetch Reference "
-                                   "Photos, on the Reference Photos tab, downloads any missing)."));
-    m_missingAsGrid->setChecked(m_app.settings().missingAsGrid());
+    m_missingAsGrid = m_missingHeader->addToggle(
+        tr("Photo grid"),
+        tr("Show these taxa as a grid of their iNaturalist reference photos (Fetch Reference Photos, on the "
+           "Reference Photos tab, downloads any missing)."),
+        m_app.settings().missingAsGrid());
 
     m_missingList = new QTreeWidget(this);
     m_missingList->setHeaderHidden(true);
@@ -6411,7 +6586,7 @@ QWidget *MainWindow::buildMissingPage()
     m_missingStack->addWidget(m_missingGrid);
     m_missingStack->setCurrentWidget(m_missingAsGrid->isChecked() ? static_cast<QWidget *>(m_missingGrid)
                                                                   : m_missingList);
-    connect(m_missingAsGrid, &QCheckBox::toggled, this, [this](bool grid) {
+    connect(m_missingAsGrid, &QAbstractButton::toggled, this, [this](bool grid) {
         m_app.settings().setMissingAsGrid(grid);
         m_missingStack->setCurrentWidget(grid ? static_cast<QWidget *>(m_missingGrid) : m_missingList);
         if (!grid)
@@ -6419,16 +6594,28 @@ QWidget *MainWindow::buildMissingPage()
         updateMissingList();
     });
 
-    m_missingPage = new QWidget(this);
-    auto *layout = new QVBoxLayout(m_missingPage);
-    auto *controls = new QHBoxLayout;
-    controls->addWidget(m_missingSearch, 1);
-    controls->addWidget(m_missingInfra);
-    controls->addWidget(m_missingAsGrid);
-    layout->addLayout(controls);
-    layout->addWidget(m_missingCounts);
+    // With nothing to list: why, and the next step.
+    m_missingCard = new TreeEmptyCard(this);
+    m_missingChooseTree = m_missingCard->addButton(m_chooseTreeAction);
+    m_missingNewTree = m_missingCard->addButton(m_newTreeAction);
+    m_missingShowBelow = m_missingCard->addButton(tr("Show Subspecies"));
+    connect(m_missingShowBelow, &QPushButton::clicked, this, [this] { m_missingInfra->setChecked(true); });
+    m_missingClearFilter = m_missingCard->addButton(tr("Clear Filter"));
+    connect(m_missingClearFilter, &QPushButton::clicked, m_missingSearch, &QLineEdit::clear);
+    m_missingBody = new QStackedWidget(this);
+    m_missingBody->addWidget(m_missingStack);
+    m_missingBody->addWidget(m_missingCard);
+
+    auto *content = new QWidget(this);
+    auto *layout = new QVBoxLayout(content);
+    layout->addWidget(m_missingHeader);
     layout->addWidget(m_missingGridNote);
-    layout->addWidget(m_missingStack, 1);
+    layout->addWidget(m_missingBody, 1);
+
+    TaxonListPage *page = wrapTaxonList(content, m_missingHeader, true);
+    page->addList(m_missingList, Qt::UserRole);
+    page->addList(m_missingGrid, model::ReferencePhotoModel::InatIdRole);
+    m_missingPage = page;
     return m_missingPage;
 }
 
@@ -6451,10 +6638,16 @@ QWidget *MainWindow::buildLifeListPage()
         switchToTreeTab(m_tabs->widget(0));   // Photos of Tree Selection
     });
     connect(m_lifeListPage, &LifeListPage::countChanged, this, [this](int shown) {
-        labelTreeTab(m_lifeListPage, tr("Life List"),
+        labelTreeTab(m_lifeListTab, tr("Life List"),
                      tr("Photographic Life List: every species, by the date of its first photo"), shown);
     });
-    return m_lifeListPage;
+    m_lifeListPage->setCardActions(m_chooseTreeAction, m_newTreeAction, m_clearTakenWhereAction,
+                                   m_viewReviewAction);
+    m_lifeListTab = wrapTaxonList(m_lifeListPage, m_lifeListPage->header(), true);
+    m_lifeListTab->addList(m_lifeListPage->view(), model::LifeListModel::InatIdRole);
+    m_lifeListTab->setPanelSuppressed(m_lifeListPage->isCardShown());
+    connect(m_lifeListPage, &LifeListPage::cardShown, m_lifeListTab, &TaxonListPage::setPanelSuppressed);
+    return m_lifeListTab;
 }
 
 void MainWindow::reloadLifeList()
@@ -6484,10 +6677,10 @@ QWidget *MainWindow::buildUntreedPage()
 {
     m_untreedHeader = new QLabel(this);
     m_untreedHeader->setWordWrap(true);
+    m_untreedHeader->setProperty("keyHint", true);   // muted, under the header
 
-    m_untreedSearch = new QLineEdit(this);
-    m_untreedSearch->setPlaceholderText(tr("Filter by common or scientific name…"));
-    m_untreedSearch->setClearButtonEnabled(true);
+    m_untreedTabHeader = new TreeTabHeader(tr("Filter by common or scientific name…"), this);
+    m_untreedSearch = m_untreedTabHeader->filter();
     connect(m_untreedSearch, &QLineEdit::textChanged, this, &MainWindow::updateUntreedList);
 
     m_untreedMode = new QComboBox(this);
@@ -6496,10 +6689,7 @@ QWidget *MainWindow::buildUntreedPage()
     m_untreedMode->addItem(tr("Identified only to genus or higher"));   // UntreedAboveSpecies
     connect(m_untreedMode, &QComboBox::currentIndexChanged, this, &MainWindow::reloadUntreedTaxa);
 
-    auto *controls = new QHBoxLayout;
-    controls->addWidget(new QLabel(tr("Show:"), this));
-    controls->addWidget(m_untreedMode);
-    controls->addWidget(m_untreedSearch, 1);
+    m_untreedTabHeader->addWidget(m_untreedMode);
 
     m_untreedList = new QTreeWidget(this);
     m_untreedList->setColumnCount(3);
@@ -6553,12 +6743,67 @@ QWidget *MainWindow::buildUntreedPage()
     split->setStretchFactor(0, 2);
     split->setStretchFactor(1, 3);
 
-    auto *page = new QWidget(this);
-    auto *layout = new QVBoxLayout(page);
+    // With nothing to list: why, and the next step.
+    m_untreedCard = new TreeEmptyCard(this);
+    m_untreedChooseTree = m_untreedCard->addButton(m_chooseTreeAction);
+    m_untreedNewTree = m_untreedCard->addButton(m_newTreeAction);
+    m_untreedClearFilter = m_untreedCard->addButton(tr("Clear Filter"));
+    connect(m_untreedClearFilter, &QPushButton::clicked, m_untreedSearch, &QLineEdit::clear);
+    m_untreedBody = new QStackedWidget(this);
+    m_untreedBody->addWidget(split);
+    m_untreedBody->addWidget(m_untreedCard);
+
+    auto *content = new QWidget(this);
+    auto *layout = new QVBoxLayout(content);
+    layout->addWidget(m_untreedTabHeader);
     layout->addWidget(m_untreedHeader);
-    layout->addLayout(controls);
-    layout->addWidget(split, 1);
+    layout->addWidget(m_untreedBody, 1);
+    // The names' keys, without a species panel: the photos have theirs.
+    TaxonListPage *page = wrapTaxonList(content, m_untreedTabHeader, false);
+    page->addList(m_untreedList, Qt::UserRole);
     return page;   // populated by refreshCoverage() -> reloadUntreedTaxa()
+}
+
+void MainWindow::updateUntreedCard()
+{
+    if (!m_untreedCard)
+        return;
+    const int mode = m_untreedMode->currentIndex();
+    const QString filter = m_untreedSearch->text().trimmed();
+    bool card = true;
+    if (mode == UntreedNotInSelectedTree && currentProjectId() <= 0) {
+        m_untreedCard->setMessage(tr("Choose a reference tree"),
+                                  tr("This lists the photographed taxa that the tree chosen on the left doesn't "
+                                     "have."),
+                                  {m_untreedChooseTree, m_untreedNewTree});
+    } else if (m_untreedTaxa.isEmpty()) {
+        switch (mode) {
+        case UntreedNotInSelectedTree:
+            m_untreedCard->setMessage(tr("Everything's in this tree"),
+                                      tr("Every taxon you've photographed is in the selected reference tree."));
+            break;
+        case UntreedAboveSpecies:
+            m_untreedCard->setMessage(tr("Every photo is identified to species"),
+                                      tr("None of your photos is identified only to a genus, family or higher."));
+            break;
+        default:
+            m_untreedCard->setMessage(tr("Every photo is in a tree"),
+                                      tr("Every taxon you've photographed is in one of your reference trees."));
+            break;
+        }
+    } else if (m_untreedList->topLevelItemCount() == 0 && !filter.isEmpty()) {
+        m_untreedCard->setMessage(tr("No taxa match \u201C%1\u201D").arg(filter), {}, {m_untreedClearFilter});
+    } else {
+        card = false;
+        m_untreedCard->clear();
+    }
+    m_untreedBody->setCurrentWidget(card ? m_untreedCard : m_untreedBody->widget(0));
+    m_untreedHeader->setVisible(!card);
+    const int shown = m_untreedList->topLevelItemCount();
+    m_untreedTabHeader->setCount(shown == 0 ? tr("No taxa") : tr("%n taxa", nullptr, shown),
+                                 shown < m_untreedTaxa.size()
+                                     ? tr("\u00B7 %1 hidden").arg(m_untreedTaxa.size() - shown)
+                                     : QString());
 }
 
 void MainWindow::reloadUntreedTaxa()
@@ -6624,7 +6869,7 @@ void MainWindow::reloadUntreedTaxa()
     }
 
     if (m_tabs)
-        labelTreeTab(m_untreedHeader->parentWidget(), shortBase, base, int(m_untreedTaxa.size()));
+        labelTreeTab(m_untreedPage, shortBase, base, int(m_untreedTaxa.size()));
 
     updateUntreedList();
 }
@@ -6668,6 +6913,7 @@ void MainWindow::updateUntreedList()
         m_untreedList->setSortingEnabled(true);
     }
     updateUntreedGridScope();
+    updateUntreedCard();
 }
 
 void MainWindow::updateUntreedGridScope()

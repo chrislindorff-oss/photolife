@@ -1,5 +1,8 @@
 #include "ui/StatisticsPage.h"
 
+#include "ui/TreeEmptyCard.h"
+#include "ui/TreeTabHeader.h"
+
 #include "app/Application.h"
 #include "coverage/LifeList.h"
 #include "coverage/PhotoStats.h"
@@ -20,6 +23,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QScrollArea>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -284,9 +288,42 @@ StatisticsPage::StatisticsPage(Application &app, QWidget *parent) : QWidget(pare
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidget(content);
+    m_header = new TreeTabHeader(QString(), this);   // no filter box
+    m_card = new TreeEmptyCard(this);
+    m_body = new QStackedWidget(this);
+    m_body->addWidget(scroll);
+    m_body->addWidget(m_card);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(scroll);
+    auto *headerRow = new QHBoxLayout;
+    headerRow->setContentsMargins(9, 9, 9, 0);   // in line with the other tabs' headers
+    headerRow->addWidget(m_header);
+    layout->addLayout(headerRow);
+    layout->addWidget(m_body, 1);
+}
+
+void StatisticsPage::setCardActions(QAction *chooseTree, QAction *newTree, QAction *clearTakenWhere,
+                                    QAction *openReview)
+{
+    m_chooseTree = chooseTree ? m_card->addButton(chooseTree) : nullptr;
+    m_newTree = newTree ? m_card->addButton(newTree) : nullptr;
+    m_clearTakenWhere = clearTakenWhere ? m_card->addButton(clearTakenWhere) : nullptr;
+    m_openReview = openReview ? m_card->addButton(openReview) : nullptr;
+}
+
+bool StatisticsPage::isCardShown() const
+{
+    return m_body->currentWidget() == m_card;
+}
+
+void StatisticsPage::showCard(const QString &title, const QString &text, const QList<QPushButton *> &buttons)
+{
+    QList<QPushButton *> shown;
+    for (QPushButton *b : buttons)
+        if (b)
+            shown << b;
+    m_card->setMessage(title, text, shown);
+    m_body->setCurrentWidget(m_card);
 }
 
 void StatisticsPage::activated(QTreeWidgetItem *item)
@@ -416,16 +453,32 @@ void StatisticsPage::reload(int projectId, const coverage::PhotoFilter &filter)
         m_placeTable->addTopLevelItem(item);
     }
 
+    m_body->setCurrentWidget(m_body->widget(0));
+    m_card->clear();
     if (!open) {
-        m_summary->setText(tr("Select a reference tree."));
+        m_header->setCount(tr("No statistics"));
+        showCard(tr("Choose a reference tree"),
+                 tr("Statistics count a tree's species and photos by year, month and place."),
+                 {m_chooseTree, m_newTree});
+        m_summary->clear();
         return;
     }
     if (sightings.isEmpty()) {
-        m_summary->setText(filter.isEmpty()
-                               ? tr("Nothing in this tree photographed yet.")
-                               : tr("Nothing in this tree photographed in %1.").arg(filter.describe().toHtmlEscaped()));
+        m_header->setCount(tr("No photos"));
+        m_summary->clear();
+        if (filter.isEmpty())
+            showCard(tr("Nothing photographed yet"),
+                     tr("None of this tree's species has a photo matched to it yet. Review Unmatched is where "
+                        "photos get their species."),
+                     {m_openReview});
+        else
+            showCard(tr("Nothing photographed in %1").arg(filter.describe()),
+                     tr("Taken and Where, above the reference tree, leave out every photo of its species."),
+                     {m_clearTakenWhere});
         return;
     }
+    m_header->setCount(tr("%n species", nullptr, totals.species),
+                       tr("\u00B7 %n photo(s)", nullptr, totals.photos));
     int best = 0, bestYear = 0;
     for (const coverage::YearCount &y : years) {
         if (y.species > best) {
@@ -433,16 +486,20 @@ void StatisticsPage::reload(int projectId, const coverage::PhotoFilter &filter)
             bestYear = y.year;
         }
     }
-    QString text = tr("<b>%n species</b>", nullptr, totals.species) + tr(" in %n photo(s)", nullptr, totals.photos);
+    // The header has how many; this, the rest.
+    QStringList parts;
     if (!filter.isEmpty())
-        text += tr(" from %1").arg(filter.describe().toHtmlEscaped());
+        parts << tr("From %1").arg(filter.describe().toHtmlEscaped());
     if (!years.isEmpty())
-        text += tr(", over %n year(s)", nullptr, years.last().year - years.first().year + 1);
+        parts << tr("over %n year(s)", nullptr, years.last().year - years.first().year + 1);
     if (years.size() > 1 && bestYear > 0)
-        text += tr("; the most species in a year was %n, in %1", nullptr, best).arg(bestYear);
+        parts << tr("the most species in a year was %n, in %1", nullptr, best).arg(bestYear);
     if (filter.isEmpty())
-        text += tr("; %n new so far this year", nullptr, perYear.value(today.year()));
-    m_summary->setText(text + QLatin1Char('.'));
+        parts << tr("%n new so far this year", nullptr, perYear.value(today.year()));
+    QString text = parts.join(QStringLiteral("; "));
+    if (!text.isEmpty())
+        text[0] = text.at(0).toUpper();
+    m_summary->setText(text.isEmpty() ? QString() : text + QLatin1Char('.'));
 }
 
 } // namespace pl

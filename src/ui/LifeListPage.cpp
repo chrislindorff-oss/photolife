@@ -1,5 +1,8 @@
 #include "ui/LifeListPage.h"
 
+#include "ui/TreeEmptyCard.h"
+#include "ui/TreeTabHeader.h"
+
 #include <QCoreApplication>
 
 #include "app/Application.h"
@@ -41,6 +44,8 @@
 #include <QMessageBox>
 #include <QScrollBar>
 #include <QSortFilterProxyModel>
+#include <QStackedWidget>
+#include <QPushButton>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QToolButton>
@@ -55,22 +60,26 @@ LifeListPage::LifeListPage(Application &app, Hooks hooks, QWidget *parent)
     : QWidget(parent), m_app(app), m_hooks(std::move(hooks))
 {
     using LL = model::LifeListModel;
-    m_search = new QLineEdit(this);
-    m_search->setPlaceholderText(tr("Filter by common or scientific name, or place…"));
-    m_search->setClearButtonEnabled(true);
+    m_header = new TreeTabHeader(tr("Filter by common or scientific name, or place…"), this);
+    m_search = m_header->filter();
 
-    m_infra = new QCheckBox(tr("Show subspecies, varieties and hybrids"), this);
-    m_infra->setToolTip(tr("Also number subspecies, varieties, forms and hybrids as entries of their own. "
-                                   "Off: species only (a photo of a subspecies still counts for its species)."));
-    m_infra->setChecked(m_app.settings().lifeListShowsInfraspecific());
-    connect(m_infra, &QCheckBox::toggled, this, [this](bool on) {
+    // The chips: Only new (with Taken or Where), Subspecies, Thumbnails.
+    m_onlyNew = m_header->addToggle(tr("Only new"), tr("Only the species photographed for the first time ever in "
+                                                       "these photos."),
+                                    false);
+    m_onlyNew->hide();
+    connect(m_onlyNew, &QAbstractButton::toggled, this, [this] { showEntries(); });
+    m_infra = m_header->addToggle(tr("Subspecies"),
+                                  tr("Also number subspecies, varieties, forms and hybrids as entries of their own. "
+                                     "Off: species only (a photo of a subspecies still counts for its species)."),
+                                  m_app.settings().lifeListShowsInfraspecific());
+    connect(m_infra, &QAbstractButton::toggled, this, [this](bool on) {
         m_app.settings().setLifeListShowsInfraspecific(on);
         showEntries();
     });
-    m_thumbs = new QCheckBox(tr("Thumbnails"), this);
-    m_thumbs->setToolTip(tr("Show each entry's first photo. Double-click or right-click one to see it full "
-                                    "screen."));
-    m_thumbs->setChecked(m_app.settings().lifeListThumbnails());
+    m_thumbs = m_header->addToggle(tr("Thumbnails"), tr("Show each entry's first photo. Double-click or right-click "
+                                                        "one to see it full screen."),
+                                   m_app.settings().lifeListThumbnails());
 
     // Taken and Where above the reference tree narrow the list: say so.
     m_filterNote = new QLabel(this);
@@ -78,10 +87,6 @@ LifeListPage::LifeListPage(Application &app, Hooks hooks, QWidget *parent)
     m_filterNote->setWordWrap(true);
     m_filterNote->setTextFormat(Qt::RichText);
     m_filterNote->hide();
-    m_onlyNew = new QCheckBox(tr("Only new to my list"), this);
-    m_onlyNew->setToolTip(tr("Only the species photographed for the first time ever in these photos."));
-    m_onlyNew->hide();
-    connect(m_onlyNew, &QCheckBox::toggled, this, [this] { showEntries(); });
     m_shareButton = new QToolButton(this);
     m_shareButton->setText(tr("Share…"));
     m_shareButton->setPopupMode(QToolButton::InstantPopup);
@@ -149,8 +154,8 @@ LifeListPage::LifeListPage(Application &app, Hooks hooks, QWidget *parent)
     QAction *photoAction = m_columnsMenu->addAction(tr("Photo (thumbnails)"));
     photoAction->setCheckable(true);
     photoAction->setChecked(m_thumbs->isChecked());
-    connect(photoAction, &QAction::toggled, m_thumbs, &QCheckBox::setChecked);
-    connect(m_thumbs, &QCheckBox::toggled, this, [this, applyThumbnails, photoAction](bool on) {
+    connect(photoAction, &QAction::toggled, m_thumbs, &QAbstractButton::setChecked);
+    connect(m_thumbs, &QAbstractButton::toggled, this, [this, applyThumbnails, photoAction](bool on) {
         m_app.settings().setLifeListThumbnails(on);
         applyThumbnails(on);
         photoAction->setChecked(on);
@@ -207,18 +212,93 @@ LifeListPage::LifeListPage(Application &app, Hooks hooks, QWidget *parent)
         menu.exec(m_view->viewport()->mapToGlobal(pos));
     });
 
+
+    // With nothing to list: why, and the next step.
+    m_card = new TreeEmptyCard(this);
+    m_clearSearch = m_card->addButton(tr("Clear Filter"));
+    connect(m_clearSearch, &QPushButton::clicked, m_search, &QLineEdit::clear);
+    m_showAll = m_card->addButton(tr("Show All"));
+    connect(m_showAll, &QPushButton::clicked, this, [this] { m_onlyNew->setChecked(false); });
+    m_body = new QStackedWidget(this);
+    m_body->addWidget(m_view);
+    m_body->addWidget(m_card);
+    connect(m_search, &QLineEdit::textChanged, this, [this] { updateCard(); });
+
     auto *layout = new QVBoxLayout(this);
-    auto *controls = new QHBoxLayout;
-    controls->addWidget(m_onlyNew);
-    controls->addWidget(m_search, 1);
-    controls->addWidget(m_infra);
-    controls->addWidget(m_thumbs);
-    controls->addWidget(m_columnsButton);
-    controls->addWidget(m_shareButton);
     layout->addWidget(m_filterNote);
-    layout->addLayout(controls);
-    layout->addWidget(m_counts);
-    layout->addWidget(m_view, 1);
+    layout->addWidget(m_header);
+    // Under it: since when, then Columns… and Share….
+    m_details = new QWidget(this);
+    auto *details = new QHBoxLayout(m_details);
+    details->setContentsMargins(0, 0, 0, 0);
+    m_counts->setMinimumWidth(1);   // it wraps: never what makes the window wider
+    details->addWidget(m_counts, 1);
+    details->addWidget(m_columnsButton);
+    details->addWidget(m_shareButton);
+    layout->addWidget(m_details);
+    layout->addWidget(m_body, 1);
+}
+
+std::optional<coverage::LifeListEntry> LifeListPage::entry(qint64 inatId) const
+{
+    for (const coverage::LifeListEntry &e : m_all) {
+        if (e.inatId == inatId)
+            return e;
+    }
+    return std::nullopt;
+}
+
+void LifeListPage::setCardActions(QAction *chooseTree, QAction *newTree, QAction *clearTakenWhere,
+                                  QAction *openReview)
+{
+    m_chooseTree = chooseTree ? m_card->addButton(chooseTree) : nullptr;
+    m_newTree = newTree ? m_card->addButton(newTree) : nullptr;
+    m_clearTakenWhere = clearTakenWhere ? m_card->addButton(clearTakenWhere) : nullptr;
+    m_openReview = openReview ? m_card->addButton(openReview) : nullptr;
+    updateCard();
+}
+
+bool LifeListPage::isCardShown() const
+{
+    return m_body->currentWidget() == m_card;
+}
+
+void LifeListPage::updateCard()
+{
+    const QString search = m_search->text().trimmed();
+    const auto only = [](QPushButton *b) { return b ? QList<QPushButton *>{b} : QList<QPushButton *>{}; };
+    bool card = true;
+    if (m_projectId <= 0) {
+        QList<QPushButton *> buttons = only(m_chooseTree);
+        buttons += only(m_newTree);
+        m_card->setMessage(tr("Choose a reference tree"),
+                           tr("The life list numbers a tree's species by the date of your first photo of each."),
+                           buttons);
+    } else if (m_shownCount == 0 && !m_filter.isEmpty() && m_onlyNew->isChecked()) {
+        m_card->setMessage(tr("Nothing new to your list"),
+                           tr("None of the species photographed in %1 were photographed for the first time there.")
+                               .arg(m_filter.describe().toHtmlEscaped()),
+                           {m_showAll});
+    } else if (m_shownCount == 0 && !m_filter.isEmpty()) {
+        m_card->setMessage(tr("Nothing photographed in %1").arg(m_filter.describe()),
+                           tr("Taken and Where, above the reference tree, leave out every photo of its species."),
+                           only(m_clearTakenWhere));
+    } else if (m_shownCount == 0) {
+        m_card->setMessage(tr("Nothing photographed yet"),
+                           tr("None of this tree's species has a photo matched to it yet. Review Unmatched is where "
+                              "photos get their species."),
+                           only(m_openReview));
+    } else if (!search.isEmpty() && m_proxy->rowCount() == 0) {
+        m_card->setMessage(tr("No species match \u201C%1\u201D").arg(search), {}, {m_clearSearch});
+    } else {
+        card = false;
+        m_card->clear();
+    }
+    const bool was = isCardShown();
+    m_body->setCurrentWidget(card ? static_cast<QWidget *>(m_card) : m_view);
+    m_details->setVisible(!card);
+    if (was != card)
+        emit cardShown(card);
 }
 
 void LifeListPage::readCameras()
@@ -372,33 +452,35 @@ void LifeListPage::showEntries()
             first = e.firstOn;
         latest = e.firstOn;
     }
-    m_infra->setText(tr("Show subspecies, varieties and hybrids (%1)").arg(belowTotal));
+    m_infra->setText(belowTotal > 0 ? tr("Subspecies (%1)").arg(belowTotal) : tr("Subspecies"));
     m_infra->setEnabled(belowTotal > 0 || showBelow);
 
+    // The header: how many; the line under it: since when.
+    if (shown.isEmpty())
+        m_header->setCount(tr("No species"));
+    else
+        m_header->setCount(tr("%n species photographed", nullptr, species),
+                           showBelow && below > 0
+                               ? tr("\u00B7 %n below species", nullptr, below)
+                               : QString());
     QString text;
-    if (shown.isEmpty()) {
-        text = m_projectId > 0 ? tr("Nothing in this tree photographed yet.") : tr("Select a reference tree.");
-    } else {
-        text = species == 1 ? tr("1 species photographed") : tr("%1 species photographed").arg(species);
-        if (showBelow)
-            text += below == 1 ? tr(", and 1 subspecies, variety or hybrid")
-                               : tr(", and %1 subspecies, varieties and hybrids").arg(below);
+    if (!shown.isEmpty()) {
         if (!first.isEmpty())
-            text += first == latest ? tr(" — the first on %1.").arg(model::LifeListModel::dateText(first))
-                                    : tr(" — the first on %1, the latest new one on %2.")
-                                          .arg(model::LifeListModel::dateText(first),
-                                               model::LifeListModel::dateText(latest));
-        else
-            text += QLatin1Char('.');
+            text = first == latest ? tr("The first on %1.").arg(model::LifeListModel::dateText(first))
+                                   : tr("The first on %1, the latest new one on %2.")
+                                         .arg(model::LifeListModel::dateText(first),
+                                              model::LifeListModel::dateText(latest));
         if (undated > 0)
-            text += undated == 1 ? tr(" 1 has no usable date, so comes last.")
-                                 : tr(" %1 have no usable date, so come last.").arg(undated);
+            text += (text.isEmpty() ? QString() : QStringLiteral(" "))
+                    + (undated == 1 ? tr("1 has no usable date, so comes last.")
+                                    : tr("%1 have no usable date, so come last.").arg(undated));
         if (!filter.isEmpty() && !m_onlyNew->isChecked())
-            text += QLatin1Char(' ') + tr("%n of them new to your list.", nullptr, newInPeriod);
+            text += (text.isEmpty() ? QString() : QStringLiteral(" "))
+                    + tr("%n of them new to your list.", nullptr, newInPeriod);
     }
-    if (shown.isEmpty() && !filter.isEmpty() && m_projectId > 0)
-        text = tr("Nothing in this tree photographed in %1.").arg(filter.describe());
     m_counts->setText(text);
+    m_shownCount = int(shown.size());
+    updateCard();
 
     emit countChanged(int(shown.size()));
 }

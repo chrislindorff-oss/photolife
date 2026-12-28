@@ -26,6 +26,7 @@
 #include <functional>
 #include <optional>
 
+class QAbstractButton;
 class QCheckBox;
 class QLabel;
 class QLineEdit;
@@ -61,6 +62,9 @@ class NavRail;
 class AppearanceDialog;
 class KeysDialog;
 class CaptureGridPage;
+class TaxonListPage;
+class TreeEmptyCard;
+class TreeTabHeader;
 class ReviewChangesDialog;
 class ServerStatusDialog;
 
@@ -532,6 +536,19 @@ private:
     // A panel button or a grid's key (CapturePanel::Action), on the grid's selection.
     void gridAction(QListView *grid, QAbstractItemModel *model, int action);
     void uploadSelection(QListView *grid);
+    // The Reference Tree tabs' species lists: the list beside the taxon
+    // panel (`withPanel`), and its keys; panel shown or hidden as one with
+    // the photo grids'.
+    QList<TaxonListPage *> m_taxonPages;
+    TaxonListPage *wrapTaxonList(QWidget *content, TreeTabHeader *header, bool withPanel);
+    void taxonAction(int action, qint64 inatId);
+    void untreedAction(int action, qint64 inatId);
+    void setAllPanelsShown(bool shown);
+    // Missing's card: no tree, nothing missing, or the filter hides it all.
+    void updateMissingCard(int missingSpecies, int missingBelow, bool showBelow, int shown);
+    void updateUntreedCard();
+    QAction *m_chooseTreeAction = nullptr;        // the empty cards' Choose a Reference Tree…
+    QAction *m_clearTakenWhereAction = nullptr;   // ...and Clear Taken and Where
     QLabel *m_emptyHint = nullptr;    // the Library's empty card: why
     QLabel *m_emptyTitle = nullptr;
     QPushButton *m_emptyAddButton = nullptr;
@@ -581,10 +598,16 @@ private:
     QLabel *m_bestShotHeader = nullptr;
     QTreeWidget *m_missingList = nullptr;
     QLineEdit *m_missingSearch = nullptr;
-    QCheckBox *m_missingInfra = nullptr;   // show subspecies, varieties and forms
-    QLabel *m_missingCounts = nullptr;
+    QAbstractButton *m_missingInfra = nullptr;   // show subspecies, varieties and forms
     // ...and the same taxa as a grid of their reference photos.
-    QCheckBox *m_missingAsGrid = nullptr;
+    QAbstractButton *m_missingAsGrid = nullptr;
+    TreeTabHeader *m_missingHeader = nullptr;
+    QStackedWidget *m_missingBody = nullptr;   // the list or grid, or the card
+    TreeEmptyCard *m_missingCard = nullptr;
+    QPushButton *m_missingClearFilter = nullptr;
+    QPushButton *m_missingShowBelow = nullptr;
+    QPushButton *m_missingChooseTree = nullptr;
+    QPushButton *m_missingNewTree = nullptr;
     QStackedWidget *m_missingStack = nullptr;
     QListView *m_missingGrid = nullptr;
     QLabel *m_missingGridNote = nullptr;
@@ -592,8 +615,10 @@ private:
     QWidget *m_missingPage = nullptr;
 
     LifeListPage *m_lifeListPage = nullptr;
+    TaxonListPage *m_lifeListTab = nullptr;   // the Life List beside the panel: the tab
     StatisticsPage *m_statisticsPage = nullptr;
     TargetsPage *m_targetsPage = nullptr;
+    TaxonListPage *m_targetsTab = nullptr;
 
     QList<catalogue::UntreedTaxon> m_untreedTaxa;   // last reloadUntreedTaxa() result
     QTreeWidget *m_untreedList = nullptr;
@@ -601,7 +626,13 @@ private:
     // Index = UntreedMode (see MainWindow.cpp): not in any tree / not in the
     // selected tree / identified only to genus or higher.
     QComboBox *m_untreedMode = nullptr;
-    QLabel *m_untreedHeader = nullptr;
+    QLabel *m_untreedHeader = nullptr;   // what the mode lists (a muted line)
+    TreeTabHeader *m_untreedTabHeader = nullptr;
+    QStackedWidget *m_untreedBody = nullptr;   // the list and photos, or the card
+    TreeEmptyCard *m_untreedCard = nullptr;
+    QPushButton *m_untreedClearFilter = nullptr;
+    QPushButton *m_untreedChooseTree = nullptr;
+    QPushButton *m_untreedNewTree = nullptr;
     QPushButton *m_untreedAddButton = nullptr;
     model::CaptureListModel *m_untreedModel = nullptr;
     QListView *m_untreedGrid = nullptr;

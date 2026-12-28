@@ -10,9 +10,13 @@
 #include <QWidget>
 
 #include <functional>
+#include <optional>
 
-class QCheckBox;
+class QAbstractButton;
+class QAction;
 class QComboBox;
+class QPushButton;
+class QStackedWidget;
 class QLabel;
 class QLineEdit;
 class QMenu;
@@ -28,6 +32,8 @@ class Application;
 namespace model {
 class LifeListModel;
 }
+class TreeEmptyCard;
+class TreeTabHeader;
 
 // The Photographic Life List tab: a reference tree's species in the order
 // they were first photographed, numbered, with a filter, the subspecies
@@ -55,13 +61,24 @@ public:
     // tree's Taken and Where), only its photos count: a year's list, a trip's.
     void reload(int projectId, const QString &treeName = QString(), const coverage::PhotoFilter &filter = {});
 
+    TreeTabHeader *header() const { return m_header; }
+    QTreeView *view() const { return m_view; }
+    // The species' entry (all time), when it's on the list.
+    std::optional<coverage::LifeListEntry> entry(qint64 inatId) const;
+    // The window's actions the empty card offers: choosing or making a
+    // tree, clearing Taken and Where, and Review.
+    void setCardActions(QAction *chooseTree, QAction *newTree, QAction *clearTakenWhere, QAction *openReview);
+    bool isCardShown() const;
+
 signals:
     void statusMessage(const QString &text, int timeoutMs);   // empty text: clear it
     void showTaxonPhotos(qint64 inatId);                      // Show All Photos of This Taxon
     void countChanged(int shown);                             // entries listed, for the tab's title
+    void cardShown(bool shown);                               // the empty card, or the list
 
 private:
     void showEntries();   // numbers what reload() read and lists it (the subspecies toggle)
+    void updateCard();
     // Share: the entries listed, as a web page or a PDF.
     void share(bool pdf);
     void openPhoto(const QModelIndex &proxyIndex);
@@ -76,11 +93,22 @@ private:
     QString m_treeName;
     coverage::PhotoFilter m_filter;   // the reference tree's Taken and Where
     QLabel *m_filterNote = nullptr;   // what the filter is, while there is one
-    QCheckBox *m_onlyNew = nullptr;   // with a filter: only species first photographed in it
+    QAbstractButton *m_onlyNew = nullptr;   // with a filter: only species first photographed in it
     QToolButton *m_shareButton = nullptr;
     QLineEdit *m_search = nullptr;
-    QCheckBox *m_infra = nullptr;     // subspecies, varieties and hybrids as entries
-    QCheckBox *m_thumbs = nullptr;    // each entry's first photo
+    QAbstractButton *m_infra = nullptr;     // subspecies, varieties and hybrids as entries
+    QAbstractButton *m_thumbs = nullptr;    // each entry's first photo
+    TreeTabHeader *m_header = nullptr;
+    QWidget *m_details = nullptr;       // since when, Columns…, Share…
+    QStackedWidget *m_body = nullptr;   // the list, or the card
+    TreeEmptyCard *m_card = nullptr;
+    QPushButton *m_clearSearch = nullptr;
+    QPushButton *m_showAll = nullptr;   // Only new off
+    QPushButton *m_chooseTree = nullptr;
+    QPushButton *m_newTree = nullptr;
+    QPushButton *m_clearTakenWhere = nullptr;
+    QPushButton *m_openReview = nullptr;
+    int m_shownCount = 0;
     QToolButton *m_columnsButton = nullptr;   // Columns…: which columns show
     QMenu *m_columnsMenu = nullptr;
     // Camera and Focal length: the first photos' EXIF, read a chunk at a time.
