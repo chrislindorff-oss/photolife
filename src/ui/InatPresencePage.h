@@ -1,11 +1,10 @@
 #pragma once
 
-#include <QWidget>
+#include "ui/InatTabPage.h"
 
 #include <functional>
 
-class QCheckBox;
-class QLabel;
+class QAbstractButton;
 class QPushButton;
 class QToolButton;
 class QTreeWidget;
@@ -15,6 +14,7 @@ namespace pl {
 
 class Application;
 class InatAccountBar;
+class InatObservationPanel;
 namespace inat {
 class PresenceCheck;
 }
@@ -24,8 +24,9 @@ class PresenceCheck;
 // PhotoLife -- by comparing them with the details of their observations
 // (inat::PresenceCheck). High matches are marked on iNaturalist; the rest
 // are listed here, by confidence and observation, for a yes or no. Only
-// reads from iNaturalist.
-class InatPresencePage : public QWidget
+// reads from iNaturalist. The photo selected and the observation it may be
+// are in the panel beside the list.
+class InatPresencePage : public InatTabPage
 {
     Q_OBJECT
 
@@ -36,10 +37,13 @@ public:
     // offer to start editing).
     void setEditGuard(std::function<bool()> canEdit) { m_canEdit = std::move(canEdit); }
     void reload();
+    int toCheckCount() const { return m_toCheckCount; }
 
 signals:
     // Photos marked on iNaturalist or not: the To upload lists change.
     void changed();
+    // How many matches wait for a yes or no (the tab shows it).
+    void toCheckChanged(int matches);
 
 private:
     void check();
@@ -52,16 +56,24 @@ private:
     void openSelected();
     void undoLastCheck();
     void updateButtons();
+    void updatePanel();
+    void updateCard();
+    void applyFilter();
     bool canEdit();
 
     Application &m_app;
     InatAccountBar &m_account;
     inat::PresenceCheck *m_check = nullptr;
     QPushButton *m_checkButton = nullptr;
-    QCheckBox *m_rereadAll = nullptr;
-    QLabel *m_status = nullptr;
+    QAbstractButton *m_rereadAll = nullptr;
     QToolButton *m_toCheck = nullptr;
     QToolButton *m_autoMarked = nullptr;
+    InatObservationPanel *m_panel = nullptr;
+    QPushButton *m_cardAccount = nullptr;
+    QPushButton *m_cardCheck = nullptr;
+    QPushButton *m_cardClear = nullptr;
+    int m_itemCount = 0;
+    int m_toCheckCount = 0;   // photos listed under the chip chosen
     QTreeWidget *m_tree = nullptr;
     QPushButton *m_yes = nullptr;
     QPushButton *m_no = nullptr;

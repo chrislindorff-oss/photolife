@@ -147,6 +147,9 @@ InatToolsView::InatToolsView(Application &app, QWidget *parent)
     connect(m_tabs, &QTabWidget::currentChanged, this, &InatToolsView::currentToolChanged);
     connect(m_uploadPage, &InatUploadPage::waitingChanged, this,
             [this](int n) { setTabCount(m_uploadPage, n); });
+    connect(m_presencePage, &InatPresencePage::toCheckChanged, this,
+            [this](int n) { setTabCount(m_presencePage, n); });
+    setTabCount(m_presencePage, m_presencePage->toCheckCount());
     for (InatTabPage *page : pages()) {
         connect(page, &InatTabPage::panelShownChanged, this, &InatToolsView::panelShownChanged);
         // A dot on the tab while it asks iNaturalist something.

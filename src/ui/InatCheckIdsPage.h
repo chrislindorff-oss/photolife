@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/InatTabPage.h"
+
 #include "inat/IdentificationCheck.h"
 
 #include <QHash>
@@ -7,7 +9,7 @@
 #include <QPair>
 #include <QWidget>
 
-class QCheckBox;
+class QAbstractButton;
 class QLabel;
 class QPushButton;
 class QTreeWidget;
@@ -17,14 +19,16 @@ namespace pl {
 
 class Application;
 class InatAccountBar;
+class InatObservationPanel;
 
 // Check Identifications: the observations your photos went up as (or came
 // down from), set against what the iNaturalist community has made of them
 // since -- narrowed down to a species, taken up a level, or changed. Each can
 // take iNaturalist's name (the photos here get it, as Match with iNat
 // Observation gives it), or keep yours, which is remembered until the
-// community's name changes again. Only reads from iNaturalist.
-class InatCheckIdsPage : public QWidget
+// community's name changes again. Only reads from iNaturalist. The
+// observation selected is in the panel beside the list.
+class InatCheckIdsPage : public InatTabPage
 {
     Q_OBJECT
 
@@ -47,13 +51,20 @@ private:
     void keepSelected();
     void openSelected();
     QList<QTreeWidgetItem *> selectedRows() const;
+    void updatePanel();
+    void updateCard();
+    void applyFilter();
     static QString keptKey(qint64 observationId, qint64 taxonId);
 
     Application &m_app;
     InatAccountBar &m_account;
     QPushButton *m_check = nullptr;
-    QCheckBox *m_differencesOnly = nullptr;
-    QLabel *m_status = nullptr;
+    QAbstractButton *m_differencesOnly = nullptr;
+    InatObservationPanel *m_panel = nullptr;
+    QPushButton *m_cardCheck = nullptr;
+    QPushButton *m_cardShowAll = nullptr;
+    QPushButton *m_cardClear = nullptr;
+    int m_differ = 0, m_hiddenKept = 0, m_gone = 0;
     QTreeWidget *m_tree = nullptr;
     QPushButton *m_use = nullptr;
     QPushButton *m_keep = nullptr;
