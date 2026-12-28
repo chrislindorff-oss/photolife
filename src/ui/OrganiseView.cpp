@@ -2364,7 +2364,8 @@ void OrganiseView::showStage(organise::Stage stage)
 
 QList<KeySection> OrganiseView::keySections() const
 {
-    return organiseKeySections(m_advanced);
+    return organiseKeySections(m_advanced)
+           + QList<KeySection>{{tr("In Compare Side by Side"), CompareViewer::keys()}};
 }
 
 void OrganiseView::showKeys()

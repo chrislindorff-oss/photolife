@@ -177,6 +177,11 @@ void ImageViewer::setShared(Settings *settings, thumb::ThumbnailCache *thumbnail
     g_thumbnails = thumbnails;
 }
 
+Settings *ImageViewer::sharedSettings()
+{
+    return g_settings;
+}
+
 ImageViewer::ImageViewer(QWidget *parent)
     : QDialog(parent)
 {

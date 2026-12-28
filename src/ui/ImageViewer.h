@@ -98,6 +98,7 @@ public:
     // where it gets thumbnails from (set once, at start-up). Without
     // settings nothing is remembered; without thumbnails there's no strip.
     static void setShared(Settings *settings, thumb::ThumbnailCache *thumbnails);
+    static Settings *sharedSettings();
     void setThumbnails(thumb::ThumbnailCache *thumbnails);
 
     // The details panel at the right (P), shown in the photo grids too.

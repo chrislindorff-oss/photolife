@@ -9,6 +9,7 @@
 #include <QVector>
 
 class QLabel;
+class QToolButton;
 
 namespace pl {
 
@@ -38,6 +39,13 @@ public:
     QPointF spot() const { return m_spot; }
     void setView(bool fit, double scale, QPointF spot);
 
+    // Compare's keys, for the Keys window.
+    static QList<KeyHint> keys();
+    // The photo R, B, N and the buttons act on: the one last under the
+    // pointer (outlined). For tests, with its caption.
+    int activeIndex() const { return m_active; }
+    QString captionText(int index) const;
+
 signals:
     void rejectToggleRequested(int index, bool reject);
     void bestToggleRequested(int index, bool best);
@@ -45,10 +53,16 @@ signals:
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     friend class ComparePane;
     ComparePane *paneUnderPointer() const;
+    void setActive(ComparePane *pane);
+    void updateZoomText();
+    void updateButtons();
+    void act(int action);   // 0 reject, 1 best, 2 name
     void zoomAt(ComparePane *pane, double factor, QPointF at);
     void toggleOneToOne(ComparePane *pane, QPointF at);
     void panBy(ComparePane *pane, QPointF delta);
@@ -59,6 +73,12 @@ private:
     QVector<ImageViewer::Item> m_items;
     QList<QString> m_notes;
     QList<QLabel *> m_captions;
+    int m_active = 0;
+    QToolButton *m_zoom = nullptr;
+    QToolButton *m_rejectButton = nullptr;
+    QToolButton *m_bestButton = nullptr;
+    QToolButton *m_nameButton = nullptr;
+    bool m_restored = false;
     bool m_fit = true;
     double m_scale = 1.0;        // device pixels per image pixel, when not fitting
     QPointF m_spot{0.5, 0.5};    // the middle of the view, as a fraction of the picture

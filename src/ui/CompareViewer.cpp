@@ -1,8 +1,16 @@
 #include "ui/CompareViewer.h"
 
 #include "raw/RawPreview.h"
+#include "settings/Settings.h"
 #include "ui/Theme.h"
 #include "ui/ThemeManager.h"
+#include "ui/ViewerParts.h"
+
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QMenu>
+#include <QScreen>
+#include <QToolButton>
 
 #include <QFutureWatcher>
 #include <QGridLayout>
@@ -48,6 +56,26 @@ public:
     }
 
     bool hasImage() const { return !m_image.isNull(); }
+    // Its caption, over its bottom edge.
+    void setCaption(QLabel *caption)
+    {
+        m_caption = caption;
+        caption->setParent(this);
+        placeCaption();
+    }
+    void placeCaption()
+    {
+        if (!m_caption)
+            return;
+        // One line when it fits; wrap only when the pane is too narrow for it.
+        m_caption->setWordWrap(false);
+        const int natural = m_caption->sizeHint().width();
+        m_caption->setWordWrap(true);
+        const int w = std::min(natural, std::max(60, width() - 16));
+        m_caption->resize(w, m_caption->heightForWidth(w));
+        m_caption->move((width() - m_caption->width()) / 2, height() - m_caption->height() - 10);
+        m_caption->raise();
+    }
 
     // Device pixels per image pixel that fit the picture in the pane.
     double fitScale() const
@@ -90,8 +118,8 @@ protected:
         const QSizeF shown(m_image.width() * s, m_image.height() * s);
         const QPointF topLeft(width() / 2.0 - spot.x() * shown.width(), height() / 2.0 - spot.y() * shown.height());
         p.drawImage(QRectF(topLeft, shown), m_image);
-        if (m_viewer->paneUnderPointer() == this && m_viewer->m_panes.size() > 1) {
-            p.setPen(QPen(themeColors(currentThemeVariant()).primaryAccent, 3));
+        if (m_viewer->m_panes.value(m_viewer->m_active) == this && m_viewer->m_panes.size() > 1) {
+            p.setPen(QPen(tone.accent, 3));
             p.setBrush(Qt::NoBrush);
             p.drawRect(rect().adjusted(1, 1, -2, -2));
         }
@@ -99,9 +127,10 @@ protected:
 
     void enterEvent(QEnterEvent *) override
     {
-        for (ComparePane *pane : m_viewer->m_panes)
-            pane->update();   // the frame follows the pointer
+        m_viewer->setActive(this);   // the frame follows the pointer
     }
+
+    void resizeEvent(QResizeEvent *) override { placeCaption(); }
 
     void wheelEvent(QWheelEvent *event) override
     {
@@ -133,44 +162,187 @@ private:
     QImage m_image;
     bool m_loaded = false;
     QPointF m_dragFrom;
+    QLabel *m_caption = nullptr;
 };
 
 CompareViewer::CompareViewer(const QVector<ImageViewer::Item> &items, const QList<int> &indexes, QWidget *parent)
     : QDialog(parent), m_indexes(indexes), m_items(items)
 {
-    setWindowTitle(tr("Compare %n Photo(s)", nullptr, int(items.size())));
+    setObjectName(QStringLiteral("compareViewer"));   // views.qss
+    setWindowTitle(tr("Compare %1 Photos").arg(items.size()));
     setAttribute(Qt::WA_DeleteOnClose);
     connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] {
         for (ComparePane *pane : std::as_const(m_panes))
             pane->update();
     });
+
+    // ---- The top bar: what this is, the zoom, full screen, close.
+    auto *top = new QFrame(this);
+    top->setObjectName(QStringLiteral("viewerBar"));
+    auto *title = new QLabel(windowTitle(), top);
+    title->setObjectName(QStringLiteral("viewerTitle"));
+    m_zoom = viewerButton(icons::Id::Identify, tr("Fit"), tr("Zoom them all: fit, or a set size (A, 0, the wheel)"), top);
+    m_zoom->setIcon(QIcon());
+    m_zoom->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_zoom->setPopupMode(QToolButton::InstantPopup);
+    auto *zoomMenu = new QMenu(m_zoom);
+    zoomMenu->addAction(tr("Fit to Window"), this, [this] { setView(true, m_scale, {0.5, 0.5}); });
+    for (int pct : {50, 100, 200, 400})
+        zoomMenu->addAction(tr("%1%").arg(pct), this, [this, pct] { setView(false, pct / 100.0, m_fit ? QPointF(0.5, 0.5) : m_spot); });
+    m_zoom->setMenu(zoomMenu);
+    auto *fullScreen = viewerButton(icons::Id::FullScreen, QString(), tr("Full screen, or back (F11)"), top, true);
+    connect(fullScreen, &QToolButton::clicked, this, [this] { isFullScreen() ? showNormal() : showFullScreen(); });
+    auto *closeButton = viewerButton(icons::Id::Close, QString(), tr("Close (Esc)"), top, true);
+    connect(closeButton, &QToolButton::clicked, this, &QDialog::close);
+    auto *topRow = new QHBoxLayout(top);
+    topRow->setContentsMargins(10, 4, 6, 4);
+    topRow->addWidget(title, 1);
+    topRow->addWidget(m_zoom);
+    topRow->addWidget(fullScreen);
+    topRow->addWidget(closeButton);
+
+    // ---- The photos, each with its caption over its bottom edge.
     auto *grid = new QGridLayout;
-    grid->setSpacing(6);
+    grid->setContentsMargins(4, 4, 4, 4);
+    grid->setSpacing(4);
     // Two or three in a row; four as two by two.
     const int columns = items.size() == 4 ? 2 : int(items.size());
     for (int i = 0; i < items.size(); ++i) {
         auto *pane = new ComparePane(this, items.at(i).path);
         auto *caption = new QLabel(this);
+        caption->setProperty("compareCaption", true);   // views.qss
+        caption->setTextFormat(Qt::RichText);
         caption->setAlignment(Qt::AlignCenter);
         caption->setWordWrap(true);
-        auto *column = new QVBoxLayout;
-        column->addWidget(pane, 1);
-        column->addWidget(caption);
-        grid->addLayout(column, i / columns, i % columns);
+        caption->setAttribute(Qt::WA_TransparentForMouseEvents);
+        pane->setCaption(caption);
+        grid->addWidget(pane, i / columns, i % columns);
         m_panes << pane;
         m_captions << caption;
         m_notes << QString();
     }
-    auto *hint = new QLabel(tr("The wheel zooms them together · drag to pan · A or a double-click: 1:1 at the pointer · "
-                               "R rejects, B stars, N names the one under the pointer · Esc closes"),
-                            this);
-    hint->setObjectName(QStringLiteral("muted"));
+
+    // ---- The bottom bar: what to do with the outlined one.
+    auto *bottom = new QFrame(this);
+    bottom->setObjectName(QStringLiteral("viewerBar"));
+    m_rejectButton = viewerButton(icons::Id::Reject, tr("Reject"), tr("Reject the outlined photo, or keep it (R)"), bottom);
+    m_rejectButton->setCheckable(true);
+    connect(m_rejectButton, &QToolButton::clicked, this, [this] { act(0); });
+    m_bestButton = viewerButton(icons::Id::Star, tr("Best Shot"), tr("Star the outlined photo, or not (B)"), bottom);
+    m_bestButton->setCheckable(true);
+    connect(m_bestButton, &QToolButton::clicked, this, [this] { act(1); });
+    m_nameButton = viewerButton(icons::Id::Name, tr("Name"), tr("Name the outlined photo (N)"), bottom);
+    connect(m_nameButton, &QToolButton::clicked, this, [this] { act(2); });
+    auto *hint = new QLabel(tr("The wheel zooms them together · drag to pan · A or a double-click: 1:1 at the "
+                               "pointer · the outlined photo is the one acted on"),
+                            bottom);
+    hint->setProperty("viewerMuted", true);
     hint->setWordWrap(true);
+    hint->setMinimumWidth(1);
+    auto *bottomRow = new QHBoxLayout(bottom);
+    bottomRow->setContentsMargins(8, 4, 10, 4);
+    bottomRow->addWidget(m_rejectButton);
+    bottomRow->addWidget(m_bestButton);
+    bottomRow->addWidget(m_nameButton);
+    bottomRow->addSpacing(12);
+    bottomRow->addWidget(hint, 1);
+
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(top);
     layout->addLayout(grid, 1);
-    layout->addWidget(hint);
+    layout->addWidget(bottom);
     refreshCaptions();
-    resize(1500, 900);
+    updateButtons();
+    if (QScreen *screen = QGuiApplication::primaryScreen()) {
+        const QSize avail = screen->availableSize();
+        resize(std::min(1500, avail.width() * 9 / 10), std::min(900, avail.height() * 9 / 10));
+    } else {
+        resize(1500, 900);
+    }
+}
+
+QList<KeyHint> CompareViewer::keys()
+{
+    return {
+        {tr("Wheel"), tr("Zoom them all, round the pointer.")},
+        {QStringLiteral("A"), tr("Actual pixels at the pointer, or back to fit.")},
+        {tr("0 or F"), tr("Fit them all.")},
+        {QStringLiteral("R"), tr("Reject the outlined photo, or keep it.")},
+        {QStringLiteral("B"), tr("Star the outlined photo as a best shot, or not.")},
+        {QStringLiteral("N"), tr("Name the outlined photo.")},
+        {QStringLiteral("F11"), tr("Full screen, or back.")},
+        {QStringLiteral("Esc"), tr("Close.")},
+    };
+}
+
+QString CompareViewer::captionText(int index) const
+{
+    return m_captions.value(index) ? m_captions.at(index)->text() : QString();
+}
+
+void CompareViewer::setActive(ComparePane *pane)
+{
+    const int at = int(m_panes.indexOf(pane));
+    if (at < 0 || at == m_active)
+        return;
+    m_active = at;
+    for (ComparePane *p : std::as_const(m_panes))
+        p->update();
+    updateButtons();
+}
+
+void CompareViewer::updateButtons()
+{
+    const bool any = m_active >= 0 && m_active < m_items.size();
+    const ImageViewer::Item none;
+    const ImageViewer::Item &it = any ? m_items.at(m_active) : none;
+    m_rejectButton->setVisible(any && it.canReject);
+    m_rejectButton->setChecked(it.rejected);
+    m_rejectButton->setText(it.rejected ? tr("Rejected — Keep") : tr("Reject"));
+    m_bestButton->setVisible(any);
+    m_bestButton->setChecked(it.bestShot);
+    m_nameButton->setVisible(any && it.canName);
+}
+
+void CompareViewer::act(int action)
+{
+    if (m_active < 0 || m_active >= m_items.size())
+        return;
+    const ImageViewer::Item &it = m_items.at(m_active);
+    const int index = m_indexes.at(m_active);
+    if (action == 0 && it.canReject)
+        emit rejectToggleRequested(index, !it.rejected);
+    else if (action == 1)
+        emit bestToggleRequested(index, !it.bestShot);
+    else if (action == 2 && it.canName)
+        emit nameRequested(index);
+    updateButtons();   // the owner's updateItem() sets them for real
+}
+
+void CompareViewer::updateZoomText()
+{
+    m_zoom->setText(m_fit ? tr("Fit") : tr("%1%").arg(std::lround(m_scale * 100)));
+}
+
+void CompareViewer::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    Settings *settings = ImageViewer::sharedSettings();
+    if (m_restored || !settings)
+        return;
+    m_restored = true;
+    const QByteArray geometry = settings->compareGeometry();
+    if (!geometry.isEmpty())
+        restoreGeometry(geometry);
+}
+
+void CompareViewer::hideEvent(QHideEvent *event)
+{
+    if (Settings *settings = ImageViewer::sharedSettings(); settings && !event->spontaneous() && !isFullScreen())
+        settings->setCompareGeometry(saveGeometry());
+    QDialog::hideEvent(event);
 }
 
 void CompareViewer::refreshCaptions()
@@ -179,17 +351,17 @@ void CompareViewer::refreshCaptions()
         const ImageViewer::Item &it = m_items.at(i);
         QStringList marks;
         if (it.rejected)
-            marks << tr("✕ reject");
+            marks << QStringLiteral("<span style='color:#FF8A80'>%1</span>").arg(tr("✕ Rejected"));
         if (it.bestShot)
-            marks << tr("★ best shot");
+            marks << QStringLiteral("<span style='color:#E8B52C'>%1</span>").arg(tr("★ Best shot"));
         if (!m_notes.at(i).isEmpty())
-            marks << m_notes.at(i);
-        m_captions[i]->setText(QStringLiteral("<b>%1</b>%2").arg(it.title.toHtmlEscaped(),
-                                                               marks.isEmpty() ? QString()
-                                                                               : QStringLiteral(" · ")
-                                                                                     + marks.join(QStringLiteral(" · "))
-                                                                                           .toHtmlEscaped()));
+            marks << m_notes.at(i).toHtmlEscaped();
+        m_captions[i]->setText(QStringLiteral("<b>%1</b>%2").arg(
+            it.title.toHtmlEscaped(),
+            marks.isEmpty() ? QString() : QStringLiteral(" · ") + marks.join(QStringLiteral(" · "))));
+        m_panes[i]->placeCaption();
     }
+    updateButtons();
 }
 
 void CompareViewer::updateItem(int index, const ImageViewer::Item &item, const QString &note)
@@ -219,6 +391,8 @@ void CompareViewer::setView(bool fit, double scale, QPointF spot)
     m_spot = QPointF(std::clamp(spot.x(), 0.0, 1.0), std::clamp(spot.y(), 0.0, 1.0));
     for (ComparePane *pane : std::as_const(m_panes))
         pane->update();
+    if (m_zoom)
+        updateZoomText();
 }
 
 ComparePane *CompareViewer::paneUnderPointer() const
@@ -274,8 +448,10 @@ void CompareViewer::panBy(ComparePane *pane, QPointF delta)
 void CompareViewer::keyPressEvent(QKeyEvent *event)
 {
     ComparePane *pane = paneUnderPointer();
-    if (!pane && !m_panes.isEmpty())
-        pane = m_panes.first();
+    if (pane)
+        setActive(pane);
+    else
+        pane = m_panes.value(m_active);
     const int at = int(m_panes.indexOf(pane));
     switch (event->key()) {
     case Qt::Key_A:
@@ -297,6 +473,9 @@ void CompareViewer::keyPressEvent(QKeyEvent *event)
     case Qt::Key_N:
         if (at >= 0 && m_items.at(at).canName)
             emit nameRequested(m_indexes.at(at));
+        return;
+    case Qt::Key_F11:
+        isFullScreen() ? showNormal() : showFullScreen();
         return;
     default:
         QDialog::keyPressEvent(event);

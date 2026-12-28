@@ -534,3 +534,11 @@ QWidget#viewerSide {
 QLabel#viewerSideTitle {
     font-weight: 600;
 }
+
+/* A Compare photo's caption, over its bottom edge. */
+QLabel[compareCaption="true"] {
+    background: rgba(0, 0, 0, 160);
+    color: #F2F2F2;
+    border-radius: 9px;
+    padding: 2px 9px;
+}
