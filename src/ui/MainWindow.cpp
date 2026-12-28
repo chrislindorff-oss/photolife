@@ -1630,6 +1630,11 @@ void MainWindow::refreshKeyboardShortcuts()
     if (view == QLatin1String("tree") && m_tabs
         && qobject_cast<TaxonListPage *>(m_tabs->currentWidget()))
         sections.append(TaxonListPage::keySection());
+    // An iNaturalist tool: its list's keys.
+    if (view == QLatin1String("inat") && m_inatView) {
+        if (const KeySection s = m_inatView->currentKeySection(); !s.keys.isEmpty())
+            sections.append(s);
+    }
     sections.append({tr("Everywhere"), keysFromActions(menuBar()->actions())});
     sections.append({tr("In the full-size viewer"), ImageViewer::keys()});
     m_keysDialog->setSections(sections);
@@ -4355,6 +4360,8 @@ void MainWindow::setAllPanelsShown(bool shown)
         p->setPanelShown(shown);
     for (TaxonListPage *p : std::as_const(m_taxonPages))
         p->setPanelShown(shown);
+    if (m_inatView)
+        m_inatView->setPanelShown(shown);
 }
 
 TaxonListPage *MainWindow::wrapTaxonList(QWidget *content, TabHeader *header, bool withPanel)
@@ -6029,6 +6036,9 @@ void MainWindow::buildCentralWidget()
     });
 
     m_inatView = new InatToolsView(m_app, this);
+    m_inatView->setPanelShown(m_app.settings().gridPanelShown());
+    connect(m_inatView, &InatToolsView::panelShownChanged, this, &MainWindow::setAllPanelsShown);
+    connect(m_inatView, &InatToolsView::currentToolChanged, this, &MainWindow::refreshKeyboardShortcuts);
     m_inatView->uploadPage()->setEditGuard([this] { return ensureCanEdit(); });
     m_inatView->presencePage()->setEditGuard([this] { return ensureCanEdit(); });
     // Photos marked on iNaturalist (or not): the To upload lists follow.

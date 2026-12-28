@@ -7,9 +7,13 @@
 #include "settings/Settings.h"
 #include "taxonomy/TaxonomyStore.h"
 #include "ui/InatScopeWidgets.h"
+#include "ui/EmptyCard.h"
+#include "ui/InatObservationPanel.h"
 #include "ui/InatToolsView.h"
+#include "ui/ReferencePhotoDialog.h"
+#include "ui/RunStrip.h"
+#include "ui/TabHeader.h"
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
@@ -17,6 +21,7 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -128,10 +133,11 @@ private:
 };
 
 InatComparePage::InatComparePage(Application &app, InatAccountBar &account, QWidget *parent)
-    : QWidget(parent), m_app(app), m_account(account)
+    : InatTabPage(tr("Filter by scientific or common name…"), parent), m_app(app), m_account(account)
 {
     m_fetcher = new inat::InatSpeciesListFetcher(m_app.inat(), m_app.taxonomyStore(), this);
 
+    // ---- What to compare: the query strip.
     m_observerEdit = new QLineEdit(this);
     m_observerEdit->setPlaceholderText(tr("iNaturalist username"));
     m_observerEdit->setText(m_app.settings().inatUsername());
@@ -139,6 +145,7 @@ InatComparePage::InatComparePage(Application &app, InatAccountBar &account, QWid
         tr("Whose observations to compare. Starts as your account's username; type another "
            "observer's to compare their list with your trees instead."));
     connect(m_observerEdit, &QLineEdit::textEdited, this, [this] { m_observerEdited = true; });
+    connect(m_observerEdit, &QLineEdit::textChanged, this, &InatComparePage::updateCard);
     connect(&m_account, &InatAccountBar::usernameCommitted, this, [this](const QString &name) {
         if (!m_observerEdited)
             m_observerEdit->setText(name);
@@ -173,73 +180,56 @@ InatComparePage::InatComparePage(Application &app, InatAccountBar &account, QWid
         tr("Which of the observer's observations count. Verifiable = research grade plus "
            "needs ID; casual observations are only included under All observations."));
 
-    m_restrictToLocality = new QCheckBox(tr("Restrict to this tree's locality"), this);
-    m_restrictToLocality->setToolTip(
+    auto *restrict = new QToolButton(this);
+    restrict->setText(tr("Tree's locality"));
+    restrict->setCheckable(true);
+    restrict->setProperty("toggle", true);
+    restrict->setToolTip(
         tr("Only count observations made within the chosen tree's own locality. Available when "
            "a single tree with a locality is chosen."));
+    m_restrictToLocality = restrict;
 
     m_compareButton = new QPushButton(tr("Compare"), this);
+    m_compareButton->setDefault(true);
     connect(m_compareButton, &QPushButton::clicked, this, &InatComparePage::compare);
-    m_stopButton = new QPushButton(tr("Stop"), this);
-    m_stopButton->setEnabled(false);
-    connect(m_stopButton, &QPushButton::clicked, this, [this] { m_fetcher->cancel(); });
+    connect(runStrip(), &RunStrip::stopRequested, this, [this] { m_fetcher->cancel(); });
 
-    auto *observerRow = new QHBoxLayout;
+    QHBoxLayout *observerRow = addQueryRow();
     observerRow->addWidget(new QLabel(tr("Observer:"), this));
     observerRow->addWidget(m_observerEdit, 1);
     observerRow->addWidget(new QLabel(tr("Rank:"), this));
     observerRow->addWidget(m_rankCombo);
-    observerRow->addWidget(new QLabel(tr("Observations:"), this));
     observerRow->addWidget(m_qualityCombo);
-
-    auto *treeRow = new QHBoxLayout;
+    QHBoxLayout *treeRow = addQueryRow();
     treeRow->addWidget(new QLabel(tr("Compare with:"), this));
     treeRow->addWidget(m_treeCombo, 1);
     treeRow->addWidget(m_restrictToLocality);
     treeRow->addWidget(m_compareButton);
-    treeRow->addWidget(m_stopButton);
-
     m_taxonLimit = new TaxonLimitRow(m_app.inat(), this);
+    addQueryRow()->addWidget(m_taxonLimit, 1);
 
-    auto *summary = new QHBoxLayout;
-    m_subsetButtons.resize(SubsetCount, nullptr);
-    for (int subset = OnInat; subset < SubsetCount; ++subset) {
-        auto *button = new QToolButton(this);
-        button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-        button->setEnabled(false);
-        connect(button, &QToolButton::clicked, this, [this, subset] {
-            m_showCombo->setCurrentIndex(m_showCombo->findData(subset));
-        });
-        m_subsetButtons[subset] = button;
-        summary->addWidget(button);
-    }
-
-    m_note = new QLabel(this);
-    m_note->setWordWrap(true);
-    m_note->setText(
-        tr("Compare an iNaturalist observer's taxa with your reference trees and photo "
-           "library — for example, to find species you've recorded on iNaturalist that are "
-           "missing from a tree. Choose a rank and optionally a group, then Compare."));
-
-    m_filterEdit = new QLineEdit(this);
-    m_filterEdit->setPlaceholderText(tr("Filter by scientific or common name…"));
-    m_filterEdit->setClearButtonEnabled(true);
-
+    // ---- The header: the count, the filter, Show and Export.
+    m_filterEdit = header()->filter();
     m_showCombo = new QComboBox(this);
     for (int subset = AllRows; subset < SubsetCount; ++subset)
         m_showCombo->addItem(tr("Show: %1").arg(subsetLabel(subset)), subset);
-
+    m_showCombo->setToolTip(tr("Which taxa to list: on iNaturalist but not in the tree, say."));
+    header()->addWidget(m_showCombo);
     m_exportButton = new QPushButton(tr("Export CSV…"), this);
     m_exportButton->setToolTip(tr("Saves the rows currently shown as a CSV file."));
     m_exportButton->setEnabled(false);
+    m_exportButton->setAutoDefault(false);
     connect(m_exportButton, &QPushButton::clicked, this, &InatComparePage::exportCsv);
+    header()->addWidget(m_exportButton);
 
-    auto *browseRow = new QHBoxLayout;
-    browseRow->addWidget(m_filterEdit, 1);
-    browseRow->addWidget(m_showCombo);
-    browseRow->addWidget(m_exportButton);
+    m_note = new QLabel(this);
+    m_note->setWordWrap(true);
+    m_note->setMinimumWidth(1);
+    m_note->setProperty("keyHint", true);
+    m_note->hide();
+    addNote(m_note);
 
+    // ---- The table.
     m_model = new QStandardItemModel(0, ColumnCount, this);
     m_model->setHorizontalHeaderLabels({tr("Taxon"), tr("Common name"),
                                         tr("iNat observations"), tr("In tree"),
@@ -267,27 +257,71 @@ InatComparePage::InatComparePage(Application &app, InatAccountBar &account, QWid
         m_table->header()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
     connect(m_table, &QWidget::customContextMenuRequested, this,
             &InatComparePage::showContextMenu);
+    setList(m_table, m_table);
+
+    // ---- The panel: the taxon selected.
+    m_panel = new InatObservationPanel(&m_app.photoCache(), nullptr, this);
+    const auto button = [this](const QString &text, const QString &tip, void (InatComparePage::*slot)()) {
+        auto *b = new QPushButton(text, this);
+        b->setToolTip(tip);
+        connect(b, &QPushButton::clicked, this, slot);
+        return b;
+    };
+    m_showButton = button(tr("Show in Tree"), tr("Select it in the reference tree. (Enter)"),
+                          &InatComparePage::showInTree);
+    m_addButton = button(tr("Add to Tree"), tr("Add it to the tree compared with. (A)"), &InatComparePage::addToTree);
+    m_downloadButton = button(tr("Download My Observations"),
+                              tr("Find your observations of it on the Download tab. (D)"),
+                              &InatComparePage::downloadMine);
+    m_observationsButton = button(tr("View Observations"),
+                                  tr("The observer's observations of it, on iNaturalist."),
+                                  &InatComparePage::viewObservations);
+    m_largerButton = button(tr("View Larger"), tr("Its iNaturalist reference photo, larger. (Space)"),
+                            &InatComparePage::viewLarger);
+    m_openButton = button(tr("Open Taxon"), tr("Its page on iNaturalist. (O)"), &InatComparePage::openTaxon);
+    m_panel->addActions({{m_showButton, m_addButton}, {m_downloadButton}, {m_observationsButton}, {m_largerButton, m_openButton}},
+                        {{{tr("Enter"), tr("tree")}, {QStringLiteral("A"), tr("add")}},
+                         {{QStringLiteral("D"), tr("download")}, {QStringLiteral("O"), tr("taxon")}},
+                         {{QStringLiteral("/"), tr("filter")}, {QStringLiteral("P"), tr("panel")}}},
+                        tr("Single keys work while the table has the keyboard. ? lists them all."));
+    setPanel(m_panel);
+    setKeys({
+        {Qt::Key_Return, tr("Enter"), tr("Show the taxon in the reference tree."), [this] { showInTree(); }},
+        {Qt::Key_A, QStringLiteral("A"), tr("Add the taxon to the tree compared with."), [this] { addToTree(); }},
+        {Qt::Key_D, QStringLiteral("D"), tr("Download your observations of it."), [this] { downloadMine(); }},
+        {Qt::Key_Space, tr("Space"), tr("Its reference photo, larger."), [this] { viewLarger(); }},
+        {Qt::Key_O, QStringLiteral("O"), tr("Open the taxon on iNaturalist."), [this] { openTaxon(); }},
+    });
+    connect(m_table->selectionModel(), &QItemSelectionModel::currentChanged, this, &InatComparePage::updatePanel);
+    connect(m_proxy, &QAbstractItemModel::modelReset, this, [this] { updateCount(); updateCard(); updatePanel(); });
+    connect(m_proxy, &QAbstractItemModel::layoutChanged, this, [this] { updateCount(); updateCard(); updatePanel(); });
+    connect(m_proxy, &QAbstractItemModel::rowsInserted, this, [this] { updateCount(); updateCard(); });
+    connect(m_proxy, &QAbstractItemModel::rowsRemoved, this, [this] { updateCount(); updateCard(); updatePanel(); });
+
+    // ---- The card.
+    m_cardAccount = card()->addButton(tr("Set Up Account…"));
+    connect(m_cardAccount, &QPushButton::clicked, this, [this] { m_account.focusUsername(); });
+    m_cardCompare = card()->addButton(tr("Compare"));
+    connect(m_cardCompare, &QPushButton::clicked, this, &InatComparePage::compare);
+    m_cardShowAll = card()->addButton(tr("Show All"));
+    connect(m_cardShowAll, &QPushButton::clicked, this, [this] {
+        m_filterEdit->clear();
+        m_showCombo->setCurrentIndex(0);
+    });
 
     connect(m_fetcher, &inat::InatSpeciesListFetcher::progress, this,
             [this](const QString &phase, int done, int total) {
-                emit statusMessage(total > 0 ? tr("%1 %2 / %3").arg(phase).arg(done).arg(total)
-                                             : phase,
-                                   0);
+                const QString text = total > 0 ? tr("%1 %2 / %3").arg(phase).arg(done).arg(total) : phase;
+                runStrip()->progress(done, total, text);
+                emit statusMessage(text, 0);
             });
     connect(m_fetcher, &inat::InatSpeciesListFetcher::finished, this,
             &InatComparePage::onFetchFinished);
 
-    auto *layout = new QVBoxLayout(this);
-    layout->addLayout(observerRow);
-    layout->addLayout(treeRow);
-    layout->addWidget(m_taxonLimit);
-    layout->addLayout(summary);
-    layout->addWidget(m_note);
-    layout->addLayout(browseRow);
-    layout->addWidget(m_table, 1);
-
     showResult();
     updateLocalityEnabled();
+    updateCard();
+    updatePanel();
 }
 
 void InatComparePage::setTrees(const QList<std::pair<int, QString>> &trees, int activeProjectId)
@@ -368,9 +402,12 @@ void InatComparePage::compare()
     m_filterEdit->clear();
 
     m_compareButton->setEnabled(false);
-    m_stopButton->setEnabled(true);
-    m_note->setText(tr("Comparing…"));
+    m_compared = true;
+    m_result = {};
+    showResult();
+    runStrip()->start(tr("Comparing…"));
     m_fetcher->start(request);
+    updateCard();
 }
 
 void InatComparePage::onFetchFinished(bool ok, const QString &error,
@@ -378,11 +415,10 @@ void InatComparePage::onFetchFinished(bool ok, const QString &error,
                                       QHash<qint64, taxonomy::Taxon> known)
 {
     m_compareButton->setEnabled(true);
-    m_stopButton->setEnabled(false);
     if (!ok) {
         const bool cancelled = error == QLatin1String("cancelled");
-        m_note->setText(cancelled ? tr("Comparison stopped.")
-                                  : tr("Comparison failed: %1").arg(error));
+        runStrip()->finish(cancelled ? tr("Comparison stopped.") : tr("Comparison failed: %1").arg(error));
+        updateCard();
         emit statusMessage(cancelled ? tr("Comparison stopped.")
                                      : tr("Comparing with iNaturalist failed: %1").arg(error),
                            cancelled ? 4000 : 10000);
@@ -396,7 +432,9 @@ void InatComparePage::onFetchFinished(bool ok, const QString &error,
                                  return presence.inLibrary(id, name, common);
                              });
     showResult();
+    runStrip()->finish(tr("Compared %n taxa.", nullptr, int(m_result.rows.size())));
     emit statusMessage(tr("Compared %n taxa.", nullptr, int(m_result.rows.size())), 6000);
+    updateCard();
 }
 
 void InatComparePage::showResult()
@@ -424,36 +462,177 @@ void InatComparePage::showResult()
                             mark(row.inTree), mark(row.inLibrary)});
     }
 
-    const bool hasResult = !m_resultRank.isEmpty();
-    for (int subset = OnInat; subset < SubsetCount; ++subset) {
-        m_subsetButtons[subset]->setText(
-            QStringLiteral("%1\n%2").arg(hasResult ? QLocale().toString(counts[subset])
-                                                   : QStringLiteral("—"),
-                                         subsetLabel(subset)));
-        m_subsetButtons[subset]->setEnabled(hasResult);
+    const bool hasResult = !m_resultRank.isEmpty() && !m_result.rows.isEmpty();
+    for (int i = 0; i < m_showCombo->count(); ++i) {
+        const int subset = m_showCombo->itemData(i).toInt();
+        const QString label = tr("Show: %1").arg(subsetLabel(subset));
+        m_showCombo->setItemText(i, hasResult && subset != AllRows
+                                        ? QStringLiteral("%1 (%2)").arg(label, QLocale().toString(counts[subset]))
+                                        : label);
     }
-    for (int i = 0; i < m_showCombo->count(); ++i)
-        m_showCombo->setItemText(i, tr("Show: %1").arg(subsetLabel(m_showCombo->itemData(i).toInt())));
     m_exportButton->setEnabled(!m_result.rows.isEmpty());
 
-    if (!hasResult)
-        return;
-    const QString rankLabel = m_rankCombo->itemText(m_rankCombo->findData(m_resultRank));
-    QString note = tr("%1's taxa at rank %2, compared with %3%4.")
-                       .arg(m_resultObserver, rankLabel.toLower(),
-                            m_resultProjectId > 0 ? tr("\"%1\"").arg(m_treeCombo->itemText(
-                                                        m_treeCombo->findData(m_resultProjectId)))
-                                                  : tr("all your reference trees"),
-                            m_resultGroupLabel.isEmpty()
-                                ? QString()
-                                : tr(", within %1").arg(m_resultGroupLabel));
+    m_note->setVisible(hasResult && m_result.unplacedTaxa > 0);
     if (m_result.unplacedTaxa > 0)
-        note += QLatin1Char(' ')
-                + tr("%n observed taxa (%1 observations) couldn't be placed at this rank — "
-                     "usually because they're identified only above it — and aren't counted.",
-                     nullptr, m_result.unplacedTaxa)
-                      .arg(m_result.unplacedObservations);
-    m_note->setText(note);
+        m_note->setText(tr("%n observed taxa (%1 observations) couldn't be placed at this rank — "
+                           "usually because they're identified only above it — and aren't counted.",
+                           nullptr, m_result.unplacedTaxa)
+                            .arg(m_result.unplacedObservations));
+    updateCount();
+}
+
+void InatComparePage::updateCount()
+{
+    if (m_resultRank.isEmpty() || m_result.rows.isEmpty()) {
+        header()->setCount(m_compared && !m_fetcher->isRunning() ? tr("No taxa") : QString());
+        return;
+    }
+    const QString rankLabel = m_rankCombo->itemText(m_rankCombo->findData(m_resultRank)).toLower();
+    QStringList more{tr("%1's, at %2").arg(m_resultObserver, rankLabel),
+                     m_resultProjectId > 0
+                         ? tr("with \"%1\"").arg(m_treeCombo->itemText(m_treeCombo->findData(m_resultProjectId)))
+                         : tr("with all your trees")};
+    if (!m_resultGroupLabel.isEmpty())
+        more << tr("within %1").arg(m_resultGroupLabel);
+    if (const int hidden = m_model->rowCount() - m_proxy->rowCount(); hidden > 0)
+        more << tr("%n hidden", nullptr, hidden);
+    header()->setCount(tr("%n taxa", nullptr, m_model->rowCount()),
+                       QStringLiteral("\u00B7 ") + more.join(QStringLiteral(" \u00B7 ")));
+}
+
+void InatComparePage::updateCard()
+{
+    m_cardCompare->setEnabled(!m_fetcher->isRunning());
+    if (m_model->rowCount() > 0) {
+        if (m_proxy->rowCount() == 0)
+            showCard(tr("Nothing shown"), tr("The filter or Show hides every taxon."), {m_cardShowAll});
+        else
+            showList();
+        return;
+    }
+    if (m_fetcher->isRunning())
+        showCard(tr("Comparing…"), tr("The taxa show here when iNaturalist has answered."));
+    else if (m_observerEdit->text().trimmed().isEmpty())
+        showCard(tr("Whose observations?"),
+                 tr("Enter your iNaturalist username (or type another observer's above) to compare their "
+                    "taxa with your reference trees and library."),
+                 {m_cardAccount});
+    else if (!m_compared)
+        showCard(tr("Compare a list with your trees"),
+                 tr("See an observer's taxa on iNaturalist beside your reference trees and photo library — "
+                    "for example, species you've recorded on iNaturalist that are missing from a tree. Choose a "
+                    "rank and, if you like, a group above, then Compare."),
+                 {m_cardCompare});
+    else
+        showCard(tr("Nothing to compare"),
+                 tr("No observations of this observer match, at this rank, in this group or place."));
+}
+
+InatComparePage::Row InatComparePage::currentRow() const
+{
+    const QModelIndex cur = m_table->currentIndex();
+    if (!cur.isValid())
+        return {};
+    const QModelIndex name = m_proxy->mapToSource(cur).siblingAtColumn(ColName);
+    return {name.data(IdRole).toLongLong(), name.data().toString(), name.siblingAtColumn(ColCommon).data().toString(),
+            name.data(FlagsRole).toInt(), name.siblingAtColumn(ColObservations).data().toInt()};
+}
+
+void InatComparePage::updatePanel()
+{
+    const Row row = currentRow();
+    const int pid = m_resultProjectId;
+    const bool ownList = m_resultObserver.compare(m_account.username(), Qt::CaseInsensitive) == 0;
+    m_showButton->setEnabled(row.id > 0 && pid > 0 && (row.flags & FlagInTree));
+    m_addButton->setEnabled(row.id > 0 && pid > 0 && !(row.flags & FlagInTree));
+    m_downloadButton->setEnabled(row.id > 0 && ownList && (row.flags & FlagOnInat));
+    m_observationsButton->setEnabled(row.id > 0 && (row.flags & FlagOnInat));
+    m_openButton->setEnabled(row.id > 0);
+    const QString single = pid > 0 ? QString() : tr(" Compare with a single tree to use this.");
+    m_showButton->setToolTip(tr("Select it in the reference tree. (Enter)") + single);
+    m_addButton->setToolTip(tr("Add it to the tree compared with. (A)") + single);
+    if (row.id <= 0) {
+        m_largerButton->setEnabled(false);
+        m_panel->clear(tr("Select a taxon"));
+        return;
+    }
+    const bool hasCommon = !row.common.isEmpty() && row.common != row.name;
+    QList<PhotoPanel::Badge> badges;
+    badges.append(row.flags & FlagOnInat ? PhotoPanel::Badge{PhotoPanel::Tone::Accent, tr("On iNaturalist")}
+                                         : PhotoPanel::Badge{PhotoPanel::Tone::Muted, tr("Not on iNaturalist")});
+    badges.append(row.flags & FlagInTree ? PhotoPanel::Badge{PhotoPanel::Tone::Ok, tr("In tree")}
+                                         : PhotoPanel::Badge{PhotoPanel::Tone::Warn, tr("Not in tree")});
+    badges.append(row.flags & FlagInLibrary ? PhotoPanel::Badge{PhotoPanel::Tone::Ok, tr("Photographed")}
+                                            : PhotoPanel::Badge{PhotoPanel::Tone::Muted, tr("Not photographed")});
+    m_panel->setHeader(hasCommon ? row.common : row.name,
+                       hasCommon ? QStringLiteral("<i>%1</i>").arg(row.name.toHtmlEscaped())
+                                 : PhotoPanel::muted(tr("No common name")),
+                       badges);
+    m_panel->setRows({{tr("Observations"),
+                       row.flags & FlagOnInat ? tr("%n by %1", nullptr, row.observations).arg(m_resultObserver.toHtmlEscaped())
+                                              : PhotoPanel::muted(tr("None")),
+                       {}}});
+    const taxonomy::TaxonomyStore::TaxonPhoto photo = m_app.taxonomyStore().taxonPhoto(row.id);
+    m_largerButton->setEnabled(!photo.photoUrl.isEmpty());
+    m_panel->setPhotos(photo.photoUrl.isEmpty() ? QList<InatObservationPanel::Photo>{}
+                                                : QList<InatObservationPanel::Photo>{{photo.photoUrl, {}, {}}});
+}
+
+void InatComparePage::showInTree()
+{
+    const Row row = currentRow();
+    if (row.id > 0 && m_resultProjectId > 0 && (row.flags & FlagInTree))
+        emit showInTreeRequested(m_resultProjectId, row.id);
+}
+
+void InatComparePage::addToTree()
+{
+    const Row row = currentRow();
+    if (row.id > 0 && m_resultProjectId > 0 && !(row.flags & FlagInTree))
+        emit addToTreeRequested(m_resultProjectId, row.id, row.name);
+}
+
+void InatComparePage::downloadMine()
+{
+    const Row row = currentRow();
+    const bool ownList = m_resultObserver.compare(m_account.username(), Qt::CaseInsensitive) == 0;
+    if (row.id > 0 && ownList && (row.flags & FlagOnInat))
+        emit downloadTaxonRequested(row.id, row.common.isEmpty() ? row.name : tr("%1 (%2)").arg(row.name, row.common));
+}
+
+void InatComparePage::viewObservations()
+{
+    const Row row = currentRow();
+    if (row.id <= 0)
+        return;
+    QUrl url(QStringLiteral("https://www.inaturalist.org/observations"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("user_id"), m_resultObserver);
+    q.addQueryItem(QStringLiteral("taxon_id"), QString::number(row.id));
+    url.setQuery(q);
+    QDesktopServices::openUrl(url);
+}
+
+void InatComparePage::openTaxon()
+{
+    const Row row = currentRow();
+    if (row.id > 0)
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.inaturalist.org/taxa/%1").arg(row.id)));
+}
+
+void InatComparePage::viewLarger()
+{
+    const Row row = currentRow();
+    if (row.id <= 0)
+        return;
+    const taxonomy::TaxonomyStore::TaxonPhoto photo = m_app.taxonomyStore().taxonPhoto(row.id);
+    if (photo.photoUrl.isEmpty())
+        return;
+    if (!m_photoDialog)
+        m_photoDialog = new ReferencePhotoDialog(m_app.photoCache(), this);
+    m_photoDialog->showTaxon(row.id, row.name, row.common, photo.photoUrl, photo.attribution);
+    m_photoDialog->show();
+    m_photoDialog->raise();
 }
 
 void InatComparePage::showContextMenu(const QPoint &pos)

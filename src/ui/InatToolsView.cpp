@@ -9,7 +9,9 @@
 #include "ui/InatTokenGetter.h"
 #include "ui/InatCheckIdsPage.h"
 #include "ui/InatPresencePage.h"
+#include "ui/InatTabPage.h"
 #include "ui/InatUploadPage.h"
+#include "ui/RunStrip.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -142,6 +144,12 @@ InatToolsView::InatToolsView(Application &app, QWidget *parent)
     // The account, at the tabs' right.
     m_accountChip = new InatAccountChip(m_account, this);
     m_tabs->setCornerWidget(m_accountChip, Qt::TopRightCorner);
+    connect(m_tabs, &QTabWidget::currentChanged, this, &InatToolsView::currentToolChanged);
+    for (InatTabPage *page : pages()) {
+        connect(page, &InatTabPage::panelShownChanged, this, &InatToolsView::panelShownChanged);
+        // A dot on the tab while it asks iNaturalist something.
+        connect(page->runStrip(), &RunStrip::runningChanged, this, [this, page] { labelTab(page); });
+    }
 
     // In a scroll area, so the view never asks for more width than the main
     // window has beside its docked panels: Qt 6.4 crashes laying out the
@@ -158,6 +166,50 @@ InatToolsView::InatToolsView(Application &app, QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(scroll);
+}
+
+QList<InatTabPage *> InatToolsView::pages() const
+{
+    QList<InatTabPage *> out;
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        if (auto *page = qobject_cast<InatTabPage *>(m_tabs->widget(i)))
+            out << page;
+    }
+    return out;
+}
+
+void InatToolsView::setPanelShown(bool shown)
+{
+    for (InatTabPage *page : pages())
+        page->setPanelShown(shown);
+}
+
+KeySection InatToolsView::currentKeySection() const
+{
+    auto *page = qobject_cast<InatTabPage *>(m_tabs->currentWidget());
+    if (!page)
+        return {};
+    return page->keySection(tr("In %1").arg(m_tabNames.value(page)));
+}
+
+void InatToolsView::setTabCount(QWidget *page, int count)
+{
+    m_tabCounts.insert(page, count);
+    labelTab(page);
+}
+
+void InatToolsView::labelTab(QWidget *page)
+{
+    const int i = m_tabs->indexOf(page);
+    if (i < 0)
+        return;
+    QString text = m_tabNames.value(page);
+    if (const int n = m_tabCounts.value(page); n > 0)
+        text += QStringLiteral(" (%1)").arg(n);
+    auto *tab = qobject_cast<InatTabPage *>(page);
+    if (tab && tab->runStrip()->isRunning())
+        text += QStringLiteral(" •");
+    m_tabs->setTabText(i, text);
 }
 
 void InatToolsView::showDownloadPage()

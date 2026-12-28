@@ -1,6 +1,7 @@
 #pragma once
 
 #include "inat/SpeciesComparison.h"
+#include "ui/InatTabPage.h"
 
 #include <QList>
 #include <QString>
@@ -8,7 +9,7 @@
 
 #include <utility>
 
-class QCheckBox;
+class QAbstractButton;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -22,6 +23,8 @@ namespace pl {
 class Application;
 class ComparisonFilterProxy;
 class InatAccountBar;
+class InatObservationPanel;
+class ReferencePhotoDialog;
 class ReferenceTreeCombo;
 class TaxonLimitRow;
 
@@ -32,8 +35,8 @@ class InatSpeciesListFetcher;
 // "Compare Species": an iNaturalist observer's taxa at one rank (optionally
 // within one group) side by side with the reference trees' taxa and the
 // photo library -- above all, what's on iNaturalist but missing from a tree
-// or the library.
-class InatComparePage : public QWidget
+// or the library. The taxon selected is in the panel beside the table.
+class InatComparePage : public InatTabPage
 {
     Q_OBJECT
 
@@ -59,6 +62,25 @@ private:
     void showContextMenu(const QPoint &pos);
     void exportCsv();
     QString subsetLabel(int subset) const;
+    void updateCount();
+    void updateCard();
+    void updatePanel();
+    // The row selected: its taxon id, name, common name and flags.
+    struct Row
+    {
+        qint64 id = 0;
+        QString name;
+        QString common;
+        int flags = 0;
+        int observations = 0;
+    };
+    Row currentRow() const;
+    void showInTree();
+    void addToTree();
+    void downloadMine();
+    void viewObservations();
+    void openTaxon();
+    void viewLarger();
 
     Application &m_app;
     InatAccountBar &m_account;
@@ -77,18 +99,29 @@ private:
     ReferenceTreeCombo *m_treeCombo = nullptr;
     QComboBox *m_rankCombo = nullptr;
     QComboBox *m_qualityCombo = nullptr;
-    QCheckBox *m_restrictToLocality = nullptr;
+    QAbstractButton *m_restrictToLocality = nullptr;
     QPushButton *m_compareButton = nullptr;
-    QPushButton *m_stopButton = nullptr;
     TaxonLimitRow *m_taxonLimit = nullptr;
-    QList<QToolButton *> m_subsetButtons;   // index = Subset (see the .cpp)
-    QLabel *m_note = nullptr;
+    QLabel *m_note = nullptr;   // taxa that couldn't be placed at the rank
+    bool m_compared = false;
     QLineEdit *m_filterEdit = nullptr;
     QComboBox *m_showCombo = nullptr;
     QPushButton *m_exportButton = nullptr;
     QStandardItemModel *m_model = nullptr;
     ComparisonFilterProxy *m_proxy = nullptr;
     QTreeView *m_table = nullptr;
+
+    InatObservationPanel *m_panel = nullptr;
+    QPushButton *m_showButton = nullptr;
+    QPushButton *m_addButton = nullptr;
+    QPushButton *m_downloadButton = nullptr;
+    QPushButton *m_observationsButton = nullptr;
+    QPushButton *m_openButton = nullptr;
+    QPushButton *m_largerButton = nullptr;
+    ReferencePhotoDialog *m_photoDialog = nullptr;
+    QPushButton *m_cardAccount = nullptr;
+    QPushButton *m_cardCompare = nullptr;
+    QPushButton *m_cardShowAll = nullptr;
 };
 
 } // namespace pl

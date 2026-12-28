@@ -85,9 +85,12 @@ private slots:
         QVERIFY(page.isCardShown());
         QVERIFY(!list->isVisible());
         QVERIFY(search->isVisible());
+        QVERIFY(!scroll->isVisible());   // nothing to show details of
+        QVERIFY(!page.panelButton()->isVisible());
         page.showList();
         QVERIFY(!page.isCardShown());
         QVERIFY(list->isVisible());
+        QVERIFY(scroll->isVisible());
         QVERIFY(search->isHidden());
     }
 

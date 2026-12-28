@@ -87,6 +87,7 @@ protected:
 private:
     bool listKey(QKeyEvent *event);
     void updateBottom();
+    void updatePanelVisibility();
 
     QFrame *m_query = nullptr;
     QVBoxLayout *m_queryLayout = nullptr;

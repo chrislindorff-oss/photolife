@@ -1,15 +1,15 @@
 #pragma once
 
+#include "ui/InatTabPage.h"
+
 #include <QList>
 #include <QSet>
 #include <QString>
-#include <QWidget>
 
 #include <utility>
 
-class QCheckBox;
+class QAbstractButton;
 class QComboBox;
-class QLabel;
 class QLineEdit;
 class QListView;
 class QPushButton;
@@ -19,6 +19,8 @@ namespace pl {
 class Application;
 class InatAccountBar;
 class InatFilterProxyModel;
+class InatObservationPanel;
+class ReferencePhotoDialog;
 class ReferenceTreeCombo;
 class TaxonLimitRow;
 
@@ -34,8 +36,10 @@ struct ImportItem;
 // locality, and/or to one taxonomic group), shows the photos as a selectable grid flagged against the
 // library, and hands the selection to MainWindow -- which owns the
 // download -> add to library -> match pipeline, since that needs the scan
-// and match services and locks the rest of the app while it runs.
-class InatDownloadPage : public QWidget
+// and match services and locks the rest of the app while it runs. The
+// photo selected is in the panel beside the grid; D downloads the
+// selection, A selects all but the faded ones.
+class InatDownloadPage : public InatTabPage
 {
     Q_OBJECT
 
@@ -74,6 +78,13 @@ private:
     void search();
     void onSearchFinished(bool ok, const QString &error, QList<inat::Candidate> candidates);
     void requestDownload();
+    void selectAll();
+    void updateCount();
+    void updateCard();
+    void updatePanel();
+    QModelIndex currentPhoto() const;   // the photo in focus, if it's selected
+    void openOnInat();
+    void viewLarger();
 
     Application &m_app;
     InatAccountBar &m_account;
@@ -82,21 +93,31 @@ private:
     inat::InatDownloadModel *m_model = nullptr;
     InatFilterProxyModel *m_proxy = nullptr;
     QList<inat::Candidate> m_candidates;   // last search's results, for re-checking
+    bool m_searched = false;
+    bool m_downloadEnabled = true;
 
     ReferenceTreeCombo *m_treeCombo = nullptr;
     TaxonLimitRow *m_taxonLimit = nullptr;
     QComboBox *m_scopeCombo = nullptr;       // chosen tree's species / all my observations
-    QCheckBox *m_restrictToLocality = nullptr;
+    QAbstractButton *m_restrictToLocality = nullptr;
     QPushButton *m_searchButton = nullptr;
-    QPushButton *m_cancelSearchButton = nullptr;
-    QLineEdit *m_filterEdit = nullptr;
+    QLineEdit *m_filterEdit = nullptr;       // the header's
     QComboBox *m_sortCombo = nullptr;
     QComboBox *m_presenceCombo = nullptr;    // Show: all / new to library / not in any tree
-    QCheckBox *m_hideFaded = nullptr;
-    QPushButton *m_checkButton = nullptr;    // re-check results against trees and library
-    QLabel *m_status = nullptr;
+    QAbstractButton *m_hideFaded = nullptr;
     QListView *m_grid = nullptr;
+
+    InatObservationPanel *m_panel = nullptr;
     QPushButton *m_downloadButton = nullptr;
+    QPushButton *m_selectAllButton = nullptr;
+    QPushButton *m_checkButton = nullptr;    // re-check results against trees and library
+    QPushButton *m_largerButton = nullptr;
+    QPushButton *m_openButton = nullptr;
+    ReferencePhotoDialog *m_photoDialog = nullptr;
+
+    QPushButton *m_cardAccount = nullptr;
+    QPushButton *m_cardSearch = nullptr;
+    QPushButton *m_cardClear = nullptr;
 };
 
 } // namespace pl

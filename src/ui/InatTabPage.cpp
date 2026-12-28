@@ -93,12 +93,14 @@ void InatTabPage::showCard(const QString &title, const QString &text, const QLis
 {
     m_card->setMessage(title, text, buttons);
     m_body->setCurrentWidget(m_card);
+    updatePanelVisibility();   // nothing to show details of
 }
 
 void InatTabPage::showList()
 {
     m_card->clear();   // its buttons hidden: they'd size the window
     m_body->setCurrentWidget(m_listPage);
+    updatePanelVisibility();
 }
 
 bool InatTabPage::isCardShown() const
@@ -142,8 +144,16 @@ void InatTabPage::setPanelShown(bool shown)
         const QSignalBlocker block(m_panelButton);
         m_panelButton->setChecked(shown);
     }
-    if (m_panelScroll)
-        m_panelScroll->setVisible(shown);
+    updatePanelVisibility();
+}
+
+void InatTabPage::updatePanelVisibility()
+{
+    if (!m_panelScroll)
+        return;
+    const bool card = isCardShown();
+    m_panelScroll->setVisible(m_panelShown && !card);
+    m_panelButton->setVisible(!card);
 }
 
 void InatTabPage::addBottomWidget(QWidget *widget)
@@ -186,7 +196,7 @@ bool InatTabPage::listKey(QKeyEvent *event)
         m_header->focusFilter();
         return true;
     }
-    if (key == Qt::Key_P && m_panelButton) {
+    if (key == Qt::Key_P && m_panelButton && !isCardShown()) {
         m_panelButton->toggle();   // and every page follows
         return true;
     }

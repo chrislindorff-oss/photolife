@@ -46,6 +46,9 @@ public:
         PresenceCheckedRole,   // true once LibraryPresence has annotated the candidates
         InLibraryRole,         // taxon already has photos in the library (see LibraryPresence)
         InAnyTreeRole,         // taxon is a member of at least one reference tree
+        PreviewUrlRole,        // the photo's preview on iNaturalist (what the grid shows)
+        CommonNameRole,        // the taxon's common name, may be empty
+        AlreadyDownloadedRole, // this very photo is in the library already
     };
 
     InatDownloadModel(pl::net::PhotoCache &photos, pl::taxonomy::TaxonomyStore &store,

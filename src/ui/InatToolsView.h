@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/KeysDialog.h"
+
 #include <QHash>
 #include <QList>
 #include <QString>
@@ -15,6 +17,7 @@ namespace pl {
 
 class Application;
 class InatAccountChip;
+class InatTabPage;
 class InatComparePage;
 class InatDownloadPage;
 class InatUploadPage;
@@ -78,16 +81,32 @@ public:
     void showComparePage();
     void showUploadPage();
 
+    // The panel beside each tool's list, shown or hidden on all of them
+    // (and the photo grids): MainWindow keeps the setting.
+    void setPanelShown(bool shown);
+    // The tool on show's single keys, for the Keys window.
+    KeySection currentKeySection() const;
+    // Sets a tab's count ("Upload (3)"): 0 for none.
+    void setTabCount(QWidget *page, int count);
+
     // Passed on to every tool that works with reference trees.
     void setTrees(const QList<std::pair<int, QString>> &trees, int activeProjectId);
     void followActiveTree(int projectId);
     void setTreeSelection(qint64 inatId, const QString &name);
 
+signals:
+    void panelShownChanged(bool shown);   // the user's toggle on one tool
+    void currentToolChanged();
+
 private:
+    QList<InatTabPage *> pages() const;
+    void labelTab(QWidget *page);
+
     InatAccountBar *m_account = nullptr;
     InatAccountChip *m_accountChip = nullptr;
     QTabWidget *m_tabs = nullptr;
     QHash<QWidget *, QString> m_tabNames;   // the short names, before any count or "•"
+    QHash<QWidget *, int> m_tabCounts;
     InatDownloadPage *m_downloadPage = nullptr;
     InatComparePage *m_comparePage = nullptr;
     InatUploadPage *m_uploadPage = nullptr;

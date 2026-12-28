@@ -142,6 +142,12 @@ QVariant InatDownloadModel::data(const QModelIndex &index, int role) const
         return row.inLibrary;
     case InAnyTreeRole:
         return row.inAnyTree;
+    case PreviewUrlRole:
+        return row.previewUrl;
+    case CommonNameRole:
+        return row.taxonCommonName;
+    case AlreadyDownloadedRole:
+        return row.alreadyDownloaded;
     default:
         return {};
     }
