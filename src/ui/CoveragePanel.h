@@ -45,6 +45,12 @@ public:
     // (the panel is too narrow for both side by side).
     bool isStacked() const;
 
+    // Its first line and bar, which a footer may show instead (CoverageFooter).
+    void setSummaryShown(bool shown);
+    QString headline() const;
+    int percent() const;
+    bool hasSpecies() const { return m_speciesTotal > 0; }
+
 signals:
     // Emitted when the user clicks a specific tier's label (e.g. "Endangered").
     void tierClicked(const QString &status);
@@ -54,6 +60,8 @@ signals:
     void introducedClicked();
     // Emitted when the user clicks the "Clear filter" link.
     void clearFilterRequested();
+    // The headline or percentage changed (setCoverage, clear).
+    void summaryChanged();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;

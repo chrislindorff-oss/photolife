@@ -89,6 +89,7 @@
 #include "ui/TaxonPanel.h"
 #include "ui/EmptyCard.h"
 #include "ui/TabHeader.h"
+#include "ui/CoverageFooter.h"
 #include "ui/TaxonTreeDelegate.h"
 #include "ui/TreeFilterBar.h"
 #include "ui/TreePanelHeader.h"
@@ -208,40 +209,6 @@
 #include "db/Database.h"
 
 namespace pl {
-namespace {
-
-// Keeps the coverage summary's scroll area as tall as the summary needs at
-// the area's width (its lines wrap), up to a cap: watches the viewport's
-// resizes.
-class CoverageHeightKeeper : public QObject
-{
-public:
-    CoverageHeightKeeper(QScrollArea *area, QWidget *content)
-        : QObject(area), m_area(area), m_content(content)
-    {
-    }
-
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override
-    {
-        if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
-            const int width = m_area->viewport()->width();
-            const int needed = m_content->hasHeightForWidth() ? m_content->heightForWidth(width)
-                                                              : m_content->sizeHint().height();
-            const int wanted = std::min(needed, kMaxHeight);
-            if (needed > 0 && m_area->minimumHeight() != wanted)
-                m_area->setMinimumHeight(wanted);
-        }
-        return QObject::eventFilter(watched, event);
-    }
-
-private:
-    static constexpr int kMaxHeight = 320;
-    QScrollArea *m_area;
-    QWidget *m_content;
-};
-
-} // namespace
 
 namespace {
 
@@ -1642,6 +1609,15 @@ void MainWindow::refreshKeyboardShortcuts()
         if (const KeySection s = m_inatView->currentKeySection(); !s.keys.isEmpty())
             sections.append(s);
     }
+    // The Reference Trees panel, where it's on show.
+    if (m_treeDock && !m_treeDock->isHidden())
+        sections.append({tr("In the Reference Trees panel"),
+                         {{QStringLiteral("/"), tr("Search the tree.")},
+                          {tr("Enter"), tr("Show the taxon's photos.")},
+                          {tr("← or →"), tr("Close or open a branch.")},
+                          {QStringLiteral("*"), tr("Open everything under the taxon.")},
+                          {tr("A letter"), tr("Jump to the next name starting with it.")},
+                          {QStringLiteral("F9"), tr("Show or hide the panel.")}}});
     sections.append({tr("Everywhere"), keysFromActions(menuBar()->actions())});
     sections.append({tr("In the full-size viewer"), ImageViewer::keys()});
     m_keysDialog->setSections(sections);
@@ -2071,8 +2047,29 @@ void MainWindow::buildReferenceTreeDock()
     m_treeView->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_treeView, &QWidget::customContextMenuRequested,
             this, &MainWindow::showTreeContextMenu);
+    // Keys in the tree (letters still jump to a name; * opens all under one):
+    // / into the search, Enter to the taxon's photos.
+    auto *searchKey = new QShortcut(QKeySequence(Qt::Key_Slash), m_treeView);
+    searchKey->setContext(Qt::WidgetShortcut);
+    connect(searchKey, &QShortcut::activated, this, [this] {
+        m_treeSearch->setFocus(Qt::ShortcutFocusReason);
+        m_treeSearch->selectAll();
+    });
+    for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter)}) {
+        auto *photosKey = new QShortcut(QKeySequence(key), m_treeView);
+        photosKey->setContext(Qt::WidgetShortcut);
+        connect(photosKey, &QShortcut::activated, this, [this] {
+            if (m_treeView->currentIndex().isValid())
+                switchToTreeTab(m_tabs->widget(0));   // Photos of Tree Selection
+        });
+    }
 
-    m_coveragePanel = new CoveragePanel(panel);
+    // The coverage summary: one line under the tree, opened out on a click.
+    m_coverageFooter = new CoverageFooter(panel);
+    m_coverageFooter->setOpen(m_app.settings().treeCoverageOpen());
+    connect(m_coverageFooter, &CoverageFooter::openToggled, this,
+            [this](bool open) { m_app.settings().setTreeCoverageOpen(open); });
+    m_coveragePanel = m_coverageFooter->panel();
     connect(m_coveragePanel, &CoveragePanel::tierClicked, this,
             [this](const QString &status) { applyThreatenedFilter(false, status); });
     connect(m_coveragePanel, &CoveragePanel::anyThreatenedClicked, this,
@@ -2155,23 +2152,6 @@ void MainWindow::buildReferenceTreeDock()
     connect(m_treeModeButton, &QToolButton::clicked, this, [this] { setTreeColumnsMode(false, true); });
     connect(m_columnsModeButton, &QToolButton::clicked, this, [this] { setTreeColumnsMode(true, true); });
 
-    auto *split = new QSplitter(Qt::Vertical, panel);
-    split->addWidget(treeBox);
-    // In a scroll area: its lines wrap to the panel's width, and the area
-    // gives them the height that takes (a splitter alone wouldn't), scrolling
-    // when the panel is short.
-    auto *coverageScroll = new QScrollArea(panel);
-    coverageScroll->setWidget(m_coveragePanel);
-    coverageScroll->setWidgetResizable(true);
-    coverageScroll->setFrameShape(QFrame::NoFrame);
-    coverageScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    // As tall as its lines need at this width (so it isn't squeezed into
-    // scrolling), up to 320 px.
-    coverageScroll->viewport()->installEventFilter(new CoverageHeightKeeper(coverageScroll, m_coveragePanel));
-    split->addWidget(coverageScroll);
-    split->setStretchFactor(0, 4);
-    split->setStretchFactor(1, 1);
-
     layout->addWidget(m_treePanelHeader);
     layout->addWidget(m_treeSearch);
     layout->addWidget(m_treeFilterBar);
@@ -2187,7 +2167,8 @@ void MainWindow::buildReferenceTreeDock()
         modeRow->addWidget(b);
     }
     m_treePanelHeader->addTrailing(modeSwitch);
-    layout->addWidget(split, 1);
+    layout->addWidget(treeBox, 1);
+    layout->addWidget(m_coverageFooter);
     dock->setWidget(panel);
     addDockWidget(Qt::LeftDockWidgetArea, dock);
     resizeDocks({dock}, {360}, Qt::Horizontal);

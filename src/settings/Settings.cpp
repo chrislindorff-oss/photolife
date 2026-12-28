@@ -661,6 +661,16 @@ void Settings::setTreeShowsSeen(bool show)
     m_settings.setValue(QStringLiteral("ui/treeShowsSeen"), show);
 }
 
+bool Settings::treeCoverageOpen() const
+{
+    return m_settings.value(QStringLiteral("ui/treeCoverageOpen"), false).toBool();
+}
+
+void Settings::setTreeCoverageOpen(bool open)
+{
+    m_settings.setValue(QStringLiteral("ui/treeCoverageOpen"), open);
+}
+
 QString Settings::treeViewMode() const
 {
     return m_settings.value(QStringLiteral("ui/treeViewMode"), QStringLiteral("tree")).toString();

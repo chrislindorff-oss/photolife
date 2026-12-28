@@ -121,6 +121,22 @@ CoveragePanel::CoveragePanel(QWidget *parent)
     fit();
 }
 
+void CoveragePanel::setSummaryShown(bool shown)
+{
+    m_headline->setVisible(shown);
+    m_bar->setVisible(shown);
+}
+
+QString CoveragePanel::headline() const
+{
+    return m_headline->text();
+}
+
+int CoveragePanel::percent() const
+{
+    return m_bar->value();
+}
+
 bool CoveragePanel::isStacked() const
 {
     return m_statusRow->direction() == QBoxLayout::TopToBottom;
@@ -174,6 +190,7 @@ void CoveragePanel::clear()
     m_speciesTotal = 0;
     m_clearFilterLink->setVisible(false);
     fit();
+    emit summaryChanged();
 }
 
 void CoveragePanel::setCoverage(const coverage::ProjectCoverage &coverage)
@@ -197,6 +214,7 @@ void CoveragePanel::setCoverage(const coverage::ProjectCoverage &coverage)
         m_speciesTotal = 0;
         m_clearFilterLink->setVisible(false);
         fit();
+        emit summaryChanged();
         return;
     }
 
@@ -237,6 +255,7 @@ void CoveragePanel::setCoverage(const coverage::ProjectCoverage &coverage)
                           : tr("Most recent capture: %1").arg(coverage.newestCapture));
 
     applyHighlight();
+    emit summaryChanged();
 }
 
 void CoveragePanel::setActiveIntroducedFilter(bool active)

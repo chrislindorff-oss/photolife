@@ -203,6 +203,10 @@ public:
     // The Reference Tree's Seen column (and its tally) shown.
     bool treeShowsSeen() const;
     void setTreeShowsSeen(bool show);
+    // The Reference Trees panel's coverage summary opened out (its one line
+    // shows either way).
+    bool treeCoverageOpen() const;
+    void setTreeCoverageOpen(bool open);
     // The Reference Trees panel's view: "tree" or "columns".
     QString treeViewMode() const;
     void setTreeViewMode(const QString &mode);

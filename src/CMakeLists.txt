@@ -202,6 +202,7 @@ qt_add_library(photolife_core STATIC
     ui/TreePanelHeader.h ui/TreePanelHeader.cpp
     ui/TreeFilterBar.h ui/TreeFilterBar.cpp
     ui/TaxonTreeDelegate.h ui/TaxonTreeDelegate.cpp
+    ui/CoverageFooter.h ui/CoverageFooter.cpp
     ui/TaxonPanel.h ui/TaxonPanel.cpp
     ui/TaxonListPage.h ui/TaxonListPage.cpp
     ui/RunStrip.h ui/RunStrip.cpp

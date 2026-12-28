@@ -67,6 +67,7 @@ class EmptyCard;
 class TabHeader;
 class TreePanelHeader;
 class TreeFilterBar;
+class CoverageFooter;
 class ReviewChangesDialog;
 class ServerStatusDialog;
 
@@ -824,6 +825,7 @@ private:
     QList<std::function<void()>> m_afterQueuedScan;
 
     CoveragePanel *m_coveragePanel = nullptr;
+    CoverageFooter *m_coverageFooter = nullptr;   // holds m_coveragePanel, under the tree
     QAction *m_newTreeAction = nullptr;
     QAction *m_refreshTreeAction = nullptr;
     QAction *m_addTaxonAction = nullptr;

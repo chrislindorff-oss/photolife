@@ -64,6 +64,30 @@ QWidget#treeModeSwitch QToolButton:checked {
     font-weight: 600;
 }
 
+/* The coverage line under the tree, which opens the whole summary. */
+QWidget#coverageFooterLine {
+    border-top: 1px solid @borderSubtle@;
+}
+
+QWidget#coverageFooterLine:hover {
+    background: @accentTintHover@;
+}
+
+QLabel#coverageFooterSummary {
+    font-weight: 600;
+}
+
+QProgressBar#coverageFooterBar {
+    border: none;
+    border-radius: 3px;
+    background: @borderSubtle@;
+}
+
+QProgressBar#coverageFooterBar::chunk {
+    border-radius: 3px;
+    background: @accent@;
+}
+
 /* ---------- Trees / lists / tables ---------- */
 
 QTreeView, QListView, QTreeWidget, QTableView {
