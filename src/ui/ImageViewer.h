@@ -85,6 +85,8 @@ public:
         QString commonName;
         bool onInat = false;        // on iNaturalist already
         QString folder;             // shown as its folder; else the file's own
+        bool showFile = true;       // false: a downloaded copy (a reference photo), not your file
+        QString credit;             // whose photo it is, and its licence
     };
 
     explicit ImageViewer(QWidget *parent = nullptr);

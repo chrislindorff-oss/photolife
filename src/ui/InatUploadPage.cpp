@@ -1226,6 +1226,10 @@ void InatUploadPage::viewPhoto(int r, int index)
         caption << speciesText(p.taxon);
         item.caption = caption.join(QStringLiteral(" · "));
         item.captureId = p.captureId;
+        item.species = p.taxon.name;
+        item.commonName = p.taxon.commonName;
+        item.hash = p.contentHash;
+        item.onInat = p.observationId > 0;
         item.hasGps = p.latitude && p.longitude;
         item.latitude = p.latitude.value_or(0);
         item.longitude = p.longitude.value_or(0);
@@ -1237,12 +1241,29 @@ void InatUploadPage::viewPhoto(int r, int index)
     }
     if (items.isEmpty())
         return;
-    if (!m_viewer)
+    if (!m_viewer) {
         m_viewer = new ImageViewer(this);
-    m_viewer->setItems(items, start);
-    m_viewer->showFullScreen();
+        // Set Location... (or L) on a photo with none: the same map as the
+        // observation's, for just that photo.
+        connect(m_viewer, &ImageViewer::setLocationRequested, this, [this](int i) {
+            ImageViewer::Item item = m_viewer->item(i);
+            if (!m_setLocation || item.captureId <= 0 || !m_setLocation({int(item.captureId)}))
+                return;
+            reloadLocations({int(item.captureId)});
+            for (const inat::UploadPhoto &p : inat::ObservationUploader::loadPhotos(
+                     m_app.database().connectionName(), {int(item.captureId)})) {
+                item.hasGps = p.latitude && p.longitude;
+                item.latitude = p.latitude.value_or(0);
+                item.longitude = p.longitude.value_or(0);
+            }
+            m_viewer->updateItem(i, item);
+        });
+    }
+    // Shown as it was last left (full screen, if it was).
+    m_viewer->show();
     m_viewer->raise();
     m_viewer->activateWindow();
+    m_viewer->setItems(items, start);
 }
 
 // The capture ids of the selected photos: those of whole observations too.

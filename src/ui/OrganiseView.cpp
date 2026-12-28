@@ -29,6 +29,7 @@
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDirIterator>
+#include <QFileInfo>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFutureWatcher>
@@ -1647,6 +1648,9 @@ ImageViewer::Item OrganiseView::viewerItem(int row) const
     }
     if (it.takenFromExif)
         v.taken = it.taken.date();
+    v.species = m_session.nameAt(row);   // the name it's given here
+    v.bestShot = m_session.isBest(row);
+    v.folder = QFileInfo(it.previewPath).absolutePath();
     return v;
 }
 
@@ -2697,6 +2701,14 @@ void OrganiseView::showFullSize(int row)
         connect(m_viewer, &ImageViewer::nameRequested, this, [this](int i) {
             if (nameAt(i, false, m_viewer))
                 refreshViewer(i);
+        });
+        // Set Location... (or L) in the viewer: Set Location on Map for that photo.
+        connect(m_viewer, &ImageViewer::setLocationRequested, this, [this](int i) {
+            if (i < 0 || i >= m_session.count())
+                return;
+            m_list->selectionModel()->setCurrentIndex(m_model->index(i), QItemSelectionModel::ClearAndSelect);
+            setLocationOnMap();
+            refreshViewer(i);
         });
     }
     m_viewer->show();

@@ -7220,6 +7220,11 @@ void MainWindow::viewLargeReferencePhoto(const QModelIndex &index)
         // The photographer's credit goes with it: iNaturalist's licences ask for it.
         item.caption = item.title + QStringLiteral(" — iNaturalist reference photo")
                        + (credit.isEmpty() ? QString() : QStringLiteral("\n") + credit);
+        item.species = name;
+        item.commonName = common;
+        item.credit = credit.isEmpty() ? tr("iNaturalist reference photo")
+                                       : tr("iNaturalist reference photo, %1").arg(credit);
+        item.showFile = false;   // a downloaded copy, not one of yours
         if (!m_refViewer)
             m_refViewer = new ImageViewer(this);
         m_refViewer->show();   // before setItems(): see openViewer()

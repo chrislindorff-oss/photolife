@@ -685,7 +685,7 @@ void ImageViewer::updateActions()
     updateIdentifyButton();
     updateMarks();
     const bool any = !m_items.isEmpty();
-    m_openFolder->setVisible(any && !m_items.at(m_index).path.isEmpty());
+    m_openFolder->setVisible(any && !m_items.at(m_index).path.isEmpty() && m_items.at(m_index).showFile);
     m_copy->setVisible(any);
     m_copy->setEnabled(!m_current.isNull());
     m_showInLibrary->setVisible(offersLibrary());
@@ -795,7 +795,9 @@ void ImageViewer::updatePanel()
                  item.hasGps ? QStringLiteral("%1, %2").arg(item.latitude, 0, 'f', 5).arg(item.longitude, 0, 'f', 5)
                              : PhotoPanel::muted(offersLocation() ? tr("None — Set Location… (L)") : tr("None")),
                  {}});
-    const QString folder = item.folder.isEmpty() ? file.absolutePath() : item.folder;
+    if (!item.credit.isEmpty())
+        rows.append({tr("Photo"), item.credit.toHtmlEscaped(), {}});
+    const QString folder = !item.showFile ? QString() : item.folder.isEmpty() ? file.absolutePath() : item.folder;
     if (!folder.isEmpty()) {
         // The last two folders; the whole path in the tooltip.
         const QStringList parts = QDir::toNativeSeparators(folder).split(QDir::separator(), Qt::SkipEmptyParts);
@@ -804,7 +806,7 @@ void ImageViewer::updatePanel()
                                                      : QDir::toNativeSeparators(folder);
         rows.append({tr("Folder"), shortFolder.toHtmlEscaped(), QDir::toNativeSeparators(folder)});
     }
-    if (!item.path.isEmpty()) {
+    if (!item.path.isEmpty() && item.showFile) {
         QStringList fileParts{file.fileName().toHtmlEscaped()};
         QStringList sizes;
         if (!m_current.isNull())
@@ -1269,7 +1271,7 @@ void ImageViewer::keyPressEvent(QKeyEvent *event)
             requestLocation();
         break;
     case Qt::Key_O:
-        if (m_openFolder->isVisibleTo(this))
+        if (m_openFolder->isVisibleTo(this) && !m_items.isEmpty() && m_items.at(m_index).showFile)
             m_openFolder->click();
         break;
     case Qt::Key_P:
