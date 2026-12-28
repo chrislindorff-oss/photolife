@@ -151,6 +151,38 @@ QByteArray sampleTiffWithFarGps()
     return b;
 }
 
+// IFD0 points at an Exif IFD carrying ExposureTime 1/250, FNumber 5.6,
+// ISO 400 (an inline SHORT) and LensModel.
+QByteArray sampleTiffWithExposure()
+{
+    const QByteArray lens = QByteArrayLiteral("RF100-500mm F4.5-7.1 L IS USM\0");
+    const quint32 kExifIfdAt = 26;
+    const quint32 kExposureAt = 80;
+    const quint32 kFNumberAt = 88;
+    const quint32 kLensAt = 96;
+
+    QByteArray b;
+    b.append("II");
+    putU16(b, 0x002A);
+    putU32(b, 8);
+    putU16(b, 1);                                   // IFD0: the Exif pointer
+    putEntry(b, 0x8769, 4, 1, kExifIfdAt);
+    putU32(b, 0);
+    Q_ASSERT(b.size() == int(kExifIfdAt));
+    putU16(b, 4);
+    putEntry(b, 0x829A, 5, 1, kExposureAt);
+    putEntry(b, 0x829D, 5, 1, kFNumberAt);
+    putEntry(b, 0x8827, 3, 1, 400);
+    putEntry(b, 0xA434, 2, quint32(lens.size()), kLensAt);
+    putU32(b, 0);
+    Q_ASSERT(b.size() == int(kExposureAt));
+    putRational(b, 1, 250);
+    putRational(b, 56, 10);
+    Q_ASSERT(b.size() == int(kLensAt));
+    b.append(lens);
+    return b;
+}
+
 QByteArray wrapAsJpeg(const QByteArray &tiff)
 {
     QByteArray payload = QByteArrayLiteral("Exif\0\0") + tiff;
@@ -186,6 +218,8 @@ private slots:
     void prettyCameraNames_data();
     void prettyCameraNames();
     void focalTexts();
+    void parsesExposure();
+    void exposureAndApertureTexts();
 };
 
 namespace {
@@ -279,6 +313,33 @@ void TestExif::focalTexts()
     QCOMPARE(focalText(18.0), QStringLiteral("18 mm"));
     QCOMPARE(focalText(4.53), QStringLiteral("4.5 mm"));
     QCOMPARE(focalText(0), QString());
+}
+
+void TestExif::parsesExposure()
+{
+    const ExifData e = parseExifSegment(sampleTiffWithExposure());
+    QVERIFY(e.exposureTime.has_value());
+    QCOMPARE(*e.exposureTime, 1.0 / 250.0);
+    QVERIFY(e.fNumber.has_value());
+    QCOMPARE(*e.fNumber, 5.6);
+    QCOMPARE(e.iso.value_or(0), 400);
+    QCOMPARE(e.lensModel, QStringLiteral("RF100-500mm F4.5-7.1 L IS USM"));
+    // Older samples have none of them.
+    const ExifData plain = parseExifSegment(sampleTiff());
+    QVERIFY(!plain.exposureTime && !plain.fNumber && !plain.iso);
+    QVERIFY(plain.lensModel.isEmpty());
+}
+
+void TestExif::exposureAndApertureTexts()
+{
+    QCOMPARE(exposureText(1.0 / 250.0), QStringLiteral("1/250 s"));
+    QCOMPARE(exposureText(1.0 / 8.0), QStringLiteral("1/8 s"));
+    QCOMPARE(exposureText(0.5), QStringLiteral("0.5 s"));
+    QCOMPARE(exposureText(2.0), QStringLiteral("2 s"));
+    QCOMPARE(exposureText(0), QString());
+    QCOMPARE(apertureText(5.6), QStringLiteral("f/5.6"));
+    QCOMPARE(apertureText(11.0), QStringLiteral("f/11"));
+    QCOMPARE(apertureText(0), QString());
 }
 
 void TestExif::parsesDateAndMakeFromSegment()

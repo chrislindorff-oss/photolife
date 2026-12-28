@@ -150,13 +150,38 @@ ExifData parseExifSegment(const QByteArray &tiff)
     });
 
     if (exifIfd != 0 && exifIfd < quint32(tiff.size())) {
+        // One unsigned RATIONAL at `valuePos`, when it's a usable, positive number.
+        auto rational = [&](int valuePos) -> std::optional<double> {
+            bool ok1 = true, ok2 = true;
+            const quint32 num = read<quint32>(tiff, valuePos, bigEndian, &ok1);
+            const quint32 den = read<quint32>(tiff, valuePos + 4, bigEndian, &ok2);
+            if (ok1 && ok2 && den != 0 && num != 0)
+                return double(num) / double(den);
+            return std::nullopt;
+        };
         reader.walk(exifIfd, [&](quint16 tag, quint16 type, quint32 count, int valuePos) {
             if (tag == 0x920A && type == 5 && count == 1) {   // FocalLength, a RATIONAL
-                bool ok1 = true, ok2 = true;
-                const quint32 num = read<quint32>(tiff, valuePos, bigEndian, &ok1);
-                const quint32 den = read<quint32>(tiff, valuePos + 4, bigEndian, &ok2);
-                if (ok1 && ok2 && den != 0 && num != 0)
-                    out.focalLength = double(num) / double(den);
+                out.focalLength = rational(valuePos);
+                return;
+            }
+            if (tag == 0x829A && type == 5 && count >= 1) {   // ExposureTime
+                out.exposureTime = rational(valuePos);
+                return;
+            }
+            if (tag == 0x829D && type == 5 && count >= 1) {   // FNumber
+                out.fNumber = rational(valuePos);
+                return;
+            }
+            if (tag == 0x8827 && count >= 1 && (type == 3 || type == 4)) {   // ISO, a SHORT (or LONG)
+                bool okIso = true;
+                const quint32 iso = type == 3 ? read<quint16>(tiff, valuePos, bigEndian, &okIso)
+                                              : read<quint32>(tiff, valuePos, bigEndian, &okIso);
+                if (okIso && iso > 0)
+                    out.iso = int(iso);
+                return;
+            }
+            if (tag == 0xA434 && type == 2) {   // LensModel
+                out.lensModel = reader.ascii(valuePos, int(count));
                 return;
             }
             if ((tag == 0x9003 || tag == 0x0132) && type == 2 && !out.dateTimeOriginal.isValid()) {
@@ -480,6 +505,28 @@ QString focalText(double millimetres)
         return {};
     return millimetres < 10 ? QStringLiteral("%1 mm").arg(millimetres, 0, 'f', 1)
                             : QStringLiteral("%1 mm").arg(qRound(millimetres));
+}
+
+QString exposureText(double seconds)
+{
+    if (seconds <= 0)
+        return {};
+    if (seconds >= 0.3) {
+        // Whole seconds plainly, else one decimal: "2 s", "0.5 s", "1.3 s".
+        const double rounded = std::round(seconds * 10.0) / 10.0;
+        return rounded == std::floor(rounded) ? QStringLiteral("%1 s").arg(qint64(rounded))
+                                              : QStringLiteral("%1 s").arg(rounded, 0, 'f', 1);
+    }
+    return QStringLiteral("1/%1 s").arg(qRound(1.0 / seconds));
+}
+
+QString apertureText(double fNumber)
+{
+    if (fNumber <= 0)
+        return {};
+    const double rounded = std::round(fNumber * 10.0) / 10.0;
+    return rounded == std::floor(rounded) ? QStringLiteral("f/%1").arg(qint64(rounded))
+                                          : QStringLiteral("f/%1").arg(rounded, 0, 'f', 1);
 }
 
 } // namespace pl::scan

@@ -19,6 +19,10 @@ struct ExifData
     QString cameraMake;           // tag 0x010F
     QString cameraModel;          // tag 0x0110
     std::optional<double> focalLength;   // tag 0x920A, millimetres
+    std::optional<double> exposureTime;  // tag 0x829A, seconds
+    std::optional<double> fNumber;       // tag 0x829D
+    std::optional<int> iso;              // tag 0x8827 (ISOSpeedRatings / PhotographicSensitivity)
+    QString lensModel;                   // tag 0xA434
     std::optional<double> latitude;    // decimal degrees, +N/-S (GPS IFD)
     std::optional<double> longitude;   // decimal degrees, +E/-W (GPS IFD)
 
@@ -70,5 +74,9 @@ QString prettyCameraName(const QString &make, const QString &model);
 
 // "300 mm"; "4.5 mm" for the short focal lengths of phones and compacts.
 QString focalText(double millimetres);
+// "1/250 s", "1/8 s", "0.5 s", "2 s"; empty for 0 or less.
+QString exposureText(double seconds);
+// "f/5.6", "f/11"; empty for 0 or less.
+QString apertureText(double fNumber);
 
 } // namespace pl::scan
