@@ -255,7 +255,10 @@ known from your library's photos appear at once, even offline).</p>
       &rarr; <b>Compare Side by Side</b>) to see two to four photos at once &mdash; the
       ones selected, or the burst of the one you're on &mdash; zoomed and panned together:
       the wheel zooms them round the same spot, <b>A</b> or a double-click shows them 1:1,
-      and <b>R</b>, <b>B</b> and <b>N</b> reject, star or name the one under the pointer.
+      and <b>R</b>, <b>B</b> and <b>N</b> (or the buttons along the bottom) reject, star or
+      name the one under the pointer, which is outlined. Each photo's name, marks and
+      note are under it. Compare looks like the full-size viewer, and also opens at the
+      size and place you last left it.
       Right-click &rarr; <b>Keep This, Reject the Rest of the Burst</b> does the culling in
       one go. Nothing is rejected without you.</li>
   <li><b>Not sure?</b> Press <b>U</b> on a named photo to mark its name as uncertain: the
@@ -943,7 +946,7 @@ instead, or be left out. Photos not yet downloaded are fetched first.</p>
 <p>Right-click any of your own photos (in any grid) to star it as the <b>Best Shot</b>
 of its species &mdash; only available once the photo is identified. Starred photos get
 a gold star badge on their thumbnail and show up together in the <b>Best</b>
-tab (My Best Shots). The full-size viewer also has an Add/Remove Best Shot button. A photo already
+tab (My Best Shots). The full-size viewer also has a <b>Best Shot</b> button (<b>B</b>). A photo already
 rated 5 stars when it's added to the library &mdash; by Organise's <b>B</b>, or in
 Lightroom, darktable or another program (in the photo or its <i>.xmp</i> sidecar)
 &mdash; arrives as a Best Shot; unstar it here and it stays unstarred.</p>
@@ -1214,8 +1217,8 @@ photo selected &mdash; its photos, species, date, place and note, and whether it
       (500 m to start with) from the last one with a location starts a new observation;
       photos without a location go by time alone.
       Each observation lists its photos beneath it; <b>Photo size</b> makes them bigger
-      or smaller, and double-clicking a photo shows it full screen (Esc closes it, F11
-      makes it a window). It takes the species each photo is
+      or smaller, and double-clicking a photo shows it in the full-size viewer (Esc closes
+      it, F11 switches full screen). It takes the species each photo is
       matched to (a confirmed match first), the date of its earliest photo, and the
       location of the first photo that has one.</li>
   <li><b>Photo order.</b> The photos go in the order listed, and the first, marked
@@ -1392,19 +1395,45 @@ later. Answers are kept until PhotoLife closes, so asking again about the same p
 instant.</p>
 
 <h2 id="viewer">The image viewer</h2>
-<p>Double-click any thumbnail to open the full-size viewer. <b>Previous</b>/<b>Next</b>
-(or the Left/Right and Page Up/Down keys) move through the current set, Home/End jump
-to the ends, and Esc closes it. The star button adds or removes the photo as a best
-shot. If the photo has GPS data, <b>View on Map</b> opens its location in your
-browser. <b>I</b> (or <b>Identify</b>) asks iNaturalist what the photo shows &mdash; or,
-after a <b>Shift+drag</b> round part of it, just that part (see
-<a href="#identify">Identify with iNaturalist</a>). Opened from Organise, <b>R</b>
-rejects the photo and <b>N</b> names it (and the photos after it).</p>
+<p>Double-click any thumbnail (or press <b>V</b>) to open the full-size viewer. The photo
+sits on a dark background (<b>View &rarr; Appearance&hellip;</b> changes it), between two
+slim bars:</p>
+<ul>
+  <li><b>The top bar</b> has the photo's name, where it is in the set (<i>3 of 12</i>), its
+      marks (best shot, rejected, on iNaturalist), the zoom, <b>Details</b> and <b>Strip</b>,
+      full screen and close.</li>
+  <li><b>The bottom bar</b> has what you can do with the photo: <b>Best Shot</b> (<b>B</b>)
+      stars or unstars it; <b>Map</b> (<b>L</b>) opens where it was taken in your browser, and
+      a photo without a location has <b>Set Location&hellip;</b> instead; <b>Identify</b>
+      (<b>I</b>); <b>Open in File Manager</b> (<b>O</b>) shows the file in its folder;
+      <b>Show in Library</b> finds it in All Library Photos; <b>Copy</b> (<b>Ctrl+C</b>)
+      copies the photo to paste elsewhere. Opened from Organise, <b>Reject</b> (<b>R</b>)
+      and <b>Name</b> (<b>N</b>, which names the photos after it too) are there as well.
+      Each button shows only where it applies, and they wrap onto two rows in a narrow
+      window.</li>
+  <li><b>The details panel</b> at the right (<b>P</b>, or <b>Details</b>) shows the species,
+      when and where the photo was taken, its folder and file (pixel size, file size), the
+      camera and lens, and the exposure (shutter, aperture, ISO). It's shown or hidden
+      together with the photo grids' panel.</li>
+  <li><b>The strip</b> of thumbnails along the bottom (<b>T</b>, or <b>Strip</b>) shows the
+      whole set: rejected photos are dimmed and best shots have a star. Click one to go to
+      it.</li>
+</ul>
+<p>The arrow keys, Page Up/Down and Space move through the set (or the &lsaquo; &rsaquo;
+buttons at the edges, which show as you move the mouse), Home/End jump to the ends, and
+Esc closes it. <b>I</b> (or <b>Identify</b>) asks iNaturalist what the photo shows &mdash;
+or, after a <b>Shift+drag</b> round part of it, just that part (see
+<a href="#identify">Identify with iNaturalist</a>); its suggestions take the details
+panel's place until you press Esc or <b>Back to Details</b>. Esc closes the suggestions
+first, then clears the selection box, then closes the viewer. The viewer opens at the
+size and place (or full screen, <b>F11</b>) you last left it.</p>
 <p><b>Zooming.</b> Press <b>A</b> (or double-click) to switch between fitting the window
 and actual pixels (1:1, one photo pixel per screen pixel), centred on the spot under the
 pointer. The mouse wheel zooms in and out around the pointer, <b>+</b>/<b>&minus;</b>
-step the zoom, and <b>0</b> or <b>F</b> fits the photo again; the zoom shows beside the
-photo count. Zoomed in, the pointer becomes a hand: drag to pan. Moving to the next or
+step the zoom, and <b>0</b> or <b>F</b> fits the photo again. The zoom button in the top bar
+shows the zoom (<i>Fit</i> or <i>137%</i>), and its menu sets 50%, 100%, 200% or 400%.
+Zoomed in, the pointer becomes a hand: drag to pan. A small copy of the photo in the
+corner shows which part is on screen; click or drag in it to move there. Moving to the next or
 previous photo keeps the zoom and the spot, so you can compare a burst's sharpness. (A
 RAW file without a JPEG shows its embedded preview, which is full size on most cameras.)</p>
 
@@ -1491,7 +1520,7 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       the theme, an <b>accent colour</b> (five, or your own &mdash; one that would be hard to
       read is darkened or lightened, and it says so), <b>Comfortable</b> or <b>Compact</b>
       spacing, the <b>text size</b> (90&ndash;125%) and the <b>photo background</b> behind a
-      photo in the viewer and Compare (match the theme, neutral grey, darkroom or light mat).
+      photo in the viewer and Compare (dark, the default; neutral grey, darkroom or light mat).
       <b>Reset to Defaults</b> puts them all back.</li>
   <li>The <b>Reference Trees panel</b> on the left is hidden in Review Unmatched,
       iNaturalist and Organise, which don't need it, so they have the whole width. Press
@@ -1821,9 +1850,17 @@ follows you from view to view. The main ones:</p>
   <tr><td><b>0</b> or <b>F</b></td><td>Fit to the window</td></tr>
   <tr><td>Drag</td><td>Pan a zoomed photo</td></tr>
   <tr><td><b>R</b></td><td>Reject / keep the photo (Organise)</td></tr>
+  <tr><td><b>N</b></td><td>Name the photo (Organise)</td></tr>
+  <tr><td><b>B</b></td><td>Best shot / not</td></tr>
+  <tr><td><b>L</b></td><td>Where it was taken, on a map (or Set Location&hellip;)</td></tr>
+  <tr><td><b>O</b></td><td>Open in File Manager</td></tr>
+  <tr><td><b>P</b></td><td>Show / hide the details panel</td></tr>
+  <tr><td><b>T</b></td><td>Show / hide the strip of thumbnails</td></tr>
+  <tr><td><b>Ctrl+C</b></td><td>Copy the photo</td></tr>
   <tr><td><b>I</b></td><td>Identify with iNaturalist</td></tr>
   <tr><td><b>Shift</b>+drag</td><td>Select part of the photo to identify</td></tr>
-  <tr><td><b>Esc</b></td><td>Clear the selection, then close the viewer</td></tr>
+  <tr><td><b>F11</b></td><td>Full screen / back</td></tr>
+  <tr><td><b>Esc</b></td><td>Close the suggestions, clear the selection, then close the viewer</td></tr>
 </table>
 
 <h2 id="cli">Command line</h2>
