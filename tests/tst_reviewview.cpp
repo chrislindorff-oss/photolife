@@ -3,6 +3,10 @@
 // Keys that ask (C with several photos, Apply to Folder) aren't pressed here.
 
 #include "app/Application.h"
+#include "FakeTransport.h"
+#include "net/HttpClient.h"
+#include "settings/Settings.h"
+#include "ui/IdentifyPanel.h"
 #include "db/Database.h"
 #include "match/MatchEngine.h"
 #include "model/ReviewQueueModel.h"
@@ -14,6 +18,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QListWidget>
+#include <QImage>
 #include <QDir>
 #include <QFile>
 #include <QLabel>
@@ -137,6 +143,86 @@ private slots:
         match::MatchEngine engine(conn);
         engine.setAutoThreshold(2.0);   // everything waits for review
         engine.matchAll();
+    }
+
+    // Identify with iNaturalist from Review, against a scripted reply: I shows
+    // the suggestions among the candidates, and picking one selects it there,
+    // ready to confirm. Last: it swaps the app's transport and a photo's file.
+    void identifyChoosesACandidate()
+    {
+        auto fake = std::make_unique<FakeTransport>();
+        FakeTransport *transport = fake.get();
+        transport->responder = [](const net::Transport::Request &req, int) {
+            if (!req.url.path().endsWith(QStringLiteral("/computervision/score_image")))
+                return FakeTransport::httpStatus(404);
+            return FakeTransport::ok(R"({"total_results": 2, "results": [
+                {"combined_score": 91.0, "vision_score": 88.0, "frequency_score": 1,
+                 "taxon": {"id": 101, "rank": "species", "name": "Caladenia carnea",
+                           "preferred_common_name": "Pink Fingers"}},
+                {"combined_score": 5.0, "vision_score": 7.0, "frequency_score": 0,
+                 "taxon": {"id": 102, "rank": "species", "name": "Caladenia catenata",
+                           "preferred_common_name": "White Fingers"}}]})");
+        };
+        m_app->http().setTransportForTesting(std::move(fake));
+        m_app->setInatApiToken(QStringLiteral("eyJ.token"));
+        m_app->settings().setInatIdentifyTreesOnly(false);
+
+        auto pane = makePane();
+        pane->setAdvanced(true);
+        bool ensured = false;
+        pane->setIdentify([this] { return new IdentifyPanel(*m_app); },
+                          [&ensured](const taxonomy::Taxon &, std::function<void()> then) {
+                              ensured = true;
+                              then();
+                          });
+        auto *identify = pane->findChild<IdentifyPanel *>();
+        auto *queue = pane->findChild<QTreeView *>();
+        QPushButton *confirmButton = nullptr;
+        for (QPushButton *b : pane->findChildren<QPushButton *>())
+            if (b->text().startsWith(QStringLiteral("&Confirm")))
+                confirmButton = b;
+        QVERIFY(identify && queue && confirmButton);
+        QVERIFY(!identify->isVisible());
+        QVERIFY(currentId(queue) > 0);
+
+        // The photo has to be a real one for iNaturalist to be asked.
+        const QString path = queue->currentIndex().data(ReviewQueueModel::PreviewPathRole).toString();
+        QVERIFY(!path.isEmpty());
+        QImage image(64, 48, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QVERIFY(image.save(path, "JPEG"));
+
+        queue->setFocus();
+        press(queue, Qt::Key_I);
+        QVERIFY(identify->isVisible());
+        QTRY_VERIFY(identify->hasSuggestions());
+        QCOMPARE(transport->received.size() >= 1, true);
+        QCOMPARE(transport->received.first().bearerToken, QStringLiteral("eyJ.token"));
+
+        // Among the candidates, not over them: both are on show.
+        auto *suggestions = identify->findChild<QListWidget *>();
+        QVERIFY(suggestions && suggestions->isVisible());
+        QListWidgetItem *carnea = nullptr;
+        for (int i = 0; i < suggestions->count(); ++i)
+            if (suggestions->item(i)->text().contains(QStringLiteral("Caladenia carnea")))
+                carnea = suggestions->item(i);
+        QVERIFY(carnea);
+        QListWidget *candidates = nullptr;
+        for (QListWidget *l : pane->findChildren<QListWidget *>())
+            if (l != suggestions && !identify->isAncestorOf(l) && l->isVisible())
+                candidates = l;
+        QVERIFY(candidates);
+        QVERIFY(identify->height() > 100);
+        QVERIFY(candidates->height() > 40);
+        QVERIFY(!identify->geometry().intersects(candidates->geometry()));
+
+        // Picking it makes it the chosen candidate, ready to confirm.
+        emit suggestions->itemClicked(carnea);
+        QCoreApplication::processEvents();
+        QVERIFY(ensured);
+        QVERIFY(candidates->currentItem());
+        QCOMPARE(candidates->currentItem()->data(Qt::UserRole).toLongLong(), 101);
+        QVERIFY(confirmButton->isEnabled());
     }
 
     void cleanupTestCase()

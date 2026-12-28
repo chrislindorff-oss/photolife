@@ -49,6 +49,9 @@ public:
     void setMinRequestIntervalMs(int ms) { m_minIntervalMs = ms; }
     void setMaxRetries(int n) { m_maxRetries = n; }
     void setRetryBaseDelayMs(int ms) { m_retryBaseMs = ms; }
+    // Tests only: answer requests from a scripted transport instead (call it
+    // before any request is out).
+    void setTransportForTesting(std::unique_ptr<Transport> transport) { m_transport = std::move(transport); }
 
     using Handler = std::function<void(HttpResponse)>;
     // `bearerToken`, when non-empty, is sent as `Authorization: Bearer` and

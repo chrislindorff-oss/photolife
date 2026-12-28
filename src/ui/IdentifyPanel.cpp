@@ -126,6 +126,11 @@ IdentifyPanel::IdentifyPanel(Application &app, QWidget *parent)
     m_status->setWordWrap(true);
     m_list = new QListWidget(this);
     m_list->setMinimumHeight(120);
+    // Long suggestions ("… — 91% · seen nearby · in your trees") wrap in a
+    // narrow column (Review's) rather than hiding behind a sideways scroll.
+    m_list->setWordWrap(true);
+    m_list->setResizeMode(QListView::Adjust);
+    m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_treesOnly = new QCheckBox(tr("Only taxa in my trees"), this);
     m_treesOnly->setChecked(m_app.settings().inatIdentifyTreesOnly());
     m_commonNames = new QCheckBox(tr("Name with common names"), this);
