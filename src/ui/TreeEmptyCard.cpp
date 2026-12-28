@@ -1,0 +1,112 @@
+#include "ui/TreeEmptyCard.h"
+
+#include <QAction>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+#include <functional>
+
+namespace pl {
+
+TreeEmptyCard::TreeEmptyCard(QWidget *parent) : QWidget(parent)
+{
+    auto *card = new QFrame(this);
+    card->setObjectName(QStringLiteral("treeEmpty"));   // the card style (views.qss)
+    card->setMaximumWidth(520);
+    m_frame = card;
+    m_title = new QLabel(card);
+    m_title->setObjectName(QStringLiteral("emptyTitle"));
+    m_title->setAlignment(Qt::AlignCenter);
+    m_title->setWordWrap(true);
+    QFont f = m_title->font();
+    f.setBold(true);
+    f.setPointSizeF(f.pointSizeF() * 1.2);
+    m_title->setFont(f);
+    m_text = new QLabel(card);
+    m_text->setAlignment(Qt::AlignCenter);
+    m_text->setWordWrap(true);
+    m_text->setTextFormat(Qt::RichText);
+    // They wrap: never what makes the window wider.
+    m_title->setMinimumWidth(1);
+    m_text->setMinimumWidth(1);
+    m_buttons = new QHBoxLayout;
+    m_buttons->addStretch(1);
+    m_buttons->addStretch(1);
+
+    auto *inner = new QVBoxLayout(card);
+    inner->setContentsMargins(24, 20, 24, 20);
+    inner->setSpacing(10);
+    inner->addWidget(m_title);
+    inner->addWidget(m_text);
+    inner->addLayout(m_buttons);
+
+    auto *row = new QHBoxLayout;
+    row->addStretch(1);
+    row->addWidget(card, 3);
+    row->addStretch(1);
+    auto *layout = new QVBoxLayout(this);
+    layout->addStretch(1);
+    layout->addLayout(row);
+    layout->addStretch(2);
+}
+
+QPushButton *TreeEmptyCard::addButton(const QString &text)
+{
+    auto *button = new QPushButton(text, this);
+    button->hide();
+    m_buttons->insertWidget(m_buttons->count() - 1, button);
+    m_all << button;
+    return button;
+}
+
+QPushButton *TreeEmptyCard::addButton(QAction *action)
+{
+    QPushButton *button = addButton(action->text());
+    const auto sync = [button, action] {
+        button->setText(action->text());
+        button->setEnabled(action->isEnabled());
+        button->setToolTip(action->toolTip());
+    };
+    sync();
+    connect(action, &QAction::changed, button, sync);
+    connect(button, &QPushButton::clicked, action, &QAction::trigger);
+    return button;
+}
+
+void TreeEmptyCard::setMessage(const QString &title, const QString &text, const QList<QPushButton *> &buttons)
+{
+    m_title->setText(title);
+    m_text->setText(text);
+    m_text->setVisible(!text.isEmpty());
+    for (QPushButton *b : std::as_const(m_all))
+        b->setVisible(buttons.contains(b));
+    // Measured again now: hiding a button invalidates only its parent's own
+    // layout, and the rows nested in it (the buttons', the card's) keep
+    // their old width -- which a stack counts even for a page not on show.
+    std::function<void(QLayout *)> invalidate = [&invalidate](QLayout *layout) {
+        for (int i = 0; i < layout->count(); ++i) {
+            if (QLayout *inner = layout->itemAt(i)->layout())
+                invalidate(inner);
+        }
+        layout->invalidate();
+    };
+    invalidate(m_frame->layout());
+    invalidate(layout());
+    m_frame->updateGeometry();
+    updateGeometry();
+}
+
+QString TreeEmptyCard::title() const
+{
+    return m_title->text();
+}
+
+QString TreeEmptyCard::text() const
+{
+    return m_text->text();
+}
+
+} // namespace pl

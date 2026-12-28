@@ -197,6 +197,10 @@ qt_add_library(photolife_core STATIC
     ui/KeysDialog.h ui/KeysDialog.cpp
     ui/CapturePanel.h ui/CapturePanel.cpp
     ui/CaptureGridPage.h ui/CaptureGridPage.cpp
+    ui/TreeTabHeader.h ui/TreeTabHeader.cpp
+    ui/TreeEmptyCard.h ui/TreeEmptyCard.cpp
+    ui/TaxonPanel.h ui/TaxonPanel.cpp
+    ui/TaxonListPage.h ui/TaxonListPage.cpp
     ui/OrganiseStepper.h ui/OrganiseStepper.cpp
     ui/ServerBar.h          ui/ServerBar.cpp
     ui/ServerDialogs.h      ui/ServerDialogs.cpp
