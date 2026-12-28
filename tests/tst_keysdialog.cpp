@@ -79,6 +79,22 @@ private slots:
         QVERIFY(!texts.contains(QStringLiteral("First")));
     }
 
+    void sizedToItsKeys()
+    {
+        // As wide as its longest line, when built and when changed while open.
+        const QString longText = QStringLiteral("Choose the species of the selected observations, and more");
+        KeysDialog dialog({{QStringLiteral("First"), {{QStringLiteral("N"), longText}}}});
+        QLabel probe(longText);
+        QVERIFY2(dialog.width() > probe.sizeHint().width(), qPrintable(QString::number(dialog.width())));
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        QVERIFY(dialog.width() > probe.sizeHint().width());
+        const QString longer = longText + QStringLiteral(", and then some more besides");
+        dialog.setSections({{QStringLiteral("Second"), {{QStringLiteral("U"), longer}}}});
+        QLabel probe2(longer);
+        QVERIFY2(dialog.width() > probe2.sizeHint().width(), qPrintable(QString::number(dialog.width())));
+    }
+
     void viewerKeysListed()
     {
         QStringList keys;

@@ -158,6 +158,11 @@ void KeysDialog::setSections(const QList<KeySection> &sections)
         }
     }
     grid->setRowStretch(row, 1);
+    // Labels added while the window is open stay hidden until the event loop
+    // shows them, and the layout's size leaves hidden ones out: show them now,
+    // or switching view with the window open shrinks it to nothing.
+    for (QWidget *w : m_content->findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+        w->show();
     // As tall as it needs, up to most of the screen; it scrolls beyond that.
     const QSize content = m_content->sizeHint();
     const int maxHeight = screen() ? screen()->availableGeometry().height() * 4 / 5 : 800;

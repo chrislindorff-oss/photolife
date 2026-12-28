@@ -1091,12 +1091,36 @@ work offline, export to a local folder and sync that folder to the cloud separat
 <p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p>The <b>iNaturalist</b> view (toolbar, <b>View</b> menu or <b>iNaturalist Tools</b>
 menu) holds the features that work with an iNaturalist account rather than a
-particular reference tree. The account bar at the top is shared by all of them:
-your iNaturalist username, and optionally a personal API token from
-inaturalist.org/users/api_token (it expires after about 24 hours). Without a token,
+particular reference tree, on five tabs: <b>Download</b>, <b>Compare</b>,
+<b>Upload</b>, <b>Check IDs</b> and <b>Already There?</b> (hover over a tab for its
+full name). Upload shows how many photos wait to go up, and Already There? how many
+matches wait for a yes or no; a tab that's busy shows a dot.</p>
+<p>The <b>account chip</b> at the top right is shared by all of them. It shows who
+you are and whether you're signed in (&ldquo;<i>yourname</i> &middot; signed in&rdquo;,
+&ldquo;&middot; no token&rdquo; or &ldquo;&middot; token expired&rdquo;), or <b>Set Up
+Account</b> until you've given your username. Click it for your iNaturalist username,
+and optionally a personal API token from inaturalist.org/users/api_token (it expires
+after about 24 hours); what you type is kept when the box closes. Without a token,
 geoprivacy-obscured species come back with fuzzed coordinates, even for your own
-observations. <b>iNaturalist Tools &rarr; iNaturalist Account</b> jumps straight to
-it.</p>
+observations. <b>iNaturalist Tools &rarr; iNaturalist Account</b> opens it too.</p>
+<p>Every tab is laid out the same way:</p>
+<ul>
+  <li>a <b>strip across the top</b> with what to search or check, and the button that
+      does it (<b>Search iNaturalist</b>, <b>Compare</b>, <b>Check Now</b>);</li>
+  <li>a <b>header row</b>: how many there are, a filter box, and chips that narrow the
+      list;</li>
+  <li>the <b>list</b>, with a <b>panel</b> beside it for the item selected: its photo
+      (or yours beside iNaturalist's), details, and the buttons that act on it.
+      <b>P</b> or the header's <b>Panel</b> button shows or hides it, along with the
+      other views' panels;</li>
+  <li>a <b>progress line</b> along the bottom while something runs, with <b>Stop</b>
+      where it can stop; afterwards it says how it went.</li>
+</ul>
+<p>An empty tab says why, and offers the next step &mdash; <b>Set Up
+Account&hellip;</b>, <b>Search iNaturalist</b>, <b>Check Now</b> or <b>Clear
+Filter</b>. While a list has the keyboard, single keys act on the selection (each tab's
+are in the panel and the Keys window): <b>/</b> goes to the filter (<b>Esc</b> back),
+<b>Space</b> shows the photo larger and <b>O</b> opens it on iNaturalist.</p>
 <p><b>Get Token&hellip;</b> saves pasting the token: it opens iNaturalist's token page
 in your browser (sign in there if asked), and as soon as you press <b>Ctrl+A</b> then
 <b>Ctrl+C</b> on that page, PhotoLife takes the token from what you copied, saves it and
@@ -1105,22 +1129,23 @@ what's happening: that it's watching the clipboard (for five minutes), that some
 you copied isn't a token, that it has your token and is checking it with iNaturalist,
 and then whose account it is. You can paste the token into it instead. Beside the token
 you see until when it's good &mdash; &ldquo;Signed in until 3:40 pm tomorrow&rdquo;.</p>
-<p><b>Download My Observations</b> finds photos from your own observations that
+<p><b>Download</b> (Download My Observations) finds photos from your own observations that
 aren't in your library yet.</p>
 <ul>
   <li>Choose a <b>Tree</b> (it follows the tree selected on the left until you pick one
       yourself), then search either <b>Species in this tree</b> or <b>All my
-      observations</b>. <b>Restrict to this tree's locality</b> limits either search to
-      the tree's region.</li>
+      observations</b> with <b>Search iNaturalist</b>. The <b>Tree's locality</b> chip
+      limits either search to the tree's region.</li>
   <li><b>Limit to taxon</b> narrows either search to one group (a family, genus,
       order&hellip;) and everything beneath it: pick one with <b>Choose Taxon&hellip;</b>,
       or use the taxon selected in the Reference Trees panel with <b>Use Tree
       Selection</b>. <b>All Taxa</b> removes the limit.</li>
   <li>Results are badged <b>NEW</b> (no photos of that taxon in your library) or
-      <b>NO TREE</b> (the taxon isn't in any reference tree); <b>Show</b> lists just
-      those. Faded photos look like ones you already have; <b>Select All</b> skips
-      them.</li>
-  <li><b>Download Selected&hellip;</b> saves full-resolution originals, with EXIF
+      <b>NO TREE</b> (the taxon isn't in any reference tree); the header's list shows
+      just those. Faded photos look like ones you already have; <b>Hide faded</b> takes
+      them out, and <b>Select All</b> (<b>A</b>) skips them. The panel shows the photo
+      selected, its species, date and place.</li>
+  <li><b>Download Selected&hellip;</b> (<b>D</b>) saves full-resolution originals, with EXIF
       author, GPS, date and taxon, into a new timestamped folder inside the folder you
       choose. It then adds that folder to your library and matches just those photos.
       The rest of PhotoLife is locked until it's done; <b>Cancel</b> stops after the
@@ -1130,7 +1155,7 @@ aren't in your library yet.</p>
       being skipped. Any that still fail are listed at the end and left selected, so
       <b>Download Selected&hellip;</b> again retries just those.</li>
 </ul>
-<p><b>Compare Species</b> sets an iNaturalist observer's taxa against your reference
+<p><b>Compare</b> (Compare Species) sets an iNaturalist observer's taxa against your reference
 trees and photo library &mdash; for example, to find species you've recorded on
 iNaturalist that are missing from a tree.</p>
 <ul>
@@ -1139,23 +1164,27 @@ iNaturalist that are missing from a tree.</p>
       species, species as their genus, and so on. Choose which <b>Observations</b>
       count (all, verifiable, or research grade only), what to <b>Compare with</b> (one
       tree or all of them) and, optionally, a <b>Limit to taxon</b> group.</li>
-  <li>After you press <b>Compare</b>, the counts across the top (<b>On iNat, not in
-      tree</b>, <b>On iNat, not in library</b>, <b>In tree, not on iNat</b>&hellip;)
-      filter the table below when clicked. <b>Export CSV&hellip;</b> saves the rows
-      shown.</li>
-  <li>Right-click a row to see those observations on iNaturalist, show the taxon in its
-      tree, add it to the tree, or jump to <b>Download My Observations</b> for just that
-      taxon.</li>
+  <li>After you press <b>Compare</b>, the header's <b>Show</b> list picks which rows to
+      see, with how many of each (<b>On iNat, not in tree</b>, <b>On iNat, not in
+      library</b>, <b>In tree, not on iNat</b>&hellip;). <b>Export CSV&hellip;</b> saves
+      the rows shown.</li>
+  <li>The panel shows the taxon selected with its reference photo, and badges for
+      whether it's on iNaturalist, in the tree and photographed. Its buttons (or a
+      right-click) show the taxon in its tree (<b>Enter</b>), add it to the tree
+      (<b>A</b>), jump to <b>Download</b> for just that taxon (<b>D</b>), or see those
+      observations on iNaturalist.</li>
   <li>Taxa observed only above the chosen rank (e.g. a genus-only record when comparing
       species) can't be placed and are reported separately.</li>
 </ul>
 
 <h2 id="inat-upload">Uploading observations to iNaturalist</h2>
 <p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
-<p><b>Upload Observations</b>, the third tab of the iNaturalist view (also
+<p><b>Upload</b> (Upload Observations), the third tab of the iNaturalist view (also
 <b>iNaturalist Tools &rarr; Upload Observations</b>), sends photos from your library to
 your iNaturalist account as new observations, each with a species, a date and a
-location. One observation can have several photos.</p>
+location. One observation can have several photos. The panel shows the observation or
+photo selected &mdash; its photos, species, date, place and note, and whether it's ready
+&mdash; with the buttons below; <b>Upload</b> is at the bottom right.</p>
 <ul>
   <li><b>Adding photos.</b> <b>Add Photos&hellip;</b> searches the library by when the
       photos were taken, their folder and part of a species' scientific or common name.
@@ -1196,13 +1225,14 @@ location. One observation can have several photos.</p>
       their order.</li>
   <li><b>Putting it right.</b> <b>Merge</b> joins the selected observations (asking which
       species, if they differ); <b>Split Here</b> starts a new observation at the
-      selected photo; <b>Remove</b> takes observations or photos out. <b>Choose
-      Species&hellip;</b> picks a species from the catalogue, and <b>Identify&hellip;</b>
-      asks iNaturalist's computer vision (iNaturalist is told the species came from its
-      suggestions). <b>Set Location&hellip;</b> is <b>Set Location on Map</b>: the location
+      selected photo; <b>Remove</b> takes observations or photos out (keys <b>M</b>,
+      <b>X</b>, <b>Delete</b>). <b>Choose Species&hellip;</b> (<b>C</b>) picks a species
+      from the catalogue, and <b>Identify&hellip;</b> (<b>I</b>) asks iNaturalist's
+      computer vision (iNaturalist is told the species came from its
+      suggestions). <b>Set Location&hellip;</b> (<b>L</b>) is <b>Set Location on Map</b>: the location
       is saved to the photos too. <b>Set Date&hellip;</b> is for an observation none of
-      whose photos has a date. Double-click the <b>Note</b> column (or right-click &rarr;
-      <b>Note&hellip;</b>) to write a description, on as many lines as you like.
+      whose photos has a date. Double-click the <b>Note</b> column (or <b>Note&hellip;</b>
+      in the panel, or right-click &rarr; <b>Note&hellip;</b>) to write a description, on as many lines as you like.
       Right-click &rarr; <b>Annotations&hellip;</b> sets the sex, life stage, alive or dead,
       and flowers and fruits, added on iNaturalist once the observation is made; they're
       shown in square brackets in the Note column. Photos given <b>Notes for This Run</b> in
@@ -1241,12 +1271,13 @@ location. One observation can have several photos.</p>
       public on iNaturalist as soon as they arrive. Each photo goes as a copy 2048 pixels
       across, without the file's metadata (a RAW sends its embedded preview); your files
       aren't changed. Observations that went up whole are then taken off the list (the
-      message underneath links to the last one, to see it on iNaturalist); any that
+      progress line links to the last one, to see it on iNaturalist); any that
       couldn't be sent stay, with the reason in Status, for <b>Upload</b> to try again.</li>
 </ul>
 <p>Uploading needs your iNaturalist token (see <b>Get Token&hellip;</b> above). It lasts
-a day: if it runs out partway, the upload stops and says so &mdash; get a new token and
-press <b>Upload</b> again. Every observation and photo iNaturalist accepts is recorded in
+a day: if it runs out partway, the upload stops and says so &mdash; get a new token
+(<b>Get Token&hellip;</b> appears beside &ldquo;As&rdquo; at the top whenever yours is
+missing or expired) and press <b>Upload</b> again. Every observation and photo iNaturalist accepts is recorded in
 the catalogue straight away, so nothing is ever sent twice: after a failure, a stop or
 an expired token, <b>Upload</b> sends only what's missing, adding any photos left over
 to the observation already made. Photos on iNaturalist show as <b>On iNaturalist</b>
@@ -1267,7 +1298,7 @@ selected photos as not there, and they go up as a new observation.</p>
 
 <h2 id="inat-check">Checking iNaturalist's identifications</h2>
 <p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
-<p><b>Check Identifications</b>, the fourth tab of the iNaturalist view, sets your
+<p><b>Check IDs</b> (Check Identifications), the fourth tab of the iNaturalist view, sets your
 observations that have photos here (uploaded from PhotoLife, or downloaded from iNaturalist)
 against what the iNaturalist community has made of them since. <b>Check Now</b> asks
 iNaturalist about them all; nothing is changed there. Each one's row shows the photo, your
@@ -1275,23 +1306,23 @@ name for it, iNaturalist's, and how they stand: <b>Narrowed down</b> (a species 
 the genus, say), <b>Taken up a level</b> (the community backed off, perhaps to the species
 from your subspecies, or to a complex), <b>Different</b>, or <b>Named on iNaturalist</b> for
 photos you hadn't named. A name that isn't a species shows its rank. Its quality grade and
-how many identifications agree are there too, and <b>Only where iNaturalist differs</b> hides
-the rest.</p>
-<p><b>Use iNaturalist's Name</b> gives the photos here iNaturalist's name, as Match with iNat
-Observation does. <b>Keep Mine</b> leaves yours and hides the row &mdash; until iNaturalist's
-name changes again. <b>Open on iNaturalist</b> (or a double-click) shows the observation in
-your browser.</p>
+how many identifications agree are there too, and the <b>Only differences</b> chip hides
+the rest. The panel sets the two names side by side, with your photo.</p>
+<p><b>Use iNaturalist's Name</b> (<b>U</b>) gives the photos here iNaturalist's name, as Match
+with iNat Observation does. <b>Keep Mine</b> (<b>K</b>) leaves yours and hides the row &mdash;
+until iNaturalist's name changes again. <b>Open on iNaturalist</b> (<b>O</b>, or a
+double-click) shows the observation in your browser.</p>
 
 <h2 id="inat-presence">Already on iNaturalist?</h2>
 <p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p>Photos you posted from the iNaturalist app or website, or before you used PhotoLife,
 aren't linked to their observations here, so they'd still count as <b>To upload</b>.
-<b>iNaturalist Tools &rarr; Already on iNaturalist?</b> finds them. <b>Check Now</b> reads
+<b>Already There?</b> (<b>iNaturalist Tools &rarr; Already on iNaturalist?</b>) finds them. <b>Check Now</b> reads
 the details of your observations from iNaturalist &mdash; species, date, time and place,
 not their photos (nothing is downloaded into the library, and nothing changes on
 iNaturalist) &mdash; and compares every named photo not yet known to be there with
-them. The details are kept, so the next check reads only observations added since; tick
-<b>Read all my observations again</b> after changing or deleting some on iNaturalist.
+them. The details are kept, so the next check reads only observations added since; turn
+on <b>Read all again</b> after changing or deleting some on iNaturalist.
 With your token (<b>Get Token&hellip;</b>), observations whose location you've hidden are
 compared by their true place; without it, by their rough one. Times are compared both as
 iNaturalist shows them and as they were entered: a camera's clock time sent with the wrong
@@ -1312,10 +1343,11 @@ time. Photos dated by their file name (<i>&hellip; 28-9-2020</i>, or
       200 m of an observation on any date.</li>
 </ul>
 <p>Medium and Low wait under <b>To check</b>, grouped by observation, your photo beside
-it: <b>Yes, It's on iNaturalist</b> links them, <b>No, Not on iNaturalist</b> remembers
-they aren't (later checks don't suggest them again), and a double-click opens the
-observation. Select a heading to decide everything under it. <b>Undo Last Check</b>
-forgets what the last check decided; your own yes and no stay.</p>
+it, and the panel shows the photo selected beside the observation's: <b>Yes, It's on
+iNaturalist</b> (<b>Y</b>) links them, <b>No, Not on iNaturalist</b> (<b>N</b>) remembers
+they aren't (later checks don't suggest them again), and a double-click or <b>O</b> opens
+the observation. Select a heading to decide everything under it. <b>Undo Last Check</b>
+(<b>U</b>) forgets what the last check decided; your own yes and no stay.</p>
 <p>In the photo grids, right-click &rarr; <b>Already on iNaturalist</b> marks photos
 yourself: <b>Mark as On iNaturalist&hellip;</b> (give the observation's number or link to
 link them to it), <b>Mark as Not on iNaturalist</b>, or <b>Clear iNaturalist Mark</b>.
@@ -1771,6 +1803,16 @@ follows you from view to view. The main ones:</p>
   <tr><td><b>O</b></td><td>Open its page on iNaturalist</td></tr>
   <tr><td><b>/</b>, then <b>Esc</b></td><td>To the filter, and back to the list</td></tr>
   <tr><td><b>P</b></td><td>Show or hide the species panel</td></tr>
+  <tr><td colspan="2"><i>In the iNaturalist view (single keys while a tab's list has the keyboard):</i></td></tr>
+  <tr><td><b>Space</b></td><td>The photo, larger</td></tr>
+  <tr><td><b>O</b></td><td>Open on iNaturalist</td></tr>
+  <tr><td><b>/</b>, then <b>Esc</b></td><td>To the filter, and back to the list</td></tr>
+  <tr><td><b>P</b></td><td>Show or hide the panel</td></tr>
+  <tr><td>Download</td><td><b>D</b> download selected, <b>A</b> select all</td></tr>
+  <tr><td>Compare</td><td><b>Enter</b> show in tree, <b>A</b> add to tree, <b>D</b> download your observations of it</td></tr>
+  <tr><td>Upload</td><td><b>C</b> choose species, <b>I</b> identify, <b>L</b> set location, <b>M</b> merge, <b>X</b> split, <b>Delete</b> remove, <b>Alt+Up / Alt+Down</b> move a photo</td></tr>
+  <tr><td>Check IDs</td><td><b>U</b> use iNaturalist's name, <b>K</b> keep mine</td></tr>
+  <tr><td>Already There?</td><td><b>Y</b> yes, <b>N</b> no, <b>U</b> undo last check</td></tr>
   <tr><td colspan="2"><i>In the image viewer:</i></td></tr>
   <tr><td><b>&larr; / &rarr;</b></td><td>Previous / next photo</td></tr>
   <tr><td><b>Home / End</b></td><td>First / last photo</td></tr>
