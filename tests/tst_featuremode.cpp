@@ -44,7 +44,10 @@ void TestFeatureMode::initTestCase()
     QStandardPaths::setTestModeEnabled(true);
     QCoreApplication::setOrganizationName(QString::fromLatin1(kOrgName));
     QCoreApplication::setOrganizationDomain(QString::fromLatin1(kOrgDomain));
-    QCoreApplication::setApplicationName(QString::fromLatin1(kAppName));
+    // Its own settings file: tst_settings, run alongside it (ctest -j), uses
+    // PhotoLife's and writes server profiles, an iNat username and the
+    // Basic/Advanced choice into it -- which a fresh start must not see.
+    QCoreApplication::setApplicationName(QString::fromLatin1(kAppName) + QStringLiteral("-tst_featuremode"));
 }
 
 void TestFeatureMode::init()
