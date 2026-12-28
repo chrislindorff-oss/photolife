@@ -201,6 +201,9 @@ qt_add_library(photolife_core STATIC
     ui/EmptyCard.h ui/EmptyCard.cpp
     ui/TaxonPanel.h ui/TaxonPanel.cpp
     ui/TaxonListPage.h ui/TaxonListPage.cpp
+    ui/RunStrip.h ui/RunStrip.cpp
+    ui/InatObservationPanel.h ui/InatObservationPanel.cpp
+    ui/InatTabPage.h ui/InatTabPage.cpp
     ui/OrganiseStepper.h ui/OrganiseStepper.cpp
     ui/ServerBar.h          ui/ServerBar.cpp
     ui/ServerDialogs.h      ui/ServerDialogs.cpp

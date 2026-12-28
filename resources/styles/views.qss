@@ -412,3 +412,16 @@ QProgressBar[reviewProgress="true"]::chunk {
     background: @accent@;
     border-radius: 2px;
 }
+
+/* An iNaturalist tool's query strip: what to ask iNaturalist, above the list. */
+QFrame#queryStrip {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radius@px;
+}
+
+/* The iNaturalist account, at the tabs' right: accent until it's set up. */
+QToolButton#inatAccountChip[needsSetup="true"] {
+    color: @accent@;
+    font-weight: 600;
+}
