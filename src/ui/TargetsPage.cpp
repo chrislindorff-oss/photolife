@@ -173,8 +173,10 @@ void TargetsPage::updateCard()
         for (QPushButton *b : {m_chooseTree, m_newTree})
             if (b)
                 buttons << b;
-        m_card->setMessage(tr("Choose a reference tree"),
-                           tr("Targets looks for a tree's species, near a place, that you haven't photographed yet."),
+        const bool any = m_card->anyTrees(m_chooseTree);
+        m_card->setMessage(EmptyCard::noTreeTitle(any),
+                           tr("Targets looks for a tree's species, near a place, that you haven't photographed yet.")
+                               + QLatin1Char(' ') + EmptyCard::noTreeEnding(any),
                            buttons);
     } else if (!m_at) {
         m_card->setMessage(tr("Where are you going?"),

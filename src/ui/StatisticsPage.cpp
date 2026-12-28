@@ -457,8 +457,10 @@ void StatisticsPage::reload(int projectId, const coverage::PhotoFilter &filter)
     m_card->clear();
     if (!open) {
         m_header->setCount(tr("No statistics"));
-        showCard(tr("Choose a reference tree"),
-                 tr("Statistics count a tree's species and photos by year, month and place."),
+        const bool any = m_card->anyTrees(m_chooseTree);
+        showCard(EmptyCard::noTreeTitle(any),
+                 tr("Statistics count a tree's species and photos by year, month and place.") + QLatin1Char(' ')
+                     + EmptyCard::noTreeEnding(any),
                  {m_chooseTree, m_newTree});
         m_summary->clear();
         return;

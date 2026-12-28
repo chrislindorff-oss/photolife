@@ -110,6 +110,23 @@ void EmptyCard::showButtons()
     updateGeometry();
 }
 
+QString EmptyCard::noTreeTitle(bool anyTrees)
+{
+    return anyTrees ? tr("Choose a reference tree") : tr("Make a reference tree");
+}
+
+QString EmptyCard::noTreeEnding(bool anyTrees)
+{
+    return anyTrees ? tr("Choose one at the top of the Reference Trees panel, or make one.")
+                    : tr("Make one to start.");
+}
+
+bool EmptyCard::anyTrees(QPushButton *chooseTree) const
+{
+    const QAction *action = chooseTree ? actionOf(chooseTree) : nullptr;
+    return !action || action->isVisible();
+}
+
 QString EmptyCard::title() const
 {
     return m_title->text();

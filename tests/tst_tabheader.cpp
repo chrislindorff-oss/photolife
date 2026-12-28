@@ -109,6 +109,22 @@ private slots:
         QVERIFY(open->isHidden());   // not listed now
     }
 
+    // With no tree to choose, the Tree tabs' cards say to make one.
+    void noTreesSaysMakeOne()
+    {
+        EmptyCard card;
+        QAction choose(QStringLiteral("Choose a Reference Tree…"));
+        QPushButton *button = card.addButton(&choose);
+        QCOMPARE(card.actionOf(button), &choose);
+        QVERIFY(card.anyTrees(button));
+        QCOMPARE(EmptyCard::noTreeTitle(true), QStringLiteral("Choose a reference tree"));
+        choose.setVisible(false);   // no trees
+        QVERIFY(!card.anyTrees(button));
+        QCOMPARE(EmptyCard::noTreeTitle(false), QStringLiteral("Make a reference tree"));
+        QCOMPARE(EmptyCard::noTreeEnding(false), QStringLiteral("Make one to start."));
+        QVERIFY(EmptyCard::noTreeEnding(true).contains(QStringLiteral("Reference Trees panel")));
+    }
+
     void aClearedCardDoesNotSizeTheWindow()
     {
         EmptyCard card;

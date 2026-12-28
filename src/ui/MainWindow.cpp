@@ -3078,9 +3078,10 @@ void MainWindow::updateMissingCard(int missingSpecies, int missingBelow, bool sh
     bool card = true;
     const QString filter = m_missingSearch->text().trimmed();
     if (currentProjectId() <= 0) {
-        m_missingCard->setMessage(tr("Choose a reference tree"),
+        const bool any = m_missingCard->anyTrees(m_missingChooseTree);
+        m_missingCard->setMessage(EmptyCard::noTreeTitle(any),
                                   tr("Missing lists the species of a reference tree that you haven't photographed "
-                                     "yet. Choose one on the left, or make one."),
+                                     "yet.") + QLatin1Char(' ') + EmptyCard::noTreeEnding(any),
                                   {m_missingChooseTree, m_missingNewTree});
     } else if (m_coverage.byTaxon.isEmpty()) {
         m_missingCard->setMessage(tr("This tree has no species yet"),
@@ -6848,9 +6849,10 @@ void MainWindow::updateUntreedCard()
     const QString filter = m_untreedSearch->text().trimmed();
     bool card = true;
     if (mode == UntreedNotInSelectedTree && currentProjectId() <= 0) {
-        m_untreedCard->setMessage(tr("Choose a reference tree"),
-                                  tr("This lists the photographed taxa that the tree chosen on the left doesn't "
-                                     "have."),
+        const bool any = m_untreedCard->anyTrees(m_untreedChooseTree);
+        m_untreedCard->setMessage(EmptyCard::noTreeTitle(any),
+                                  tr("This lists the photographed taxa that a reference tree doesn't have.")
+                                      + QLatin1Char(' ') + EmptyCard::noTreeEnding(any),
                                   {m_untreedChooseTree, m_untreedNewTree});
     } else if (m_untreedTaxa.isEmpty()) {
         switch (mode) {

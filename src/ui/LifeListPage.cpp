@@ -271,8 +271,10 @@ void LifeListPage::updateCard()
     if (m_projectId <= 0) {
         QList<QPushButton *> buttons = only(m_chooseTree);
         buttons += only(m_newTree);
-        m_card->setMessage(tr("Choose a reference tree"),
-                           tr("The life list numbers a tree's species by the date of your first photo of each."),
+        const bool any = m_card->anyTrees(m_chooseTree);
+        m_card->setMessage(EmptyCard::noTreeTitle(any),
+                           tr("The life list numbers a tree's species by the date of your first photo of each.")
+                               + QLatin1Char(' ') + EmptyCard::noTreeEnding(any),
                            buttons);
     } else if (m_shownCount == 0 && !m_filter.isEmpty() && m_onlyNew->isChecked()) {
         m_card->setMessage(tr("Nothing new to your list"),

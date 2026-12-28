@@ -35,6 +35,17 @@ public:
 
     QString title() const;
     QString text() const;
+    // The action a button is (addButton(QAction *)), or null.
+    QAction *actionOf(QPushButton *button) const { return m_actions.value(button); }
+
+    // The Tree tabs' cards with no tree chosen: "Choose a reference tree",
+    // or, with none to choose, "Make a reference tree"; and how the card's
+    // text ends, saying which.
+    static QString noTreeTitle(bool anyTrees);
+    static QString noTreeEnding(bool anyTrees);
+    // Whether there are trees to choose, by the card's Choose a Reference
+    // Tree… button (its action is hidden when there are none).
+    bool anyTrees(QPushButton *chooseTree) const;
 
 private:
     QWidget *m_frame = nullptr;
