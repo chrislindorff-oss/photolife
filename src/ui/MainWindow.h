@@ -66,6 +66,7 @@ class TaxonListPage;
 class EmptyCard;
 class TabHeader;
 class TreePanelHeader;
+class TreeFilterBar;
 class ReviewChangesDialog;
 class ServerStatusDialog;
 
@@ -735,11 +736,18 @@ private:
     QLineEdit *m_treeSearch = nullptr;
     QList<qint64> m_treeSearchHits;   // current search matches, best first
     int m_treeSearchPos = 0;          // which hit is focused (Enter cycles)
-    QCheckBox *m_photographedOnly = nullptr;
-    QCheckBox *m_showSeen = nullptr;      // the tree's Seen column
+    QAction *m_photographedOnly = nullptr;   // a chip in m_treeFilterBar
+    QAction *m_showSeen = nullptr;      // the tree's Seen column (a chip)
     QLabel *m_seenTally = nullptr;        // ...and what it adds up to
     void updateSeenTally();
-    QComboBox *m_coverageFilterCombo = nullptr;   // all / fully covered / not fully covered
+    QComboBox *m_coverageFilterCombo = nullptr;   // all / fully covered / not fully covered (out of sight)
+    TreeFilterBar *m_treeFilterBar = nullptr;   // the filters as chips, or a Filters pop-up
+    QMenu *m_coverageMenu = nullptr;
+    QMenu *m_takenMenu = nullptr;
+    int m_coverageChip = -1;
+    int m_takenChip = -1;
+    int m_whereChip = -1;
+    int m_ranksChip = -1;
     // "Showing only: introduced species — Show all", while a filter narrows the tree.
     QLabel *m_treeFilterBanner = nullptr;
     void updateTreeFilterBanner();
@@ -747,7 +755,7 @@ private:
     // Taken and Where: only the photos taken then and there count -- in the
     // tree's counts, its photo grids, the Life List and Statistics.
     QComboBox *m_takenCombo = nullptr;
-    QToolButton *m_whereButton = nullptr;
+    QWidget *m_whereButton = nullptr;   // what Where's places open beside (its chip, or Filters)
     PlacePicker *m_placePicker = nullptr;
     coverage::PhotoFilter m_photoFilter;
     void setPhotoFilter(const coverage::PhotoFilter &filter);
@@ -758,8 +766,7 @@ private:
     void choosePeriod(const QDate &from, const QDate &to, const QString &label);
     void choosePlace(const QString &place, const QString &name);
     void showPhotosWithNoPlace();
-    QToolButton *m_rankFilterButton = nullptr;
-    QToolButton *m_expandAllButton = nullptr;   // keeps the whole tree open while on
+    QAction *m_expandAllButton = nullptr;   // keeps the whole tree open while on (tree menu)
     // The Columns view of the tree, and the switch between them.
     TaxonColumnView *m_columnView = nullptr;
     QStackedWidget *m_treeStack = nullptr;

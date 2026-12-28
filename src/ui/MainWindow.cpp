@@ -89,6 +89,7 @@
 #include "ui/TaxonPanel.h"
 #include "ui/EmptyCard.h"
 #include "ui/TabHeader.h"
+#include "ui/TreeFilterBar.h"
 #include "ui/TreePanelHeader.h"
 #include "ui/OrganiseView.h"
 #include "ui/TaxonColumnView.h"
@@ -1853,8 +1854,12 @@ void MainWindow::buildReferenceTreeDock()
     connect(m_treeSearch, &QLineEdit::textChanged, this, &MainWindow::onTreeSearchChanged);
     connect(m_treeSearch, &QLineEdit::returnPressed, this, &MainWindow::onTreeSearchNext);
 
-    m_photographedOnly = new QCheckBox(tr("Only taxa I've photographed"), panel);
-    connect(m_photographedOnly, &QCheckBox::toggled, this, [this](bool on) {
+    // The filters: chips, or one Filters button when the panel is narrow.
+    m_treeFilterBar = new TreeFilterBar(panel);
+    m_photographedOnly = new QAction(tr("Photographed"), panel);
+    m_photographedOnly->setCheckable(true);
+    m_photographedOnly->setToolTip(tr("Only the taxa you've photographed"));
+    connect(m_photographedOnly, &QAction::toggled, this, [this](bool on) {
         const bool wasCollapsed = collectExpandedTaxa().isEmpty();
         mutateTreePreservingState([this, on] { m_treeModel->setPhotographedOnly(on); });
         if (on && wasCollapsed)
@@ -1862,12 +1867,15 @@ void MainWindow::buildReferenceTreeDock()
         onTreeSelectionChanged();
     });
 
-    m_showSeen = new QCheckBox(tr("Seen column"), panel);
+    m_showSeen = new QAction(tr("Seen"), panel);
+    m_showSeen->setCheckable(true);
     m_showSeen->setToolTip(tr("Show a Seen column: tick the species you've seen but not "
                               "photographed yet. Photographed ones are ticked already. The total "
                               "under the tree counts the taxa shown."));
 
+    // Coverage: kept in a combo out of sight; its chip's menu sets it.
     m_coverageFilterCombo = new QComboBox(panel);
+    m_coverageFilterCombo->hide();
     m_coverageFilterCombo->addItem(tr("All coverage"),
                                    int(model::TaxonomyTreeModel::CoverageFilter::All));
     m_coverageFilterCombo->addItem(tr("Fully covered"),
@@ -1886,29 +1894,90 @@ void MainWindow::buildReferenceTreeDock()
         if (filter != model::TaxonomyTreeModel::CoverageFilter::All && wasCollapsed)
             m_treeView->expandToDepth(6);   // one-shot reveal of the matches
         onTreeSelectionChanged();
+        m_treeFilterBar->setValue(m_coverageChip, m_coverageFilterCombo->currentText(), i > 0);
+        const QList<QAction *> choices = m_coverageMenu->actions();
+        if (i >= 0 && i < choices.size())
+            choices.at(i)->setChecked(true);
     });
+    m_coverageMenu = new QMenu(panel);
+    auto *coverageGroup = new QActionGroup(m_coverageMenu);
+    for (int i = 0; i < m_coverageFilterCombo->count(); ++i) {
+        QAction *choice = m_coverageMenu->addAction(m_coverageFilterCombo->itemText(i));
+        choice->setCheckable(true);
+        choice->setChecked(i == 0);
+        coverageGroup->addAction(choice);
+        connect(choice, &QAction::triggered, this, [this, i] { m_coverageFilterCombo->setCurrentIndex(i); });
+    }
 
     // Taken and Where: count only the photos taken then and there.
+    // Taken: kept in a combo out of sight (fillTakenCombo, onTakenActivated);
+    // its chip's menu is made from it.
     m_takenCombo = new QComboBox(panel);
+    m_takenCombo->hide();
     m_takenCombo->setToolTip(tr("Count only the photos taken in a year, between dates you choose, or on a "
                                 "trip. The tree's ticks and counts, its photos, the Life List and Statistics "
                                 "all follow."));
     m_takenCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     connect(m_takenCombo, &QComboBox::activated, this, &MainWindow::onTakenActivated);
-    m_whereButton = new QToolButton(panel);
-    m_whereButton->setToolTip(tr("Count only the photos taken in a country, state or town (as looked up from "
-                                 "their GPS, or typed in the file name), or inside a place saved from the map."));
-    connect(m_whereButton, &QToolButton::clicked, this, &MainWindow::showPlacePicker);
-    m_whereButton->setText(tr("Anywhere") + QStringLiteral(" ▾"));
-    fillTakenCombo();
-
-    m_rankFilterButton = new QToolButton(panel);
-    m_rankFilterButton->setText(tr("Ranks…"));
-    m_rankFilterButton->setToolTip(tr("Choose which taxonomic ranks to show in the tree"));
-    m_rankFilterButton->setPopupMode(QToolButton::InstantPopup);
-    m_rankFilterMenu = new QMenu(m_rankFilterButton);
-    m_rankFilterButton->setMenu(m_rankFilterMenu);
+    m_takenMenu = new QMenu(panel);
+    connect(m_takenMenu, &QMenu::aboutToShow, this, [this] {
+        m_takenMenu->clear();
+        auto *group = new QActionGroup(m_takenMenu);
+        for (int i = 0; i < m_takenCombo->count(); ++i) {
+            if (m_takenCombo->itemData(i, Qt::AccessibleDescriptionRole).toString() == QLatin1String("separator")) {
+                m_takenMenu->addSeparator();
+                continue;
+            }
+            QAction *choice = m_takenMenu->addAction(m_takenCombo->itemText(i));
+            const QString key = m_takenCombo->itemData(i).toString();
+            if (key != QLatin1String("dates") && key != QLatin1String("trips")) {
+                choice->setCheckable(true);
+                choice->setChecked(i == m_takenCombo->currentIndex());
+                group->addAction(choice);
+            }
+            connect(choice, &QAction::triggered, this, [this, i] {
+                m_takenCombo->setCurrentIndex(i);
+                onTakenActivated(i);
+            });
+        }
+    });
+    m_rankFilterMenu = new QMenu(panel);
     connect(m_treeModel, &QAbstractItemModel::modelReset, this, &MainWindow::rebuildRankFilterMenu);
+
+    m_treeFilterBar->addToggle(m_photographedOnly);
+    m_treeFilterBar->addToggle(m_showSeen, false);
+    m_coverageChip = m_treeFilterBar->addMenu(
+        tr("Coverage"), m_coverageMenu,
+        tr("Show only the taxa whose Coverage is complete (X / X, or ✔ for a species) or "
+           "incomplete, among the ranks you've chosen to show. Greyed rows aren't a match "
+           "themselves — they're just the path to one."));
+    m_takenChip = m_treeFilterBar->addMenu(
+        tr("Taken"), m_takenMenu,
+        tr("Count only the photos taken in a year, between dates you choose, or on a "
+           "trip. The tree's ticks and counts, its photos, the Life List and Statistics "
+           "all follow."));
+    m_whereChip = m_treeFilterBar->addButton(
+        tr("Where"),
+        [this](QWidget *anchor) {
+            m_whereButton = anchor;
+            showPlacePicker();
+        },
+        tr("Count only the photos taken in a country, state or town (as looked up from "
+           "their GPS, or typed in the file name), or inside a place saved from the map."));
+    m_whereButton = m_treeFilterBar->chip(m_whereChip);
+    m_ranksChip = m_treeFilterBar->addMenu(tr("Ranks"), m_rankFilterMenu,
+                                           tr("Choose which taxonomic ranks to show in the tree"));
+    m_treeFilterBar->setValue(m_coverageChip, m_coverageFilterCombo->itemText(0), false);
+    m_treeFilterBar->setValue(m_whereChip, tr("Anywhere"), false);
+    m_treeFilterBar->setValue(m_ranksChip, tr("All ranks"), false);
+    connect(m_treeFilterBar, &TreeFilterBar::clearRequested, this, [this] {
+        clearTreeFilters();
+        if (!m_hiddenRanks.isEmpty()) {
+            for (QCheckBox *box : std::as_const(m_rankCheckboxes))
+                box->setChecked(true);
+        }
+    });
+    fillTakenCombo();
 
     m_treeView = new QTreeView(panel);
     m_treeView->setModel(m_treeModel);
@@ -1933,8 +2002,7 @@ void MainWindow::buildReferenceTreeDock()
                 m_syncingColumns = false;
             });
 
-    m_expandAllButton = new QToolButton(panel);
-    m_expandAllButton->setText(tr("Expand All"));
+    m_expandAllButton = new QAction(tr("Expand All"), panel);
     m_expandAllButton->setCheckable(true);
     m_expandAllButton->setToolTip(tr("Open every branch of the tree, and keep it open as you change "
                                      "trees or filters. Off goes back to the top levels."));
@@ -1944,7 +2012,7 @@ void MainWindow::buildReferenceTreeDock()
         else
             m_treeView->scrollToTop();
     };
-    connect(m_expandAllButton, &QToolButton::toggled, this, [this, keepSelectionInView](bool on) {
+    connect(m_expandAllButton, &QAction::toggled, this, [this, keepSelectionInView](bool on) {
         if (on) {
             m_treeView->expandAll();
         } else {
@@ -2026,7 +2094,7 @@ void MainWindow::buildReferenceTreeDock()
         m_seenTally->setVisible(on);
         updateSeenTally();
     };
-    connect(m_showSeen, &QCheckBox::toggled, this, [this, showSeen](bool on) {
+    connect(m_showSeen, &QAction::toggled, this, [this, showSeen](bool on) {
         m_app.settings().setTreeShowsSeen(on);
         showSeen(on);
     });
@@ -2072,8 +2140,6 @@ void MainWindow::buildReferenceTreeDock()
     m_columnsModeButton->setToolTip(tr("Browse the tree in columns: click a taxon and what's beneath it "
                                        "opens in the next column, down to the species. Hide ranks "
                                        "with Ranks… to make the columns line up by rank."));
-    for (QToolButton *toggle : {m_treeModeButton, m_columnsModeButton, m_expandAllButton})
-        toggle->setProperty("toggle", true);   // marked when on (theme.qss)
     auto *modeGroup = new QButtonGroup(panel);
     modeGroup->setExclusive(true);
     modeGroup->addButton(m_treeModeButton);
@@ -2100,25 +2166,7 @@ void MainWindow::buildReferenceTreeDock()
 
     layout->addWidget(m_treePanelHeader);
     layout->addWidget(m_treeSearch);
-    // These rows wrap when the panel is narrow (FlowLayout).
-    auto *filterRow = new FlowLayout;
-    filterRow->addWidget(m_photographedOnly);
-    filterRow->addWidget(m_showSeen);
-    filterRow->addStretch();
-    filterRow->addWidget(m_coverageFilterCombo);
-    layout->addLayout(filterRow);
-    auto *photoRow = new FlowLayout;
-    photoRow->addWidget(new QLabel(tr("Taken:"), panel));
-    photoRow->addWidget(m_takenCombo);
-    photoRow->addWidget(new QLabel(tr("Where:"), panel));
-    photoRow->addWidget(m_whereButton);
-    photoRow->addStretch();
-    layout->addLayout(photoRow);
-    auto *treeButtons = new FlowLayout;
-    treeButtons->addWidget(m_rankFilterButton);
-    treeButtons->addWidget(m_expandAllButton);
-    treeButtons->addStretch();
-    layout->addLayout(treeButtons);
+    layout->addWidget(m_treeFilterBar);
     // Tree | Columns, at the header's right.
     auto *modeSwitch = new QWidget(panel);
     modeSwitch->setObjectName(QStringLiteral("treeModeSwitch"));   // a segmented switch (views.qss)
@@ -2127,7 +2175,6 @@ void MainWindow::buildReferenceTreeDock()
     modeRow->setContentsMargins(2, 2, 2, 2);
     modeRow->setSpacing(0);
     for (QToolButton *b : {m_treeModeButton, m_columnsModeButton}) {
-        b->setProperty("toggle", QVariant());   // the switch marks the one that's on
         b->setFocusPolicy(Qt::TabFocus);
         modeRow->addWidget(b);
     }
@@ -2254,11 +2301,11 @@ void MainWindow::setPhotoFilter(const coverage::PhotoFilter &filter)
 {
     const bool changed = filter != m_photoFilter;
     m_photoFilter = filter;
-    if (m_whereButton) {
+    if (m_treeFilterBar) {
         const QString where = !filter.hasPlace()           ? tr("Anywhere")
                               : filter.whereLabel.isEmpty() ? tr("The trip's places")
                                                             : filter.whereLabel;
-        m_whereButton->setText(where + QStringLiteral(" ▾"));
+        m_treeFilterBar->setValue(m_whereChip, where, filter.hasPlace());
     }
     fillTakenCombo();
     if (!changed)
@@ -2301,6 +2348,8 @@ void MainWindow::fillTakenCombo()
     m_takenCombo->addItem(tr("Choose Dates…"), QStringLiteral("dates"));
     m_takenCombo->addItem(trips.isEmpty() ? tr("New Trip…") : tr("Edit Trips…"), QStringLiteral("trips"));
     m_takenCombo->setCurrentIndex(std::max(0, m_takenCombo->findData(current)));
+    if (m_treeFilterBar)
+        m_treeFilterBar->setValue(m_takenChip, m_takenCombo->currentText(), current != QLatin1String("all"));
 }
 
 void MainWindow::onTakenActivated(int index)
@@ -2761,6 +2810,10 @@ void MainWindow::rebuildRankFilterMenu()
             else
                 m_hiddenRanks.insert(rank);
             mutateTreePreservingState([this] { m_treeModel->setHiddenRanks(m_hiddenRanks); });
+            m_treeFilterBar->setValue(m_ranksChip,
+                                      m_hiddenRanks.isEmpty() ? tr("All ranks")
+                                                              : tr("Ranks (%n hidden)", nullptr, int(m_hiddenRanks.size())),
+                                      !m_hiddenRanks.isEmpty());
         });
         auto *action = new QWidgetAction(m_rankFilterMenu);
         action->setDefaultWidget(box);
@@ -3783,8 +3836,15 @@ void MainWindow::setTreeColumnsMode(bool columns, bool resizePanel)
 void MainWindow::showTreeContextMenu(const QPoint &pos)
 {
     const QModelIndex idx = m_treeView->indexAt(pos);
-    if (idx.isValid())
+    if (idx.isValid()) {
         showTaxonContextMenu(idx, m_treeView->viewport()->mapToGlobal(pos));
+        return;
+    }
+    // Below the last row: what's for the whole tree.
+    QMenu menu(this);
+    menu.setToolTipsVisible(true);
+    menu.addAction(m_expandAllButton);
+    menu.exec(m_treeView->viewport()->mapToGlobal(pos));
 }
 
 void MainWindow::showTaxonContextMenu(const QModelIndex &idx, const QPoint &globalPos)
@@ -3841,9 +3901,13 @@ void MainWindow::showTaxonContextMenu(const QModelIndex &idx, const QPoint &glob
         seen->setToolTip(tr("Tick it in the Seen column: you've seen it, but have no photo of it yet."));
         connect(seen, &QAction::toggled, this, [this, inatId](bool on) {
             if (m_treeModel->setMarkedSeen(inatId, on) && on && !m_showSeen->isChecked())
-                statusBar()->showMessage(tr("Ticked as seen — turn on Seen column to see the ticks."), 5000);
+                statusBar()->showMessage(tr("Ticked as seen — turn on Seen to see the ticks."), 5000);
         });
     }
+
+    // The whole tree open (not in Columns, where it's disabled).
+    menu.addSeparator();
+    menu.addAction(m_expandAllButton);
 
     // Pruning the tree's own root isn't meaningful -- Delete Reference Tree
     // is the action for that -- so this is left off the menu for it.
