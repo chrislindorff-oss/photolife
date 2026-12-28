@@ -41,7 +41,10 @@ PlacePicker::PlacePicker(QWidget *parent) : QFrame(parent, Qt::Popup)
     m_search = new QLineEdit(this);
     m_search->setPlaceholderText(tr("Type a town, state or country…"));
     m_search->setClearButtonEnabled(true);
-    m_model = new QStandardItemModel(this);
+    // Its two columns from the start, so the header's sizing below has sections
+    // to size (and keeps them: setPlaces empties the rows, not the columns).
+    m_model = new QStandardItemModel(0, 2, this);
+    m_model->setHorizontalHeaderLabels({tr("Place"), tr("Species")});
     m_proxy = new QSortFilterProxyModel(this);
     m_proxy->setSourceModel(m_model);
     m_proxy->setRecursiveFilteringEnabled(true);
@@ -91,8 +94,7 @@ PlacePicker::PlacePicker(QWidget *parent) : QFrame(parent, Qt::Popup)
 void PlacePicker::setPlaces(const QList<coverage::PlaceCount> &places, const QList<geo::SavedPlace> &saved)
 {
     m_saved = saved;
-    m_model->clear();
-    m_model->setHorizontalHeaderLabels({tr("Place"), tr("Species")});
+    m_model->removeRows(0, m_model->rowCount());
     auto *anywhere = new QStandardItem(tr("Anywhere"));
     anywhere->setData(Anywhere, KindRole);
     m_model->appendRow({anywhere, new QStandardItem});
