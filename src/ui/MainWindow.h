@@ -643,8 +643,14 @@ private:
 
     model::ReferencePhotoModel *m_refPhotoModel = nullptr;
     QListView *m_refPhotoGrid = nullptr;
-    QLabel *m_refPhotoStatus = nullptr;
-    QPushButton *m_refPhotoExportButton = nullptr;
+    QSortFilterProxyModel *m_refPhotoFilter = nullptr;
+    TabHeader *m_refPhotoHeader = nullptr;
+    QToolButton *m_refPhotoExportButton = nullptr;
+    EmptyCard *m_refPhotoCard = nullptr;
+    QPushButton *m_refPhotoChooseTree = nullptr;
+    QPushButton *m_refPhotoNewTree = nullptr;
+    QPushButton *m_refPhotoClearFilter = nullptr;
+    QStackedWidget *m_refPhotoBody = nullptr;
     QWidget *m_refPhotoPage = nullptr;
     taxonomy::ReferencePhotoFetcher *m_refPhotoFetcher = nullptr;
     taxonomy::CommonNameFetcher *m_commonNameFetcher = nullptr;

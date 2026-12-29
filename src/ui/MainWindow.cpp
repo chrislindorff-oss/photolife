@@ -7083,41 +7083,48 @@ void MainWindow::addUntreedTaxonToTree(QTreeWidgetItem *item, int projectId)
 QWidget *MainWindow::buildReferencePhotosPage()
 {
     m_refPhotoModel = new model::ReferencePhotoModel(m_app.database(), m_app.photoCache(), this);
+    // The filter: by either name (both are in the card's text).
+    m_refPhotoFilter = new QSortFilterProxyModel(this);
+    m_refPhotoFilter->setSourceModel(m_refPhotoModel);
+    m_refPhotoFilter->setFilterCaseSensitivity(Qt::CaseInsensitive);
 
-    m_refPhotoStatus = new QLabel(this);
-    m_refPhotoStatus->setWordWrap(true);
+    m_refPhotoHeader = new TabHeader(tr("Filter by common or scientific name…"), this);
+    connect(m_refPhotoHeader->filter(), &QLineEdit::textChanged, this, [this](const QString &text) {
+        m_refPhotoFilter->setFilterFixedString(text.trimmed());
+        updateReferencePhotoStatus();
+    });
 
-    auto *fetchButton = new QPushButton(tr("Fetch Reference Photos"), this);
-    fetchButton->setToolTip(
-        tr("Download a representative photo for each species in this reference tree "
-           "from iNaturalist."));
-    connect(fetchButton, &QPushButton::clicked, this, &MainWindow::fetchReferencePhotos);
-
-    m_refPhotoExportButton = new QPushButton(tr("Export Contact Sheet…"), this);
+    m_refPhotoExportButton = new QToolButton(this);
+    m_refPhotoExportButton->setText(tr("Export Contact Sheet…"));
     m_refPhotoExportButton->setToolTip(
         tr("Save these reference photos as a printable PDF contact sheet: a grid of "
            "thumbnails with their names."));
+    m_refPhotoExportButton->setFocusPolicy(Qt::TabFocus);
     m_refPhotoExportButton->setEnabled(false);
-    connect(m_refPhotoExportButton, &QPushButton::clicked, this,
-            &MainWindow::exportReferenceContactSheet);
+    connect(m_refPhotoExportButton, &QToolButton::clicked, this, &MainWindow::exportReferenceContactSheet);
+    m_refPhotoHeader->addWidget(m_refPhotoExportButton);
 
-    auto *header = new QHBoxLayout;
-    header->addWidget(m_refPhotoStatus, 1);
-    header->addWidget(m_refPhotoExportButton, 0, Qt::AlignTop);
-    header->addWidget(fetchButton, 0, Qt::AlignTop);
+    auto *fetchButton = new QToolButton(this);
+    fetchButton->setText(tr("Fetch Reference Photos"));
+    fetchButton->setToolTip(
+        tr("Download a representative photo for each species in this reference tree "
+           "from iNaturalist."));
+    fetchButton->setFocusPolicy(Qt::TabFocus);
+    connect(fetchButton, &QToolButton::clicked, this, &MainWindow::fetchReferencePhotos);
+    m_refPhotoHeader->addWidget(fetchButton);
 
     m_refPhotoGrid = new QListView(this);
-    m_refPhotoGrid->setModel(m_refPhotoModel);
+    m_refPhotoGrid->setModel(m_refPhotoFilter);
     m_refPhotoGrid->setViewMode(QListView::IconMode);
     m_refPhotoGrid->setResizeMode(QListView::Adjust);
     m_refPhotoGrid->setMovement(QListView::Static);
     m_refPhotoGrid->setUniformItemSizes(true);
     m_refPhotoGrid->setSelectionMode(QAbstractItemView::SingleSelection);
     m_refPhotoGrid->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_refPhotoGrid->setIconSize(QSize(160, 160));
-    m_refPhotoGrid->setGridSize(QSize(188, 220));
-    m_refPhotoGrid->setWordWrap(true);
-    m_refPhotoGrid->setSpacing(6);
+    // Framed cards, as Missing's grid: the photo, then its names.
+    m_refPhotoGrid->setItemDelegate(new ReferencePhotoDelegate(160, m_refPhotoGrid));
+    m_refPhotoGrid->setSpacing(0);
+    m_refPhotoGrid->setMouseTracking(true);   // a card's frame lights up under the pointer
     connect(m_refPhotoGrid, &QAbstractItemView::doubleClicked, this, [](const QModelIndex &idx) {
         const qint64 inatId = idx.data(model::ReferencePhotoModel::InatIdRole).toLongLong();
         if (inatId > 0)
@@ -7136,6 +7143,10 @@ QWidget *MainWindow::buildReferencePhotosPage()
         larger->setEnabled(!idx.data(model::ReferencePhotoModel::PhotoUrlRole).toString().isEmpty());
         menu.setDefaultAction(larger);
         const qint64 inatId = idx.data(model::ReferencePhotoModel::InatIdRole).toLongLong();
+        menu.addAction(tr("Show in Tree"), this, [this, inatId] {
+            selectTaxonInTree(inatId);
+            switchToTreeTab(m_tabs->widget(0));   // Photos of Tree Selection
+        });
         menu.addAction(tr("Open on iNaturalist"), this, [inatId] {
             QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.inaturalist.org/taxa/%1").arg(inatId)));
         })->setEnabled(inatId > 0);
@@ -7144,33 +7155,65 @@ QWidget *MainWindow::buildReferencePhotosPage()
     connect(m_refPhotoModel, &QAbstractItemModel::modelReset, this,
             &MainWindow::updateReferencePhotoStatus);
 
-    m_refPhotoPage = new QWidget(this);
-    auto *layout = new QVBoxLayout(m_refPhotoPage);
-    layout->addLayout(header);
-    layout->addWidget(m_refPhotoGrid, 1);
-    return m_refPhotoPage;
+    // With nothing to show: why, and the next step.
+    m_refPhotoCard = new EmptyCard(this);
+    m_refPhotoChooseTree = m_refPhotoCard->addButton(m_chooseTreeAction);
+    m_refPhotoNewTree = m_refPhotoCard->addButton(m_newTreeAction);
+    m_refPhotoClearFilter = m_refPhotoCard->addButton(tr("Clear Filter"));
+    connect(m_refPhotoClearFilter, &QPushButton::clicked, m_refPhotoHeader->filter(), &QLineEdit::clear);
+    m_refPhotoBody = new QStackedWidget(this);
+    m_refPhotoBody->addWidget(m_refPhotoGrid);
+    m_refPhotoBody->addWidget(m_refPhotoCard);
+
+    auto *content = new QWidget(this);
+    auto *layout = new QVBoxLayout(content);
+    layout->addWidget(m_refPhotoHeader);
+    layout->addWidget(m_refPhotoBody, 1);
+
+    TaxonListPage *page = wrapTaxonList(content, m_refPhotoHeader, true);
+    page->addList(m_refPhotoGrid, model::ReferencePhotoModel::InatIdRole);
+    m_refPhotoPage = page;
+    return m_refPhotoPage;   // brought up to date when a tree is chosen (the model resets)
 }
 
 void MainWindow::updateReferencePhotoStatus()
 {
-    if (!m_refPhotoStatus || !m_refPhotoModel)
+    if (!m_refPhotoHeader || !m_refPhotoModel)
         return;
 
     const int total = m_refPhotoModel->speciesCount();
     const int withPhoto = m_refPhotoModel->withPhotoCount();
-    if (m_refPhotoExportButton)
-        m_refPhotoExportButton->setEnabled(total > 0);
-    if (total == 0) {
-        m_refPhotoStatus->setText(
-            tr("Select a reference tree — or a taxon within it — to see its species' "
-               "iNaturalist reference photos."));
+    const int shown = m_refPhotoFilter->rowCount();
+    const QString filter = m_refPhotoHeader->filter()->text().trimmed();
+    m_refPhotoExportButton->setEnabled(total > 0);
+    const QString species = total == 1 ? tr("1 species") : tr("%1 species").arg(total);
+    if (total == 0)
+        m_refPhotoHeader->setCount(tr("No species"));
+    else if (!filter.isEmpty())
+        m_refPhotoHeader->setCount(tr("%1 of %2").arg(shown).arg(species));
+    else
+        m_refPhotoHeader->setCount(species, tr("· %1 with a reference photo").arg(withPhoto));
+
+    bool card = true;
+    if (!m_projectCombo || currentProjectId() <= 0) {   // (called once before the panel is built)
+        const bool any = m_refPhotoCard->anyTrees(m_refPhotoChooseTree);
+        m_refPhotoCard->setMessage(EmptyCard::noTreeTitle(any),
+                                   tr("Reference shows an iNaturalist photo of each species in a reference tree, "
+                                      "to compare with yours.") + QLatin1Char(' ') + EmptyCard::noTreeEnding(any),
+                                   {m_refPhotoChooseTree, m_refPhotoNewTree});
+    } else if (total == 0) {
+        m_refPhotoCard->setMessage(tr("No species here"),
+                                   tr("This tree, or the taxon chosen in it, has no species yet. Build or refresh "
+                                      "the tree from iNaturalist, from the Reference Tree menu."));
+    } else if (shown == 0) {
+        m_refPhotoCard->setMessage(tr("No species match \u201C%1\u201D").arg(filter), {}, {m_refPhotoClearFilter});
     } else {
-        m_refPhotoStatus->setText(
-            tr("%1 of %2 species have a reference photo from iNaturalist. "
-               "Double-click a photo to open the taxon on iNaturalist.")
-                .arg(withPhoto)
-                .arg(total));
+        card = false;
+        m_refPhotoCard->clear();
     }
+    m_refPhotoBody->setCurrentWidget(card ? static_cast<QWidget *>(m_refPhotoCard) : m_refPhotoGrid);
+    if (auto *page = qobject_cast<TaxonListPage *>(m_refPhotoPage))
+        page->setPanelSuppressed(card);
 
     labelTreeTab(m_refPhotoPage, tr("Reference"),
                  tr("Reference Photos: iNaturalist photos of the tree's taxa, to compare with yours"), total);
