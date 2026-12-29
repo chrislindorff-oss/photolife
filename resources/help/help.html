@@ -14,6 +14,13 @@ anything, and it can be undone.) The only times it writes to a
 photo file are when you explicitly ask it to (see
 <a href="#writes">What PhotoLife writes to your photos</a>).</p>
 
+<p><b>Finding your way in this help:</b> the list on the left has every section; click one
+to go there, and it follows along as you scroll. Type in <b>Search help</b> at the top
+(<b>Ctrl+F</b>) and every match is marked: <b>Enter</b> goes to the next one and
+<b>Shift+Enter</b> the previous (<i>3 of 12</i>), and the list narrows to the sections that
+mention it. <b>Back</b> and <b>Forward</b> retrace your steps, and the window opens where
+you last left it.</p>
+
 <h2>Contents</h2>
 <ul>
   <li><a href="#workflow">The workflow at a glance</a></li>
@@ -172,7 +179,8 @@ with all of them.</p>
       Names and Update Threatened &amp; Introduced Status;</li>
   <li>on the <b>Library</b> menu: Import Lightroom Catalog, Catalogue Backup Folder,
       Fix RAW Photo Locations and Fetch Photo Localities;</li>
-  <li>on the <b>Matching</b> menu: Re-match Everything and Learned Names;</li>
+  <li>on the <b>Matching</b> menu: Re-match Everything and Learned Names (a page of
+      Settings);</li>
   <li><b>Mark This Folder Unsorted</b> on the Organise menu;</li>
   <li>the <b>Targets</b> and <b>Untreed</b> (Not in Any Tree) tabs, and the <b>To upload</b> chip.</li>
 </ul>
@@ -1549,9 +1557,11 @@ RAW file without a JPEG shows its embedded preview, which is full size on most c
 
 <h2 id="names">Learned names</h2>
 <p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
-<p><b>Matching &rarr; Learned Names&hellip;</b> lists the corrections PhotoLife has picked
-up from your reviewing. Forgetting one puts the affected photos back in the queue on
-the next Match Library run.</p>
+<p><b>File &rarr; Settings&hellip; &rarr; Learned Names</b> (<b>Matching &rarr; Learned
+Names&hellip;</b> opens it there) lists the corrections PhotoLife has picked up from your
+reviewing: the word in your file names, what it means, and whether it applies everywhere
+or in one folder. Type in the box to find one. <b>Forget Selected&hellip;</b> asks first, then
+the photos they decided go back in the queue on the next Match Library run.</p>
 
 <h2 id="writes">What PhotoLife writes to your photos</h2>
 <p>Everyday use &mdash; scanning, matching, reviewing, browsing &mdash; only ever reads
@@ -1718,21 +1728,25 @@ merge.</p>
       keep it wherever suits them, even on a different operating system. The first time you
       open it, PhotoLife downloads the server's catalogue &mdash; or, for an empty server,
       starts it from a copy of your Local catalogue or empty. Your Local catalogue itself is
-      never changed.</li>
+      never changed. While PhotoLife connects at start-up, a card with the catalogue's name
+      says how it's getting on; if the server is slow or can't be reached, <b>Use Local
+      Catalogue Instead</b> opens your Local catalogue this time.</li>
   <li><b>What mode am I in?</b> The badge at the top right of the window always says:
       grey <i>VIEWING</i>, blue <i>NEWER VERSION AVAILABLE</i>, amber <i>VIEWING &mdash;
       Alex is editing</i>, green <i>EDITING &middot; 12 changes</i>, red <i>OFFLINE</i>, or
       <i>SYNCING&hellip;</i>. Beside it are the buttons that make sense right now, and the
-      window title says <i>Editing</i> or <i>Viewing</i>. Click the badge for <b>Server
-      Status</b>: the connection, who holds the edit lock and since when, your version and
-      the server's (and who last updated it), your unsent changes, your photo library
-      folder and your backups.</li>
+      window title says <i>Editing</i> or <i>Viewing</i>. Click the badge for the <b>Server
+      window</b>. Its <b>Status</b> tab shows the connection, who holds the edit lock and since
+      when, your version and the server's (and who last updated it), your unsent changes, your
+      photo library folder and your backups, each on a card; its <b>Changes</b> and
+      <b>Activity</b> tabs are below. Server &rarr; Server Status, Review Changes and Activity
+      Log open it at their tab.</li>
   <li><b>Viewing:</b> you can browse, filter, view photos and export; anything that would
       change the catalogue offers to <b>Start Editing</b> first. <b>Get Latest</b>
       downloads a newer catalogue when there is one (PhotoLife restarts to open it).</li>
   <li><b>Editing:</b> <b>Start Editing</b> takes the edit lock (getting the latest
       catalogue first if there's a newer one); while you hold it, everyone else can only
-      view. <b>Changes</b> (Server &rarr; Review Changes) lists everything you've changed
+      view. <b>Changes</b> (Server &rarr; Review Changes, the Changes tab of the Server window) lists everything you've changed
       since your last sync, by kind &mdash; photo identifications, trees, best shots,
       learned names&hellip; &mdash; each expandable to the individual items; automatic
       updates such as cover photos are grouped separately. <b>Sync</b> sends your
@@ -1740,8 +1754,9 @@ merge.</p>
       Both first show a summary of what will be sent. Closing PhotoLife while editing asks
       whether to finish.</li>
   <li><b>Server menu:</b> everything above, plus <b>Discard My Changes&hellip;</b> (back to
-      your last sync, optionally stopping editing), <b>Activity Log&hellip;</b> (every
-      server action on this computer, with times, results and any problems), <b>Test
+      your last sync, optionally stopping editing), <b>Activity Log&hellip;</b> (the
+      Activity tab: every server action on this computer, with times, results and any
+      problems; <b>Problems only</b> shows just the ones that failed), <b>Test
       Connection</b> (how long connecting and a round trip take), <b>Take Over
       Editing&hellip;</b> (for when someone forgot to finish &mdash; their unsent changes
       can then no longer be sent), <b>Restore a Backup&hellip;</b> and <b>Switch to Local
@@ -1796,7 +1811,7 @@ to run.</p>
       can't be uploaded, PhotoLife asks before sending the catalogue anyway.</li>
   <li>New photos from the others download in the background when PhotoLife starts and
       after <b>Get Latest</b>. <b>Server &rarr; Sync Photos</b> does both directions at any
-      time. The status bar and Server Status show how many are waiting.</li>
+      time. The status bar and the Server window's Status tab show how many are waiting.</li>
   <li>Photos are compared by content, so a first sync of a folder that's already in both
       places (say, one you used to share with a cloud drive) transfers nothing that already
       matches.</li>
@@ -1821,7 +1836,7 @@ to run.</p>
   <li>Downloads are checked against the bucket's checksum before they replace anything,
       and an interrupted sync carries on where it stopped next time.</li>
   <li>You can stop a photo sync at any time: <b>Server &rarr; Stop Photo Sync</b>, the
-      <b>Stop Photo Sync</b> button in Server Status, or <b>Cancel</b> in the upload window
+      <b>Stop Photo Sync</b> button on the Server window's Status tab, or <b>Cancel</b> in the upload window
       before a Sync. Every photo already transferred stays done; the next sync (Sync Photos,
       or your next Sync) carries on with the rest. A photo stopped half-way is sent again
       from its start. If you stop the upload before a Sync, the catalogue isn't sent
@@ -1830,10 +1845,14 @@ to run.</p>
       aren't.</li>
 </ul>
 <h3 id="photos-here">Keeping only some photos on this computer</h3>
-<p>A big shared library doesn't have to fit on every computer. <b>Server &rarr; Photos on
-This Computer&hellip;</b> keeps either every photo, or only the photos of the reference
-trees you tick &mdash; each listed with how many photos it has and how much space they
-take. Everyone chooses for themselves; it changes nothing for the others.</p>
+<p>A big shared library doesn't have to fit on every computer. <b>Photos on this
+computer</b>, on <b>File &rarr; Settings&hellip; &rarr; Catalogues</b> while a server
+catalogue whose photos PhotoLife syncs is open (<b>Server &rarr; Photos on This
+Computer&hellip;</b> takes you there), keeps either every photo, or only the photos of the
+reference trees you tick &mdash; each listed with how many photos it has and how much space
+they take. <b>Keep These Photos</b> saves the choice, and PhotoLife then checks what it
+means: photos to download, and copies here that can go. Everyone chooses for themselves;
+it changes nothing for the others.</p>
 <ul>
   <li>A photo belongs to a tree when it's matched (automatically or confirmed) to a taxon
       in that tree, so a photo can be in several trees. It's kept if it's in any tree you
