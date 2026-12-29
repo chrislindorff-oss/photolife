@@ -32,6 +32,10 @@ class QToolButton;
 class QTreeView;
 
 namespace pl {
+class NoticeCenter;
+}
+
+namespace pl {
 class Database;
 }
 namespace pl::thumb {
@@ -105,6 +109,8 @@ public:
     // Library, Match Library...): the window's own actions, so their state
     // and shortcuts stay true.
     void setNextStepActions(const QList<QAction *> &actions);
+    // Where "Confirmed 12 photos as …" (with Undo) goes; none, no notice.
+    void setNoticeCenter(pl::NoticeCenter *notices) { m_notices = notices; }
     // Photos decided since PhotoLife started (Undo takes them back off).
     int sessionDecided() const { return m_sessionDecided; }
     // Decisions Undo can still take back (the last 50 this session; a
@@ -157,7 +163,8 @@ private:
     QList<qint64> selectedCaptureIds() const;
     // Runs `decide` on each, then drops the ones it decided from the queue.
     void decideEach(const QList<qint64> &captureIds, const std::function<bool(qint64)> &decide);
-    bool askConfirmMany(const QList<qint64> &captureIds, qint64 taxonInatId);
+    // How many of the selected photos had another guess than `taxonInatId`, or none.
+    int differingGuesses(qint64 taxonInatId) const;
     void selectGroup(const QModelIndex &group);
     void groupMenu(const QModelIndex &group, const QPoint &globalPos);
     void updateDecisionButtons();
@@ -251,6 +258,7 @@ private:
     // What Undo puts back, newest last: each entry is one decision (one
     // photo or several), as it was before.
     QList<QList<pl::match::DecisionSnapshot>> m_undoStack;
+    pl::NoticeCenter *m_notices = nullptr;
     static constexpr int kUndoDepth = 50;
     QWidget *m_empty = nullptr;          // the empty card's page
     QLabel *m_emptyTitle = nullptr;

@@ -481,15 +481,13 @@ void InatDownloadPage::search()
     const bool allObservations = m_scopeCombo->currentIndex() == 1;
     const int pid = selectedProjectId();
     if (pid <= 0 && !allObservations) {
-        QMessageBox::information(this, tr("Search iNaturalist"),
-                                 tr("Choose a reference tree first, or search \"All my "
-                                    "observations\"."));
+        m_app.notices().muted(tr("Search iNaturalist needs a reference tree, or \"All my observations\": "
+                                  "choose one first."));
         return;
     }
     const QString username = m_account.username();
     if (username.isEmpty()) {
-        QMessageBox::information(this, tr("Search iNaturalist"),
-                                 tr("Enter an iNaturalist username first."));
+        m_app.notices().muted(tr("Search iNaturalist needs your iNaturalist username: enter it first."));
         m_account.focusUsername();
         return;
     }
@@ -510,13 +508,11 @@ void InatDownloadPage::search()
         for (const auto &leaf : m_app.taxonomyStore().projectLeafPhotos(pid, m_taxonLimit->taxonId()))
             leafTaxonIds << leaf.inatId;
         if (leafTaxonIds.isEmpty()) {
-            QMessageBox::information(
-                this, tr("Search iNaturalist"),
-                m_taxonLimit->taxonId() > 0
-                    ? tr("No species in \"%1\" fall within %2. Choose another taxon, or "
-                         "search \"All my observations\" instead.")
-                          .arg(m_treeCombo->currentText(), m_taxonLimit->label())
-                    : tr("\"%1\" has no species to search for.").arg(m_treeCombo->currentText()));
+            m_app.notices().muted(m_taxonLimit->taxonId() > 0
+                                      ? tr("No species in \"%1\" fall within %2. Choose another taxon, or "
+                                           "search \"All my observations\" instead.")
+                                            .arg(m_treeCombo->currentText(), m_taxonLimit->label())
+                                      : tr("\"%1\" has no species to search for.").arg(m_treeCombo->currentText()));
             return;
         }
     }
@@ -750,8 +746,7 @@ void InatDownloadPage::requestDownload()
     if (!m_downloadEnabled)
         return;   // one is under way
     if (selected.isEmpty()) {
-        QMessageBox::information(this, tr("Download Selected"),
-                                 tr("Select at least one photo first."));
+        m_app.notices().muted(tr("Download Selected needs photos: select at least one first."));
         return;
     }
 

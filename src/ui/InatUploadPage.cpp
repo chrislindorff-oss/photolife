@@ -1626,22 +1626,27 @@ void InatUploadPage::upload()
     const QString token = m_app.settings().inatApiToken();
     const std::optional<QDateTime> expires = inat::apiTokenExpiry(token);
     const bool soon = expires && QDateTime::currentDateTimeUtc().secsTo(expires->toUTC()) < 30 * 60;
-    if (!InatTokenGetter::isUsable(token) || soon) {
+    if (!InatTokenGetter::isUsable(token)) {
+        Notice n;
+        n.tone = QStringLiteral("muted");
+        n.key = QStringLiteral("inat-token");
+        n.timeoutMs = 0;
+        n.text = tr("Uploading needs your iNaturalist token. Get Token opens iNaturalist's token page: sign in "
+                    "there if asked, then press Ctrl+A and Ctrl+C.");
+        n.actions = {{tr("Get Token…"), [this] { InatTokenGetter::start(m_app); }}};
+        m_app.notices().post(n);
+        return;
+    }
+    if (soon) {
         QMessageBox box(QMessageBox::Information, tr("Upload to iNaturalist"),
-                        !InatTokenGetter::isUsable(token)
-                            ? tr("Uploading needs your iNaturalist token. Get Token opens iNaturalist's token page: "
-                                 "sign in there if asked, then press Ctrl+A and Ctrl+C.")
-                            : tr("Your token runs out in a few minutes. Get a fresh one first?"),
-                        QMessageBox::Cancel, this);
+                        tr("Your token runs out in a few minutes. Get a fresh one first?"), QMessageBox::Cancel, this);
         QPushButton *get = box.addButton(tr("Get Token…"), QMessageBox::AcceptRole);
-        QPushButton *anyway = InatTokenGetter::isUsable(token)
-                                  ? box.addButton(tr("Upload Anyway"), QMessageBox::DestructiveRole)
-                                  : nullptr;
+        QPushButton *anyway = box.addButton(tr("Upload Anyway"), QMessageBox::DestructiveRole);
         box.setDefaultButton(get);
         box.exec();
         if (box.clickedButton() == get)
             InatTokenGetter::start(m_app);
-        if (!anyway || box.clickedButton() != anyway)
+        if (box.clickedButton() != anyway)
             return;
     }
     m_app.inat().setAccessToken(token);
@@ -1744,9 +1749,8 @@ void InatUploadPage::checkFinished(bool ok, const QString &error, int status,
     if (!m_uploadAfterCheck)
         return;
     if (ready == 0) {
-        QMessageBox::information(this, title,
-                                 heldText + tr(", so it's held for you to review: double-click its Status to "
-                                               "compare them and decide."));
+        say((known.isEmpty() ? QString() : known + QLatin1Char(' ')) + heldText
+            + tr(", so nothing was sent: double-click its Status to compare them and decide."));
         return;
     }
     if (QMessageBox::question(this, title,

@@ -614,7 +614,7 @@ void LifeListPage::share(bool pdf)
             error = file.errorString();
     }
     if (!ok) {
-        QMessageBox::warning(this, tr("Share"), tr("It couldn't be saved: %1").arg(error));
+        m_app.notices().error(tr("The life list couldn't be saved: %1").arg(error));
         return;
     }
     emit statusMessage(tr("Saved %n species to %1.", nullptr, int(entries.size())).arg(QDir::toNativeSeparators(path)), 8000);

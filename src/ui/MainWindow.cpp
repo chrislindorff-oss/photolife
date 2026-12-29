@@ -6214,6 +6214,7 @@ void MainWindow::buildCentralWidget()
     connect(m_reviewPane, &ReviewPane::suggestNamesRequested, this, &MainWindow::suggestNames);
     // Nothing left to review: bring more in, match it, or organise new photos.
     m_reviewPane->setNextStepActions({m_scanAction, m_matchAction, m_viewOrganiseAction});
+    m_reviewPane->setNoticeCenter(&m_app.notices());
     connect(m_reviewPane, &ReviewPane::organiseFolderRequested, this, [this](const QString &folder) {
         if (!QFileInfo(folder).isDir()) {
             statusBar()->showMessage(tr("\"%1\" isn't there any more.").arg(QDir::toNativeSeparators(folder)), 8000);

@@ -15,6 +15,7 @@
 #include "scan/FileScanner.h"
 #include "taxonomy/TaxonomyStore.h"
 #include "ui/KeysDialog.h"
+#include "app/NoticeCenter.h"
 #include "ui/ReviewPane.h"
 
 #include <QAction>
@@ -288,6 +289,35 @@ private slots:
         QVERIFY(!keys.contains(QStringLiteral("I or Ctrl+Shift+I")));
         pane->setAdvanced(true);
         QVERIFY(suggest->isVisibleTo(pane.get()));
+    }
+
+    // Confirming several at once doesn't ask first: it's done, and the
+    // notice offers Undo, which puts them all back.
+    void confirmSeveralOffersUndo()
+    {
+        auto pane = makePane();
+        NoticeCenter notices;
+        pane->setNoticeCenter(&notices);
+        auto *queue = pane->findChild<QTreeView *>();
+        QVERIFY(queue);
+        const int before = pane->queueCount();
+        const int toConfirm = chipCount(pane.get(), QStringLiteral("To Confirm"));
+        QCOMPARE(toConfirm, 3);
+        queue->setFocus();
+        queue->selectAll();
+        press(queue, Qt::Key_C);
+        QVERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(pane->queueCount(), before - 3);
+        QCOMPARE(notices.postedCount(), 1);
+        QCOMPARE(notices.last().text, QStringLiteral("Confirmed 3 photo(s) as Caladenia carnea."));
+        QCOMPARE(notices.last().actions.size(), 1);
+        QCOMPARE(notices.last().actions.first().label, QStringLiteral("Undo"));
+
+        notices.last().actions.first().run();
+        QCoreApplication::processEvents();
+        QCOMPARE(pane->queueCount(), before);
+        QCOMPARE(chipCount(pane.get(), QStringLiteral("To Confirm")), 3);
+        QCOMPARE(pane->undoCount(), 0);
     }
 
     void keysProgressAndTheEmptyCard()

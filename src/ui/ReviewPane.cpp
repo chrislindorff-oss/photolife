@@ -1,5 +1,7 @@
 #include "ui/ReviewPane.h"
 
+#include "app/NoticeCenter.h"
+
 #include "db/Database.h"
 #include "model/ReviewQueueFilterProxy.h"
 #include "model/ReviewQueueGroupModel.h"
@@ -42,6 +44,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QProgressBar>
+#include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -714,28 +717,14 @@ void ReviewPane::decideEach(const QList<qint64> &captureIds, const std::function
         afterDecisions(decided, before);
 }
 
-bool ReviewPane::askConfirmMany(const QList<qint64> &captureIds, qint64 taxonInatId)
+int ReviewPane::differingGuesses(qint64 taxonInatId) const
 {
-    if (captureIds.size() < 2 || taxonInatId <= 0)
-        return true;
-    // Only worth asking when some had another guess: one taxon is going on all.
     int differing = 0;
     for (const QModelIndex &i : m_queueView->selectionModel()->selectedIndexes()) {
         if (!m_queueGroup->isGroup(i) && i.data(ReviewQueueModel::GuessInatIdRole).toLongLong() != taxonInatId)
             ++differing;
     }
-    if (differing == 0)
-        return true;
-    const QListWidgetItem *item = m_candidates->currentItem();
-    const QString name = item ? item->text().section(QStringLiteral("  ·  "), 0, 0).section(QStringLiteral("   ["), 0, 0)
-                              : QString();
-    return QMessageBox::question(
-               this, tr("Confirm %1 Photos").arg(captureIds.size()),
-               tr("Confirm all %1 selected photos as %2?\n\n%3 of them had a different guess, or none.")
-                   .arg(captureIds.size())
-                   .arg(name)
-                   .arg(differing))
-        == QMessageBox::Yes;
+    return differing;
 }
 
 void ReviewPane::updateKeyChips()
@@ -1517,9 +1506,30 @@ void ReviewPane::confirm()
         return;
     const QList<qint64> ids = selectedCaptureIds();
     const qint64 taxon = chosenTaxonInatId();
-    if (ids.isEmpty() || !askConfirmMany(ids, taxon))
+    if (ids.isEmpty())
         return;
+    // Several at once: no question first -- it's done, and the notice offers Undo.
+    const int differing = ids.size() > 1 && taxon > 0 ? differingGuesses(taxon) : 0;
+    const QListWidgetItem *item = m_candidates->currentItem();
+    const QString name = item ? item->text().section(QStringLiteral("  ·  "), 0, 0).section(QStringLiteral("   ["), 0, 0)
+                              : QString();
+    const int depth = int(m_undoStack.size());
     decideEach(ids, [this, taxon](qint64 cid) { return m_reviewer.confirm(cid, taxon); });
+    if (!m_notices || ids.size() < 2 || m_undoStack.size() == depth)
+        return;
+    const int confirmed = int(m_undoStack.last().size());
+    Notice n;
+    n.key = QStringLiteral("review-confirm");
+    n.timeoutMs = 10000;
+    n.text = tr("Confirmed %n photo(s) as %1.", nullptr, confirmed).arg(name);
+    if (differing > 0)
+        n.text += QLatin1Char(' ') + tr("%n of them had a different guess, or none.", nullptr, differing);
+    // Undo while it's still the last decision: later ones come off first, with U.
+    n.actions = {{tr("Undo"), [self = QPointer<ReviewPane>(this), entry = int(m_undoStack.size())] {
+                      if (self && self->m_undoStack.size() == entry)
+                          self->undo();
+                  }}};
+    m_notices->post(n);
 }
 
 void ReviewPane::setTreeTaxon(qint64 inatId, const QString &name)
