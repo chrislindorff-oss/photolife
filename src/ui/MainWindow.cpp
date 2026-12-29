@@ -69,6 +69,7 @@
 #include "ui/PhotosOnComputerDialog.h"
 #include "ui/CoveragePanel.h"
 #include "ui/ExportDialog.h"
+#include "ui/ExportResultDialog.h"
 #include "ui/GettingStartedPanel.h"
 #include "ui/HelpWindow.h"
 #include "ui/IdentifyPanel.h"
@@ -723,22 +724,12 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
                         6000);
                     return;
                 }
-                if (!s.ok() || s.photosFailed > 0 || !s.failures.isEmpty()) {
-                    showExportProblems(s);
-                    if (!s.ok())
-                        return;
+                if (s.ok())
+                    statusBar()->showMessage(tr("Export finished: %1.").arg(ExportResultDialog::counts(s)), 10000);
+                if (ExportResultDialog::worthShowing(s)) {
+                    ExportResultDialog dialog(s, this);
+                    dialog.exec();
                 }
-                statusBar()->showMessage(
-                    tr("Exported %1 new photo(s) into %2 new folder(s) (%3 already there, %4 "
-                       "renamed to avoid a clash, %5 failed).")
-                        .arg(s.photosCopied)
-                        .arg(s.foldersCreated)
-                        .arg(s.photosSkippedExisting)
-                        .arg(s.photosRenamedForCollision)
-                        .arg(s.photosFailed),
-                    10000);
-                if (!s.unexpectedFiles.isEmpty())
-                    showUnexpectedExportFiles(s);
             });
 
     connect(m_localityFetcher, &geo::LocalityFetcher::progress, this,
@@ -7726,60 +7717,6 @@ void MainWindow::exportReferenceTreePhotos()
         }
     }
     start();
-}
-
-void MainWindow::showExportProblems(const collection::ExportSummary &summary)
-{
-    QMessageBox box(QMessageBox::Warning, tr("Export Photo Collection"), QString(),
-                    QMessageBox::Ok, this);
-    if (!summary.ok()) {
-        box.setText(tr("The export didn't finish: %1").arg(summary.error));
-        box.setInformativeText(
-            tr("%n photo(s) were copied before it stopped. Exporting again later picks up "
-               "where it left off — photos already there are skipped.",
-               nullptr, summary.photosCopied));
-    } else {
-        box.setText(tr("%n photo(s) couldn't be copied.", nullptr, summary.photosFailed));
-        box.setInformativeText(
-            tr("Everything else was exported. Exporting again later retries the ones that "
-               "failed — photos already there are skipped."));
-    }
-    if (!summary.failures.isEmpty())
-        box.setDetailedText(summary.failures.join(QLatin1Char('\n')));
-    box.exec();
-}
-
-void MainWindow::showUnexpectedExportFiles(const collection::ExportSummary &summary)
-{
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Collection Updated"));
-    dialog.resize(640, 420);
-
-    auto *intro = new QLabel(
-        tr("%n file(s) in the collection aren't part of this export — photos reassigned "
-           "to another taxon or excluded since the last export, or files added by hand. "
-           "Nothing was deleted; tidy them up yourself if they're no longer wanted.",
-           nullptr, int(summary.unexpectedFiles.size())),
-        &dialog);
-    intro->setWordWrap(true);
-
-    auto *list = new QPlainTextEdit(summary.unexpectedFiles.join(QLatin1Char('\n')), &dialog);
-    list->setReadOnly(true);
-    list->setLineWrapMode(QPlainTextEdit::NoWrap);
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
-    QPushButton *open = buttons->addButton(tr("Open Collection Folder"),
-                                           QDialogButtonBox::ActionRole);
-    const QString root = summary.collectionRoot;
-    connect(open, &QPushButton::clicked, &dialog,
-            [root] { QDesktopServices::openUrl(QUrl::fromLocalFile(root)); });
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    auto *layout = new QVBoxLayout(&dialog);
-    layout->addWidget(intro);
-    layout->addWidget(list, 1);
-    layout->addWidget(buttons);
-    dialog.exec();
 }
 
 void MainWindow::downloadSelectedInatPhotos(const QList<inat::ImportItem> &items)

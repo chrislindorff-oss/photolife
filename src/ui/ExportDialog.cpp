@@ -16,6 +16,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -26,6 +27,8 @@
 #include <QSignalBlocker>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QStyle>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -51,21 +54,20 @@ ExportDialog::ExportDialog(pl::Database &db, pl::thumb::ThumbnailCache &thumbs, 
 
     setWindowTitle(tr("Export Photo Collection"));
     setModal(true);
-    resize(640, 640);
+    resize(680, 600);
 
     auto *hint = new QLabel(
-        tr("Copies matched photos in \"%1\" into a folder tree that mirrors its "
-           "taxonomy, one folder per taxon, keeping the original filenames or renaming "
-           "the copies to a pattern you choose. Your library photos are never moved, "
-           "renamed or modified.")
+        tr("Copies the matched photos in “%1” into a folder for each taxon, as its tree has them. "
+           "Your library photos are never moved, renamed or changed.")
             .arg(treeName),
         this);
+    hint->setObjectName(QStringLiteral("settingsNote"));
     hint->setWordWrap(true);
 
     m_modeNew = new QRadioButton(tr("&Create a new collection"), this);
-    m_modeUpdate = new QRadioButton(tr("&Update an existing collection (adds new photos and "
-                                       "taxa; nothing already there is changed or removed)"),
-                                    this);
+    m_modeUpdate = new QRadioButton(tr("&Update an existing collection"), this);
+    m_modeUpdate->setToolTip(tr("Adds new photos and taxa to a collection exported before; nothing already "
+                                "there is changed or removed."));
     m_modeNew->setChecked(true);
     auto *modeGroup = new QButtonGroup(this);
     modeGroup->addButton(m_modeNew);
@@ -80,10 +82,9 @@ ExportDialog::ExportDialog(pl::Database &db, pl::thumb::ThumbnailCache &thumbs, 
     destRow->addWidget(m_destFolder, 1);
     destRow->addWidget(browse);
 
-    m_matchVisibleTree = new QCheckBox(
-        tr("Match what's currently shown in the tree (respects the \"photographed "
-           "only\", rank, and threatened-status filters)"),
-        this);
+    m_matchVisibleTree = new QCheckBox(tr("Match what's shown in the tree"), this);
+    m_matchVisibleTree->setToolTip(tr("Only the taxa the tree shows now: its \"photographed only\", rank and "
+                                      "threatened-status filters count."));
     m_matchVisibleTree->setChecked(true);
     m_includeAuto = new QCheckBox(tr("Include auto-applied matches (not just confirmed)"), this);
     m_copyOriginals = new QRadioButton(tr("Original files"), this);
@@ -95,11 +96,10 @@ ExportDialog::ExportDialog(pl::Database &db, pl::thumb::ThumbnailCache &thumbs, 
     auto *copyGroup = new QButtonGroup(this);
     copyGroup->addButton(m_copyOriginals);
     copyGroup->addButton(m_copyThumbnails);
-    auto *copyRow = new QHBoxLayout;
-    copyRow->addWidget(new QLabel(tr("Copy:"), this));
+    auto *copyRow = new QVBoxLayout;
+    copyRow->setSpacing(2);
     copyRow->addWidget(m_copyOriginals);
     copyRow->addWidget(m_copyThumbnails);
-    copyRow->addStretch(1);
 
     m_includeRaw = new QCheckBox(tr("Include RAW files (they can be very large)"), this);
     m_includeRaw->setChecked(includeRaw);
@@ -115,30 +115,31 @@ ExportDialog::ExportDialog(pl::Database &db, pl::thumb::ThumbnailCache &thumbs, 
     previewModeGroup->addButton(m_previewAll);
     previewModeGroup->addButton(m_previewAutoOnly);
     auto *previewModeRow = new QHBoxLayout;
-    previewModeRow->setContentsMargins(20, 0, 0, 0);
-    previewModeRow->addWidget(new QLabel(tr("Preview:"), this));
+    previewModeRow->addWidget(new QLabel(tr("Show:"), this));
     previewModeRow->addWidget(m_previewAll);
     previewModeRow->addWidget(m_previewAutoOnly);
     previewModeRow->addStretch(1);
 
     m_scaffoldEmpty = new QCheckBox(this);   // text set by updateScaffoldState()
     m_scaffoldEmpty->setChecked(true);
-    m_includeCommonName = new QCheckBox(
-        tr("Include common name in folder names (e.g. \"Anura  ·  Frogs and Toads\")"), this);
+    m_includeCommonName = new QCheckBox(tr("Include common names in folder names"), this);
+    m_includeCommonName->setToolTip(tr("e.g. \"Anura  ·  Frogs and Toads\""));
 
-    m_renameFiles = new QCheckBox(tr("&Rename the copied files using a naming pattern"), this);
-    m_configureNaming = new QPushButton(tr("&Naming Pattern…"), this);
+    m_renameFiles = new QCheckBox(tr("&Rename the copies by a pattern"), this);
+    m_configureNaming = new QPushButton(tr("C&hange…"), this);
+    m_configureNaming->setAutoDefault(false);
     m_namingSummary = new QLabel(this);
+    m_namingSummary->setObjectName(QStringLiteral("settingsNote"));
     m_namingSummary->setWordWrap(true);
-    m_namingSummary->setContentsMargins(20, 0, 0, 0);
     connect(m_renameFiles, &QCheckBox::toggled, this, &ExportDialog::onRenameToggled);
     connect(m_configureNaming, &QPushButton::clicked, this, &ExportDialog::configureNaming);
     auto *namingRow = new QHBoxLayout;
     namingRow->addWidget(m_renameFiles);
-    namingRow->addWidget(m_configureNaming);
     namingRow->addStretch(1);
+    namingRow->addWidget(m_configureNaming);
 
     m_folderStatus = new QLabel(this);
+    m_folderStatus->setObjectName(QStringLiteral("dialogMessage"));
     m_folderStatus->setWordWrap(true);
     m_useSubfolder = new QPushButton(this);
     connect(m_useSubfolder, &QPushButton::clicked, this, [this] {
@@ -155,8 +156,6 @@ ExportDialog::ExportDialog(pl::Database &db, pl::thumb::ThumbnailCache &thumbs, 
     m_destLabel->setBuddy(m_destFolder);
     auto *form = new QFormLayout;
     form->addRow(m_destLabel, destRow);
-    form->addRow(QString(), statusRow);
-    form->addRow(QString(), m_confirmFolder);
 
     m_previewModel = new model::CaptureListModel(db, thumbs, this);
     m_previewGrid = new QListView(this);
@@ -174,7 +173,35 @@ ExportDialog::ExportDialog(pl::Database &db, pl::thumb::ThumbnailCache &thumbs, 
     m_previewGrid->setSpacing(4);
 
     m_previewCount = new QLabel(this);
+    m_previewCount->setObjectName(QStringLiteral("exportSummary"));
+    QFont summaryFont = m_previewCount->font();
+    summaryFont.setBold(true);
+    m_previewCount->setFont(summaryFont);
     m_previewCount->setWordWrap(true);
+    m_previewNote = new QLabel(this);
+    m_previewNote->setObjectName(QStringLiteral("settingsNote"));
+    m_previewNote->setWordWrap(true);
+    // The photos themselves, folded away: the count says most of it.
+    m_showPreview = new QToolButton(this);
+    m_showPreview->setObjectName(QStringLiteral("exportShowPhotos"));
+    m_showPreview->setText(tr("Show the Photos"));
+    m_showPreview->setCheckable(true);
+    m_showPreview->setAutoRaise(true);
+    m_showPreview->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_showPreview->setArrowType(Qt::RightArrow);
+    m_previewPanel = new QWidget(this);
+    auto *panel = new QVBoxLayout(m_previewPanel);
+    panel->setContentsMargins(0, 0, 0, 0);
+    panel->addLayout(previewModeRow);
+    panel->addWidget(m_previewGrid, 1);
+    m_previewPanel->hide();
+    connect(m_showPreview, &QToolButton::toggled, this, [this](bool on) {
+        m_showPreview->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
+        m_previewPanel->setVisible(on);
+        m_foldStretch->setVisible(!on);
+        if (on && height() < 860)
+            resize(width(), 860);
+    });
 
     connect(m_previewModel, &QAbstractItemModel::modelReset, this,
             &ExportDialog::updatePreviewCount);
@@ -184,22 +211,51 @@ ExportDialog::ExportDialog(pl::Database &db, pl::thumb::ThumbnailCache &thumbs, 
     connect(m_buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(m_buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
+    auto *collectionBox = new QGroupBox(tr("Collection"), this);
+    auto *collection = new QVBoxLayout(collectionBox);
+    auto *modes = new QHBoxLayout;
+    modes->addWidget(m_modeNew);
+    modes->addWidget(m_modeUpdate);
+    modes->addStretch(1);
+    collection->addLayout(modes);
+    collection->addLayout(form);
+    collection->addLayout(statusRow);
+    collection->addWidget(m_confirmFolder);
+
+    auto *photosBox = new QGroupBox(tr("Photos"), this);
+    auto *photos = new QVBoxLayout(photosBox);
+    photos->addWidget(m_matchVisibleTree);
+    photos->addWidget(m_includeAuto);
+    photos->addWidget(m_includeRaw);
+
+    auto *copiesBox = new QGroupBox(tr("Copies"), this);
+    auto *copies = new QVBoxLayout(copiesBox);
+    copies->addLayout(copyRow);
+    copies->addWidget(m_scaffoldEmpty);
+    copies->addWidget(m_includeCommonName);
+
+    auto *namesBox = new QGroupBox(tr("File Names"), this);
+    auto *names = new QVBoxLayout(namesBox);
+    names->addLayout(namingRow);
+    names->addWidget(m_namingSummary);
+
+    // Photos and Copies side by side: short columns of ticks.
+    auto *middle = new QHBoxLayout;
+    middle->addWidget(photosBox, 1);
+    middle->addWidget(copiesBox, 1);
+
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(hint);
-    layout->addWidget(m_modeNew);
-    layout->addWidget(m_modeUpdate);
-    layout->addLayout(form);
-    layout->addWidget(m_matchVisibleTree);
-    layout->addWidget(m_includeAuto);
-    layout->addLayout(previewModeRow);
-    layout->addLayout(copyRow);
-    layout->addWidget(m_includeRaw);
-    layout->addWidget(m_scaffoldEmpty);
-    layout->addWidget(m_includeCommonName);
-    layout->addLayout(namingRow);
-    layout->addWidget(m_namingSummary);
+    layout->addWidget(collectionBox);
+    layout->addLayout(middle);
+    layout->addWidget(namesBox);
     layout->addWidget(m_previewCount);
-    layout->addWidget(m_previewGrid, 1);
+    layout->addWidget(m_previewNote);
+    layout->addWidget(m_showPreview, 0, Qt::AlignLeft);
+    layout->addWidget(m_previewPanel, 1);
+    m_foldStretch = new QWidget(this);   // takes the room the photos would
+    m_foldStretch->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    layout->addWidget(m_foldStretch, 1);
     layout->addWidget(m_buttons);
 
     connect(m_destFolder, &QLineEdit::textChanged, this, [this] {
@@ -326,8 +382,17 @@ void ExportDialog::updateNamingState()
                                : QString();
     m_renameFiles->setToolTip(tip);
     m_configureNaming->setToolTip(tip);
-    m_namingSummary->setText(rename ? tr("Files are named: %1").arg(pattern.describe())
-                                    : tr("Files keep their original names."));
+    m_namingSummary->setText(rename ? tr("Named: %1").arg(pattern.describe())
+                                    : tr("The copies keep the photos' own file names."));
+}
+
+void ExportDialog::setFolderStatus(const QString &text, const QString &tone)
+{
+    m_folderStatus->setProperty("tone", tone);
+    m_folderStatus->style()->unpolish(m_folderStatus);
+    m_folderStatus->style()->polish(m_folderStatus);
+    m_folderStatus->setText(text);
+    m_folderStatus->setVisible(!text.isEmpty());
 }
 
 void ExportDialog::updateFolderCheck()
@@ -340,25 +405,24 @@ void ExportDialog::updateFolderCheck()
     if (!m_modeUpdate->isChecked()) {
         m_folderCheck = FolderCheck::Ok;
         if (path.isEmpty()) {
-            m_folderStatus->clear();
+            setFolderStatus({});
         } else if (QDir(path).exists(m_treeFolderName)) {
-            m_folderStatus->setText(
-                tr("This folder already contains \"%1\" — new photos will be added to it, "
-                   "like an update.")
-                    .arg(m_treeFolderName));
+            setFolderStatus(tr("This folder already holds “%1”: new photos are added to it, like an update.")
+                                .arg(m_treeFolderName),
+                            QStringLiteral("warn"));
         } else {
-            m_folderStatus->setText(
-                tr("A folder named \"%1\" will be created inside it.").arg(m_treeFolderName));
+            setFolderStatus(tr("Creates %1").arg(QDir::toNativeSeparators(QDir(path).filePath(m_treeFolderName))));
         }
         return;
     }
 
     if (path.isEmpty() || !QFileInfo(path).isDir()) {
         m_folderCheck = FolderCheck::Blocked;
-        m_folderStatus->setText(path.isEmpty()
-                                    ? tr("Choose the folder that holds the existing collection "
-                                         "(the one named after the tree, not its parent).")
-                                    : tr("✗ This folder doesn't exist."));
+        if (path.isEmpty())
+            setFolderStatus(tr("Choose the folder that holds the existing collection (the one named after the "
+                               "tree, not its parent)."));
+        else
+            setFolderStatus(tr("This folder doesn't exist."), QStringLiteral("error"));
         return;
     }
 
@@ -376,14 +440,14 @@ void ExportDialog::updateFolderCheck()
         m_collectionAuthor = manifest->authorName;
         if (manifest->projectId == m_projectId) {
             m_folderCheck = FolderCheck::Ok;
-            m_folderStatus->setText(
-                tr("✓ Recognised: the collection for \"%1\", last updated %2.")
-                    .arg(m_projectName,
-                         QLocale().toString(manifest->updatedAt.toLocalTime(), QLocale::ShortFormat)));
+            setFolderStatus(tr("Recognised: the collection for “%1”, last updated %2.")
+                                .arg(m_projectName,
+                                     QLocale().toString(manifest->updatedAt.toLocalTime(), QLocale::ShortFormat)),
+                            QStringLiteral("ok"));
         } else {
             m_folderCheck = FolderCheck::Blocked;
-            m_folderStatus->setText(tr("✗ This is the collection for \"%1\", not \"%2\".")
-                                        .arg(manifest->projectName, m_projectName));
+            setFolderStatus(tr("This is the collection for “%1”, not “%2”.").arg(manifest->projectName, m_projectName),
+                            QStringLiteral("error"));
         }
     } else {
         // Collections exported before the marker file existed: recognise by
@@ -402,22 +466,22 @@ void ExportDialog::updateFolderCheck()
 
         if (QFileInfo(path).fileName() == m_treeFolderName) {
             m_folderCheck = FolderCheck::Ok;
-            m_folderStatus->setText(tr("✓ Folder name matches \"%1\".").arg(m_projectName));
+            setFolderStatus(tr("The folder's name matches “%1”.").arg(m_projectName), QStringLiteral("ok"));
         } else if (dir.exists(m_treeFolderName)) {
             m_folderCheck = FolderCheck::NeedsConfirm;
-            m_folderStatus->setText(
-                tr("⚠ This looks like the folder that <i>contains</i> the collection. "
-                   "Updating it here would put new taxon folders beside \"%1\", not inside it.")
-                    .arg(m_treeFolderName));
+            setFolderStatus(tr("This looks like the folder that <i>holds</i> the collection. Updating it here "
+                               "would put new taxon folders beside “%1”, not inside it.")
+                                .arg(m_treeFolderName),
+                            QStringLiteral("warn"));
             m_useSubfolder->setText(tr("Use \"%1\"").arg(m_treeFolderName));
             m_useSubfolder->show();
             m_confirmFolder->show();
         } else {
             m_folderCheck = FolderCheck::NeedsConfirm;
-            m_folderStatus->setText(
-                tr("⚠ This folder's name doesn't match \"%1\", and it wasn't marked as a "
-                   "PhotoLife collection. Check it's the right folder.")
-                    .arg(m_projectName));
+            setFolderStatus(tr("This folder's name doesn't match “%1”, and it wasn't marked as a PhotoLife "
+                               "collection. Check it's the right folder.")
+                                .arg(m_projectName),
+                            QStringLiteral("warn"));
             m_confirmFolder->show();
         }
     }
@@ -460,7 +524,9 @@ void ExportDialog::updatePreviewScope()
 {
     const bool nothingVisible = m_matchVisibleTree->isChecked() && m_visibleTaxonIds.isEmpty();
     m_previewGrid->setVisible(!nothingVisible);
+    m_showPreview->setEnabled(!nothingVisible);
     if (nothingVisible) {
+        m_previewNote->hide();
         m_previewCount->setText(
             tr("Nothing is currently visible in the tree — uncheck \"Match what's currently "
                "shown\" above, or adjust the tree's filters, to export anything."));
@@ -484,31 +550,81 @@ void ExportDialog::updatePreviewScope()
 
 void ExportDialog::updatePreviewCount()
 {
+    if (m_previewAutoOnly->isChecked()) {
+        m_previewCount->setText(tr("Showing %n auto-applied photo(s) for review.", nullptr, m_previewModel->rowCount()));
+        m_previewNote->hide();
+        return;
+    }
+    int rawOnly = 0;
+    m_previewCount->setText(summarise(&rawOnly));
+    QStringList notes;
+    if (m_modeUpdate->isChecked())
+        notes << tr("Any already in the collection are skipped.");
+    if (rawOnly > 0)
+        notes << tr("%n photo(s) with only a RAW file are left out (Include RAW files is off).", nullptr, rawOnly);
+    m_previewNote->setText(notes.join(QLatin1Char(' ')));
+    m_previewNote->setVisible(!notes.isEmpty());
+}
+
+QString ExportDialog::summarise(int *rawOnlyOut)
+{
     // The preview shows a photo's JPEG when it has one, so a RAW preview
     // means the photo has nothing but a RAW file.
+    const bool thumbnails = m_copyThumbnails->isChecked();
+    const bool raw = m_includeRaw->isChecked() && !thumbnails;
+    QList<qint64> ids, unknown;
+    QSet<QString> folders;
     int rawOnly = 0;
-    if (!m_includeRaw->isChecked() && !m_copyThumbnails->isChecked()) {
-        for (int row = 0; row < m_previewModel->rowCount(); ++row) {
-            if (m_previewModel->index(row).data(model::CaptureListModel::PreviewIsRawRole).toBool())
-                ++rawOnly;
+    for (int row = 0; row < m_previewModel->rowCount(); ++row) {
+        const QModelIndex index = m_previewModel->index(row);
+        if (!raw && !thumbnails && index.data(model::CaptureListModel::PreviewIsRawRole).toBool()) {
+            ++rawOnly;
+            continue;
+        }
+        const qint64 id = index.data(model::CaptureListModel::IdRole).toLongLong();
+        ids << id;
+        folders.insert(index.data(model::CaptureListModel::MatchedNameRole).toString());
+        if (!m_sizes.contains(id))
+            unknown << id;
+    }
+    if (rawOnlyOut)
+        *rawOnlyOut = rawOnly;
+
+    // Sizes from the catalogue (each file's size when it was scanned), for
+    // the photos not asked about yet.
+    constexpr int kChunk = 400;
+    for (int at = 0; at < unknown.size(); at += kChunk) {
+        const QList<qint64> chunk = unknown.mid(at, kChunk);
+        QStringList marks;
+        for (qint64 id : chunk) {
+            m_sizes.insert(id, {0, 0});
+            marks << QStringLiteral("?");
+        }
+        QSqlQuery q(QSqlDatabase::database(m_db.connectionName(), false));
+        q.prepare(QStringLiteral("SELECT capture_id, kind, COALESCE(file_size, 0) FROM rendition WHERE capture_id IN (%1)")
+                      .arg(marks.join(QLatin1Char(','))));
+        for (qint64 id : chunk)
+            q.addBindValue(id);
+        if (!q.exec())
+            break;
+        while (q.next()) {
+            auto &size = m_sizes[q.value(0).toLongLong()];
+            (q.value(1).toString() == QLatin1String("raw") ? size.first : size.second) += q.value(2).toLongLong();
         }
     }
-    const QString rawNote =
-        rawOnly > 0 ? QLatin1Char(' ')
-                          + tr("%n of them only have a RAW file and will be skipped.", nullptr,
-                               rawOnly)
-                    : QString();
+    qint64 bytes = 0;
+    for (qint64 id : std::as_const(ids)) {
+        const QPair<qint64, qint64> size = m_sizes.value(id);
+        bytes += size.second + (raw ? size.first : 0);
+    }
 
-    m_previewCount->setText(
-        m_previewAutoOnly->isChecked()
-            ? tr("Showing %n auto-applied photo(s) for review.", nullptr,
-                m_previewModel->rowCount())
-            : m_modeUpdate->isChecked()
-                ? tr("%n photo(s) in scope — any already in the collection are skipped.",
-                     nullptr, m_previewModel->rowCount())
-                : tr("%n photo(s) will be exported.", nullptr, m_previewModel->rowCount()));
-    if (!m_previewAutoOnly->isChecked())
-        m_previewCount->setText(m_previewCount->text() + rawNote);
+    QString text = tr("%n photo(s)", nullptr, int(ids.size()));
+    text += QLatin1Char(' ') + tr("in %n folder(s)", nullptr, int(folders.size()));
+    if (thumbnails)
+        text += QStringLiteral(" \u00B7 ") + tr("small JPEGs");
+    else if (bytes > 0)
+        text += QStringLiteral(" \u00B7 ") + tr("about %1").arg(QLocale().formattedDataSize(bytes, 1));
+    return text;
 }
 
 void ExportDialog::updateScaffoldState()

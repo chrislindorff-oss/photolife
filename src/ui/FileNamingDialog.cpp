@@ -1,6 +1,7 @@
 #include "ui/FileNamingDialog.h"
 
 #include "db/Database.h"
+#include "ui/Theme.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -12,8 +13,14 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QKeyEvent>
 #include <QListWidget>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QPushButton>
+#include <QStyle>
+#include <QStyledItemDelegate>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QVBoxLayout>
@@ -58,6 +65,67 @@ QString itemText(NameToken token, const QString &text)
                                     : FileNamePattern::tokenLabel(token);
 }
 
+// A part of the name as a chip: its label, and ✕ at the right to take it out.
+class PartChipDelegate : public QStyledItemDelegate
+{
+public:
+    PartChipDelegate(std::function<void(int)> remove, QObject *parent)
+        : QStyledItemDelegate(parent), m_remove(std::move(remove))
+    {
+    }
+
+    static constexpr int kClose = 16;
+
+    static QRect chipRect(const QRect &cell) { return cell.adjusted(2, 3, -2, -3); }
+    static QRect closeRect(const QRect &cell)
+    {
+        const QRect chip = chipRect(cell);
+        return {chip.right() - kClose - 5, chip.center().y() - kClose / 2, kClose, kClose};
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const QFontMetrics fm(option.font);
+        return {fm.horizontalAdvance(index.data().toString()) + 12 + kClose + 12, fm.height() + 16};
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const ThemeColors &t = currentThemeColors();
+        const bool selected = option.state & QStyle::State_Selected;
+        const bool hover = option.state & QStyle::State_MouseOver;
+        const QRect chip = chipRect(option.rect);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        QColor fill = t.accent;
+        fill.setAlpha(selected ? 80 : 30);
+        painter->setPen(QPen(t.accent, selected ? 2 : 1));
+        painter->setBrush(fill);
+        painter->drawRoundedRect(QRectF(chip).adjusted(0.5, 0.5, -0.5, -0.5), chip.height() / 2.0, chip.height() / 2.0);
+        painter->setPen(t.textPrimary);
+        painter->drawText(chip.adjusted(12, 0, -(kClose + 8), 0), Qt::AlignLeft | Qt::AlignVCenter, index.data().toString());
+        painter->setPen(hover ? t.textPrimary : t.textMuted);
+        painter->drawText(closeRect(option.rect), Qt::AlignCenter, QStringLiteral("\u2715"));
+        painter->restore();
+    }
+
+    bool editorEvent(QEvent *event, QAbstractItemModel *model, const QStyleOptionViewItem &option,
+                     const QModelIndex &index) override
+    {
+        if (event->type() == QEvent::MouseButtonRelease
+            && closeRect(option.rect).adjusted(-3, -3, 3, 3).contains(static_cast<QMouseEvent *>(event)->position().toPoint())) {
+            const int row = index.row();
+            // Not while the view is still handling the click.
+            QMetaObject::invokeMethod(this, [this, row] { m_remove(row); }, Qt::QueuedConnection);
+            return true;
+        }
+        return QStyledItemDelegate::editorEvent(event, model, option, index);
+    }
+
+private:
+    std::function<void(int)> m_remove;
+};
+
 } // namespace
 
 FileNamingDialog::FileNamingDialog(pl::Database &db, int projectId, const FileNamePattern &pattern,
@@ -76,9 +144,10 @@ FileNamingDialog::FileNamingDialog(const QList<Sample> &samples, const FileNameP
 {
     setWindowTitle(tr("File Naming"));
     setModal(true);
-    resize(620, 560);
+    resize(620, 500);
 
     auto *hint = new QLabel(hintText, this);
+    hint->setObjectName(QStringLiteral("settingsNote"));
     hint->setWordWrap(true);
 
     m_presets = new QComboBox(this);
@@ -87,52 +156,42 @@ FileNamingDialog::FileNamingDialog(const QList<Sample> &samples, const FileNameP
         m_presets->addItem(tr(preset.label));
     connect(m_presets, &QComboBox::activated, this, &FileNamingDialog::applyPreset);
 
-    m_available = new QListWidget(this);
-    for (NameToken token : FileNamePattern::availableTokens()) {
-        auto *item = new QListWidgetItem(token == NameToken::Text ? tr("Custom text…")
-                                                                  : FileNamePattern::tokenLabel(token),
-                                         m_available);
-        item->setData(kTokenRole, int(token));
-    }
-    m_available->setCurrentRow(0);
-    connect(m_available, &QListWidget::itemDoubleClicked, this, &FileNamingDialog::addSelected);
-
     m_chosen = new QListWidget(this);
+    m_chosen->setObjectName(QStringLiteral("namingParts"));
+    m_chosen->setItemDelegate(new PartChipDelegate([this](int row) { removePart(row); }, m_chosen));
+    m_chosen->setViewMode(QListView::ListMode);
+    m_chosen->setFlow(QListView::LeftToRight);
+    m_chosen->setWrapping(true);
+    m_chosen->setResizeMode(QListView::Adjust);
+    m_chosen->setSpacing(1);
+    m_chosen->setMouseTracking(true);
     m_chosen->setDragDropMode(QAbstractItemView::InternalMove);
     m_chosen->setDefaultDropAction(Qt::MoveAction);
-    m_chosen->setToolTip(tr("Drag to reorder. Double-click custom text to edit it."));
+    m_chosen->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_chosen->setFixedHeight((fontMetrics().height() + 16) * 2 + 12);
+    m_chosen->setToolTip(tr("The parts of the name, in order. Drag one, or Alt+\u2190 / Alt+\u2192, to move it; "
+                            "\u2715 or Delete takes it out. Double-click custom text to change it."));
+    m_chosen->installEventFilter(this);
     connect(m_chosen, &QListWidget::itemDoubleClicked, this, &FileNamingDialog::editCustomText);
     connect(m_chosen->model(), &QAbstractItemModel::rowsMoved, this, &FileNamingDialog::updatePreview);
-    connect(m_chosen, &QListWidget::currentRowChanged, this, &FileNamingDialog::updateButtons);
-    connect(m_available, &QListWidget::currentRowChanged, this, &FileNamingDialog::updateButtons);
 
-    m_add = new QPushButton(tr("&Add ›"), this);
-    m_remove = new QPushButton(tr("‹ &Remove"), this);
-    m_up = new QPushButton(tr("Move &Up"), this);
-    m_down = new QPushButton(tr("Move &Down"), this);
-    connect(m_add, &QPushButton::clicked, this, &FileNamingDialog::addSelected);
-    connect(m_remove, &QPushButton::clicked, this, &FileNamingDialog::removeSelected);
-    connect(m_up, &QPushButton::clicked, this, [this] { moveSelected(-1); });
-    connect(m_down, &QPushButton::clicked, this, [this] { moveSelected(1); });
-    auto *buttonColumn = new QVBoxLayout;
-    buttonColumn->addStretch(1);
-    buttonColumn->addWidget(m_add);
-    buttonColumn->addWidget(m_remove);
-    buttonColumn->addSpacing(12);
-    buttonColumn->addWidget(m_up);
-    buttonColumn->addWidget(m_down);
-    buttonColumn->addStretch(1);
-
-    auto *availableColumn = new QVBoxLayout;
-    availableColumn->addWidget(new QLabel(tr("Available parts:"), this));
-    availableColumn->addWidget(m_available);
-    auto *chosenColumn = new QVBoxLayout;
-    chosenColumn->addWidget(new QLabel(tr("File name, in order:"), this));
-    chosenColumn->addWidget(m_chosen);
-    auto *lists = new QHBoxLayout;
-    lists->addLayout(availableColumn, 1);
-    lists->addLayout(buttonColumn);
-    lists->addLayout(chosenColumn, 1);
+    m_add = new QPushButton(tr("+ &Add Part"), this);
+    m_add->setObjectName(QStringLiteral("namingAddPart"));
+    m_add->setAutoDefault(false);
+    m_addMenu = new QMenu(m_add);
+    m_add->setMenu(m_addMenu);
+    connect(m_addMenu, &QMenu::aboutToShow, this, &FileNamingDialog::fillAddMenu);
+    fillAddMenu();
+    m_presets->setToolTip(tr("Replace the parts with a ready-made set"));
+    auto *partButtons = new QHBoxLayout;
+    partButtons->addWidget(m_add);
+    partButtons->addStretch(1);
+    partButtons->addWidget(m_presets);
+    auto *partsLabel = new QLabel(tr("File name:"), this);
+    auto *lists = new QVBoxLayout;
+    lists->addWidget(partsLabel);
+    lists->addWidget(m_chosen);
+    lists->addLayout(partButtons);
 
     m_separator = new QComboBox(this);
     m_separator->addItem(tr("Underscore  ( _ )"), QStringLiteral("_"));
@@ -170,10 +229,13 @@ FileNamingDialog::FileNamingDialog(const QList<Sample> &samples, const FileNameP
     m_preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_preview->setWordWrap(true);
     m_warning = new QLabel(previewBox);
+    m_warning->setObjectName(QStringLiteral("dialogMessage"));
+    m_warning->setProperty("tone", QStringLiteral("warn"));
     m_warning->setWordWrap(true);
     auto *previewLayout = new QVBoxLayout(previewBox);
     previewLayout->addWidget(m_preview);
     previewLayout->addWidget(m_warning);
+    previewLayout->addStretch(1);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_ok = buttons->button(QDialogButtonBox::Ok);
@@ -182,10 +244,9 @@ FileNamingDialog::FileNamingDialog(const QList<Sample> &samples, const FileNameP
 
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(hint);
-    layout->addWidget(m_presets);
-    layout->addLayout(lists, 1);
+    layout->addLayout(lists);
     layout->addLayout(form);
-    layout->addWidget(previewBox);
+    layout->addWidget(previewBox, 1);
     layout->addWidget(buttons);
 
     if (m_samples.isEmpty()) {
@@ -208,7 +269,6 @@ FileNamingDialog::FileNamingDialog(const QList<Sample> &samples, const FileNameP
     connect(m_spacesToSeparator, &QCheckBox::toggled, this, &FileNamingDialog::updatePreview);
     connect(m_author, &QLineEdit::textChanged, this, &FileNamingDialog::updatePreview);
     updatePreview();
-    updateButtons();
 }
 
 FileNamePattern FileNamingDialog::defaultPattern()
@@ -314,15 +374,26 @@ void FileNamingDialog::applyPreset(int index)
         addToken(token, {});
     m_presets->setCurrentIndex(0);
     updatePreview();
-    updateButtons();
 }
 
-void FileNamingDialog::addSelected()
+void FileNamingDialog::fillAddMenu()
 {
-    const QListWidgetItem *item = m_available->currentItem();
-    if (!item)
-        return;
-    const auto token = NameToken(item->data(kTokenRole).toInt());
+    m_addMenu->clear();
+    QSet<int> used;
+    for (int row = 0; row < m_chosen->count(); ++row)
+        used.insert(m_chosen->item(row)->data(kTokenRole).toInt());
+    for (NameToken token : FileNamePattern::availableTokens()) {
+        if (token != NameToken::Text && used.contains(int(token)))
+            continue;   // custom text can go in more than once; the rest once
+        QAction *action = m_addMenu->addAction(token == NameToken::Text ? tr("Custom Text…")
+                                                                        : FileNamePattern::tokenLabel(token));
+        action->setData(int(token));
+        connect(action, &QAction::triggered, this, [this, token] { addPart(token); });
+    }
+}
+
+void FileNamingDialog::addPart(NameToken token)
+{
     QString text;
     if (token == NameToken::Text) {
         bool ok = false;
@@ -345,11 +416,30 @@ void FileNamingDialog::addToken(NameToken token, const QString &text)
     item->setData(kTextRole, text);
 }
 
-void FileNamingDialog::removeSelected()
+void FileNamingDialog::removePart(int row)
 {
-    delete m_chosen->takeItem(m_chosen->currentRow());
+    if (row < 0 || row >= m_chosen->count())
+        return;
+    delete m_chosen->takeItem(row);
+    if (m_chosen->count() > 0)
+        m_chosen->setCurrentRow(std::min(row, m_chosen->count() - 1));
     updatePreview();
-    updateButtons();
+}
+
+bool FileNamingDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_chosen && event->type() == QEvent::KeyPress) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() == Qt::AltModifier && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
+            moveSelected(key->key() == Qt::Key_Left ? -1 : 1);
+            return true;
+        }
+        if (key->key() == Qt::Key_Delete || key->key() == Qt::Key_Backspace) {
+            removePart(m_chosen->currentRow());
+            return true;
+        }
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void FileNamingDialog::moveSelected(int delta)
@@ -387,7 +477,7 @@ void FileNamingDialog::updatePreview()
     m_ok->setEnabled(!p.isEmpty());
     if (p.isEmpty()) {
         m_preview->setText(tr("<i>Add at least one part to the file name.</i>"));
-        m_warning->clear();
+        m_warning->hide();
         return;
     }
 
@@ -417,17 +507,8 @@ void FileNamingDialog::updatePreview()
     }
     if (p.uses(NameToken::Author) && authorName().isEmpty())
         warnings << tr("The Author part is empty — type a name above.");
-    m_warning->setText(warnings.isEmpty() ? QString()
-                                          : QStringLiteral("⚠ ") + warnings.join(QStringLiteral("\n⚠ ")));
-}
-
-void FileNamingDialog::updateButtons()
-{
-    const int row = m_chosen->currentRow();
-    m_add->setEnabled(m_available->currentItem() != nullptr);
-    m_remove->setEnabled(row >= 0);
-    m_up->setEnabled(row > 0);
-    m_down->setEnabled(row >= 0 && row < m_chosen->count() - 1);
+    m_warning->setText(warnings.join(QLatin1Char('\n')));
+    m_warning->setVisible(!warnings.isEmpty());
 }
 
 } // namespace pl

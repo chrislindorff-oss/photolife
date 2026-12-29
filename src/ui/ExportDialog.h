@@ -3,6 +3,8 @@
 #include "collection/ExportEngine.h"
 
 #include <QDialog>
+#include <QHash>
+#include <QPair>
 #include <QList>
 #include <QString>
 
@@ -13,6 +15,8 @@ class QLineEdit;
 class QListView;
 class QPushButton;
 class QRadioButton;
+class QToolButton;
+class QWidget;
 
 namespace pl {
 class Database;
@@ -68,6 +72,10 @@ private:
     void updateScaffoldState();
     void onModeChanged();
     void updateFolderCheck();
+    void setFolderStatus(const QString &text, const QString &tone = QStringLiteral("muted"));
+    // What the export holds: photos, folders and (from the catalogue's file
+    // sizes) about how big.
+    QString summarise(int *rawOnly = nullptr);
     void updateCopyModeState();
     void updateNamingState();
     void onRenameToggled(bool rename);
@@ -120,6 +128,11 @@ private:
     model::CaptureListModel *m_previewModel;
     QListView *m_previewGrid;
     QLabel *m_previewCount;
+    QLabel *m_previewNote;
+    QToolButton *m_showPreview;
+    QWidget *m_previewPanel;
+    QWidget *m_foldStretch;
+    QHash<qint64, QPair<qint64, qint64>> m_sizes;   // capture -> (RAW bytes, other bytes)
 };
 
 } // namespace pl

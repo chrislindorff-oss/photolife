@@ -13,7 +13,19 @@
 #include "taxonomy/TaxonomyStore.h"
 #include "thumb/ThumbnailCache.h"
 #include "ui/ExportDialog.h"
+#include "ui/ExportResultDialog.h"
 #include "ui/FileNamingDialog.h"
+#include "match/MatchEngine.h"
+#include "match/MatchReviewer.h"
+#include "scan/CatalogueWriter.h"
+#include "scan/FileScanner.h"
+
+#include <QGroupBox>
+#include <QListView>
+#include <QToolButton>
+#include <QLabel>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 
 using namespace pl;
 
@@ -39,6 +51,8 @@ private slots:
     void newCollectionUsesTheUsersNamingPattern();
     void updateLocksNamingToTheCollection();
     void namingDialogRoundTripsAPattern();
+    void summarisesPhotosFoldersAndSize();
+    void resultWindowShowsFailuresAndStrayFiles();
 
 private:
     std::unique_ptr<Database> m_db;
@@ -337,6 +351,104 @@ void TestExportDialog::namingDialogRoundTripsAPattern()
     FileNamingDialog d(*m_db, m_projectId, pattern, QStringLiteral("  C Lee "));
     QCOMPARE(d.pattern(), pattern);
     QCOMPARE(d.authorName(), QStringLiteral("C Lee"));
+}
+
+void TestExportDialog::summarisesPhotosFoldersAndSize()
+{
+    // Three photos of two species, 4 + 8 + 12 bytes.
+    const QString root = makeDir(QStringLiteral("Library"));
+    auto write = [](const QString &path, const QByteArray &bytes) {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(bytes);
+    };
+    write(root + QStringLiteral("/Caladenia carnea/a.jpg"), "AAAA");
+    write(root + QStringLiteral("/Caladenia carnea/b.jpg"), "BBBBBBBB");
+    write(root + QStringLiteral("/Diuris pardina/c.jpg"), "CCCCCCCCCCCC");
+    scan::CatalogueWriter writer(m_db->connectionName());
+    scan::FileScanner scanner;
+    QVERIFY(writer.sync(scanner.scan({root}), {root}).ok());
+    taxonomy::TaxonomyStore store(m_db->connectionName());
+    auto add = [&](qint64 id, qint64 parent, int level, const QString &rank, const QString &name) {
+        taxonomy::Taxon t;
+        t.inatId = id;
+        if (parent > 0)
+            t.parentInatId = parent;
+        t.rank = rank;
+        t.rankLevel = level;
+        t.name = name;
+        store.upsertTaxon(t);
+        QVERIFY(store.addProjectTaxon(m_projectId, id, true, false));
+    };
+    add(1, 0, 30, QStringLiteral("family"), QStringLiteral("Orchidaceae"));
+    add(101, 1, 10, QStringLiteral("species"), QStringLiteral("Caladenia carnea"));
+    add(201, 1, 10, QStringLiteral("species"), QStringLiteral("Diuris pardina"));
+    match::MatchEngine(m_db->connectionName()).matchAll();
+    match::MatchReviewer reviewer(m_db->connectionName());
+    QSqlQuery q(QSqlDatabase::database(m_db->connectionName(), false));
+    QVERIFY(q.exec(QStringLiteral("SELECT c.id, f.path FROM capture c JOIN folder f ON f.id = c.folder_id")));
+    int captures = 0;
+    while (q.next()) {
+        ++captures;
+        QVERIFY(reviewer.confirm(q.value(0).toLongLong(), q.value(1).toString().contains(QLatin1String("Diuris")) ? 201 : 101,
+                                 false));
+    }
+    QCOMPARE(captures, 3);
+
+    ExportDialog d(*m_db, *m_thumbs, m_projectId, QStringLiteral("Test Tree"), {}, false, m_tmp.path(), QString());
+    checkBox(d, QStringLiteral("Match what's shown"))->setChecked(false);
+    auto *summary = d.findChild<QLabel *>(QStringLiteral("exportSummary"));
+    QVERIFY(summary);
+    QTRY_COMPARE(summary->text(), QStringLiteral("3 photo(s) in 2 folder(s) \u00B7 about %1")
+                                      .arg(QLocale().formattedDataSize(24, 1)));
+    radio(d, QStringLiteral("Thumbnails only"))->click();
+    QCOMPARE(summary->text(), QStringLiteral("3 photo(s) in 2 folder(s) \u00B7 small JPEGs"));
+
+    // The four groups, and the photos folded away until asked for.
+    QStringList groups;
+    for (QGroupBox *g : d.findChildren<QGroupBox *>())
+        groups << g->title();
+    QCOMPARE(groups, (QStringList{QStringLiteral("Collection"), QStringLiteral("Photos"), QStringLiteral("Copies"),
+                                  QStringLiteral("File Names")}));
+    auto *fold = d.findChild<QToolButton *>(QStringLiteral("exportShowPhotos"));
+    QVERIFY(fold);
+    QVERIFY(!d.findChild<QListView *>()->isVisibleTo(&d));
+    fold->click();
+    QVERIFY(d.findChild<QListView *>()->isVisibleTo(&d));
+}
+
+void TestExportDialog::resultWindowShowsFailuresAndStrayFiles()
+{
+    collection::ExportSummary clean;
+    clean.photosCopied = 12;
+    clean.foldersCreated = 3;
+    QVERIFY(!ExportResultDialog::worthShowing(clean));
+    QCOMPARE(ExportResultDialog::counts(clean), QStringLiteral("12 copied \u00B7 3 new folder(s)"));
+
+    collection::ExportSummary s = clean;
+    s.photosFailed = 1;
+    s.failures = {QStringLiteral("Caladenia/a.jpg: disk full")};
+    s.unexpectedFiles = {QStringLiteral("Diuris/old.jpg"), QStringLiteral("notes.txt")};
+    s.collectionRoot = m_tmp.path();
+    QVERIFY(ExportResultDialog::worthShowing(s));
+    ExportResultDialog d(s);
+    auto *failures = d.findChild<QGroupBox *>(QStringLiteral("exportFailures"));
+    auto *stray = d.findChild<QGroupBox *>(QStringLiteral("exportUnexpected"));
+    QVERIFY(failures && stray);
+    QCOMPARE(stray->title(), QStringLiteral("Not Part of This Export (2)"));
+    auto *headline = d.findChild<QLabel *>(QStringLiteral("dialogMessage"));
+    QCOMPARE(headline->property("tone").toString(), QStringLiteral("warn"));
+    bool open = false;
+    for (QPushButton *b : d.findChildren<QPushButton *>())
+        open |= b->text() == QStringLiteral("Open Folder");
+    QVERIFY(open);
+
+    collection::ExportSummary stopped;
+    stopped.error = QStringLiteral("The destination is read-only");
+    ExportResultDialog failed(stopped);
+    QCOMPARE(failed.findChild<QLabel *>(QStringLiteral("dialogMessage"))->property("tone").toString(),
+             QStringLiteral("error"));
 }
 
 QTEST_MAIN(TestExportDialog)

@@ -254,8 +254,6 @@ private:
     void exportReferenceContactSheet();
     // After an update-mode export: lists files in the collection that this
     // run didn't produce (see ExportOptions::reportUnexpectedFiles).
-    void showUnexpectedExportFiles(const collection::ExportSummary &summary);
-    void showExportProblems(const collection::ExportSummary &summary);
     // Starts the pipeline below for the photos the iNaturalist view's
     // Download My Observations page asked for.
     void downloadSelectedInatPhotos(const QList<inat::ImportItem> &items);
