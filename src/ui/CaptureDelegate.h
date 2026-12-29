@@ -42,6 +42,9 @@ public:
     static void setOnlineOnly(QSet<QString> paths);
     static bool isOnlineOnly(const QString &path);
     static const QSet<QString> &onlineOnly();
+    // None of the photo's files is where the catalogue has them, and it isn't
+    // kept online only: badged MISSING.
+    static bool isMissing(const QModelIndex &index);
 };
 
 } // namespace pl

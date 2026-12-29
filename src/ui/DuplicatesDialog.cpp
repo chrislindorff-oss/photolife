@@ -48,8 +48,8 @@ DuplicatesDialog::DuplicatesDialog(const QList<catalogue::DuplicateGroup> &group
     auto *message = new DialogMessage(this);
     if (stale > 0)
         message->show(tr("%n more file(s) the catalogue lists aren't on disk any more (renamed or deleted outside "
-                         "PhotoLife), so they're left out. Library \u2192 Remove Photos With Missing Files\u2026 "
-                         "tidies the catalogue.",
+                         "PhotoLife), so they're left out. Library \u2192 Missing Photos\u2026 "
+                         "finds them or tidies the catalogue.",
                          nullptr, stale),
                       QStringLiteral("warn"));
 

@@ -15,16 +15,32 @@
 namespace pl {
 
 MissingPhotosDialog::MissingPhotosDialog(const QList<scan::CatalogueMaintenance::MissingCapture> &missing,
-                                         QWidget *parent)
+                                         QWidget *parent, Round round, const QString &searchedFolder)
     : QDialog(parent)
 {
-    setWindowTitle(tr("Remove Missing Photos"));
+    setWindowTitle(tr("Missing Photos"));
     setObjectName(QStringLiteral("missingPhotosDialog"));
 
-    auto *intro = dialogIntro(tr("Catalogued photos whose file is no longer on your drive, usually left behind "
-                                 "when a file was renamed or moved outside PhotoLife. Ticked ones are removed "
-                                 "from PhotoLife's catalogue; no file is deleted from your drive."),
-                              this);
+    const int n = int(missing.size());
+    const QString where = QDir::toNativeSeparators(searchedFolder);
+    QString introText;
+    if (round == Round::First)
+        introText = tr("These photos' files are no longer where PhotoLife has them, usually because they were "
+                       "renamed or moved outside PhotoLife. Look for Them\u2026 searches a folder for the ticked "
+                       "ones, by their content, and points PhotoLife at them again; they keep their species, best "
+                       "shots and iNaturalist links. Remove drops the ticked ones from PhotoLife. Your files aren't "
+                       "touched.");
+    else if (n == 1)
+        introText = tr("This one couldn't be found in %1: deleted, or changed since. Remove it from PhotoLife? "
+                       "(Your files aren't touched.)")
+                        .arg(where);
+    else
+        introText = tr("These %1 couldn't be found in %2: deleted, or changed since. Remove them from PhotoLife? "
+                       "(Your files aren't touched.)")
+                        .arg(n)
+                        .arg(where);
+    auto *intro = dialogIntro(introText, this);
+    intro->setObjectName(QStringLiteral("missingIntro"));
     m_summary = dialogSummary(this);
     m_summary->setObjectName(QStringLiteral("missingSummary"));
 
@@ -55,15 +71,26 @@ MissingPhotosDialog::MissingPhotosDialog(const QList<scan::CatalogueMaintenance:
     connect(none, &QPushButton::clicked, this, [this] { setAllTicked(false); });
 
     auto *buttons = new QDialogButtonBox(this);
-    m_remove = buttons->addButton(tr("Remove from PhotoLife"), QDialogButtonBox::AcceptRole);
+    m_remove = buttons->addButton(tr("Remove from PhotoLife"), QDialogButtonBox::DestructiveRole);
     m_remove->setObjectName(QStringLiteral("missingRemove"));
     markRisky(m_remove);
-    QPushButton *cancel = buttons->addButton(QDialogButtonBox::Cancel);
-    for (QPushButton *b : {m_remove, cancel})
+    m_look = buttons->addButton(round == Round::First ? tr("Look for Them\u2026") : tr("Look Elsewhere\u2026"),
+                                QDialogButtonBox::ActionRole);
+    m_look->setObjectName(QStringLiteral("missingLook"));
+    QPushButton *cancel = buttons->addButton(round == Round::First ? tr("Cancel")
+                                             : n == 1               ? tr("Keep It")
+                                                                    : tr("Keep Them"),
+                                             QDialogButtonBox::RejectRole);
+    cancel->setObjectName(QStringLiteral("missingCancel"));
+    for (QPushButton *b : {m_remove, m_look, cancel})
         b->setAutoDefault(false);
-    markQuietDefault(cancel);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    if (round == Round::First)
+        m_look->setDefault(true);   // finding them comes before giving up on them
+    else
+        markQuietDefault(cancel);
+    connect(m_remove, &QPushButton::clicked, this, [this] { finish(Choice::Remove); });
+    connect(m_look, &QPushButton::clicked, this, [this] { finish(Choice::LookForThem); });
+    connect(cancel, &QPushButton::clicked, this, [this] { finish(Choice::Cancel); });
 
     auto *foot = new QHBoxLayout;
     foot->addWidget(all);
@@ -91,6 +118,15 @@ QList<int> MissingPhotosDialog::ticked() const
     return ids;
 }
 
+void MissingPhotosDialog::finish(Choice choice)
+{
+    m_choice = choice;
+    if (choice == Choice::Cancel)
+        reject();
+    else
+        accept();
+}
+
 void MissingPhotosDialog::setAllTicked(bool on)
 {
     for (int i = 0; i < m_list->count(); ++i)
@@ -102,6 +138,7 @@ void MissingPhotosDialog::update()
     const int n = int(ticked().size());
     m_summary->setText(tr("%1 of %n photo(s) ticked", nullptr, m_list->count()).arg(n));
     m_remove->setEnabled(n > 0);
+    m_look->setEnabled(n > 0);
     m_remove->setText(tr("Remove %n from PhotoLife", nullptr, n));
 }
 

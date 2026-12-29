@@ -48,6 +48,14 @@ public:
         QString baseName;
         QString folderPath;
         QStringList missingPaths;   // the rendition file paths that are gone
+        struct File
+        {
+            int renditionId = 0;
+            QString path;
+            QString contentHash;   // SHA-256 of the file when catalogued; may be empty
+            qint64 size = 0;       // 0 when unknown
+        };
+        QList<File> missingFiles;   // the same files, with what finds them again
     };
 
     // Every capture for which no backing file is present on disk any more,

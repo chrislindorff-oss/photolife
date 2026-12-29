@@ -121,6 +121,45 @@ private slots:
         QVERIFY(!panel.button(CapturePanel::Action::Upload)->isVisibleTo(&panel));
         QVERIFY(panel.button(CapturePanel::Action::SetLocation)->isVisibleTo(&panel));
     }
+
+    // A photo whose file is gone: said so, with where it was, and the ways to
+    // find it or let it go; those buttons show only then.
+    void missingFile()
+    {
+        QStandardItemModel m;
+        addPhoto(m, QStringLiteral("DSC_3388"), QString(), false, false, QString());
+        addPhoto(m, QStringLiteral("DSC_3389"), QString(), false, false, QString());
+        addPhoto(m, QStringLiteral("DSC_3390"), QString(), false, false, QString());
+        m.item(0)->setData(true, CaptureListModel::FileMissingRole);
+        m.item(1)->setData(true, CaptureListModel::FileMissingRole);
+        CapturePanel panel;
+        panel.show();
+        auto *look = panel.button(CapturePanel::Action::LookForIt);
+        auto *remove = panel.button(CapturePanel::Action::RemoveMissing);
+
+        panel.setSelection({m.index(2, 0)}, m.index(2, 0));
+        QVERIFY(!look->isVisibleTo(&panel));
+        QVERIFY(!remove->isVisibleTo(&panel));
+        QVERIFY(!panel.badgesText().contains(QStringLiteral("File not found")));
+
+        panel.setSelection({m.index(0, 0)}, m.index(0, 0));
+        QVERIFY(panel.badgesText().contains(QStringLiteral("File not found")));
+        QCOMPARE(panel.rows().at(0).heading, QStringLiteral("File not found"));
+        QCOMPARE(panel.rows().at(0).tooltip, QDir::toNativeSeparators(QStringLiteral("/photos/DSC_3388.jpg")));
+        QVERIFY(look->isVisibleTo(&panel));
+        QCOMPARE(look->text(), QStringLiteral("Look for It\u2026"));
+        QCOMPARE(remove->text(), QStringLiteral("Remove from PhotoLife\u2026"));
+        QCOMPARE(remove->property("risk").toString(), QStringLiteral("danger"));
+        QSignalSpy spy(&panel, &CapturePanel::actionRequested);
+        look->click();
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).value<CapturePanel::Action>(), CapturePanel::Action::LookForIt);
+
+        panel.setSelection({m.index(0, 0), m.index(1, 0), m.index(2, 0)}, m.index(0, 0));
+        QVERIFY(panel.badgesText().contains(QStringLiteral("2 file(s) not found")));
+        QCOMPARE(look->text(), QStringLiteral("Look for Them\u2026"));
+        QCOMPARE(remove->text(), QStringLiteral("Remove 2 from PhotoLife\u2026"));
+    }
 };
 
 QTEST_MAIN(TestCapturePanel)

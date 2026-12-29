@@ -15,6 +15,7 @@
 #include <QPixmap>
 #include <QSet>
 #include <QSqlDatabase>
+#include <QFileInfo>
 #include <QSqlQuery>
 #include <QStringList>
 #include <QThread>
@@ -145,6 +146,7 @@ QHash<int, QByteArray> CaptureListModel::roleNames() const
         {LocalityRole, "locality"},
         {MatchedTaxonInatIdRole, "matchedTaxonInatId"},
         {PreviewIsRawRole, "previewIsRaw"},
+        {FileMissingRole, "fileMissing"},
     };
 }
 
@@ -248,6 +250,10 @@ QVariant CaptureListModel::data(const QModelIndex &index, int role) const
         return row.matchedCommonName;
     case PreviewHashRole:
         return row.previewHash;
+    case FileMissingRole:
+        return fileMissing(row);
+    case PlaceholderShownRole:
+        return row.previewPath.isEmpty() || m_thumbs.thumbnail(row.previewHash, row.previewPath, kThumbPx).isNull();
     default:
         return {};
     }
@@ -447,11 +453,34 @@ void CaptureListModel::setCaptionFields(int fields)
         emit dataChanged(index(0), index(int(m_rows.size()) - 1), {Qt::DisplayRole});
 }
 
+bool CaptureListModel::fileMissing(const Row &row) const
+{
+    if (const auto it = m_fileMissing.constFind(row.id); it != m_fileMissing.constEnd())
+        return *it;
+    bool missing = row.previewPath.isEmpty() || !QFileInfo::exists(row.previewPath);
+    if (missing && m_db.isOpen()) {
+        // The shown file is gone; any other of its files (the RAW of a pair) still counts.
+        QSqlQuery q(QSqlDatabase::database(m_db.connectionName(), false));
+        q.prepare(QStringLiteral("SELECT path FROM rendition WHERE capture_id = ?"));
+        q.addBindValue(row.id);
+        if (q.exec()) {
+            while (missing && q.next()) {
+                const QString path = q.value(0).toString();
+                if (!path.isEmpty() && path != row.previewPath && QFileInfo::exists(path))
+                    missing = false;
+            }
+        }
+    }
+    m_fileMissing.insert(row.id, missing);
+    return missing;
+}
+
 void CaptureListModel::reload()
 {
     beginResetModel();
     m_rows.clear();
     m_rowsByHash.clear();
+    m_fileMissing.clear();
 
     if (m_db.isOpen()) {
         const QueryParams params{m_statusFilter, m_taxonScope, m_projectScope, m_bestShotOnly,
@@ -567,6 +596,7 @@ void CaptureListModel::onRowsReady(quint64 generation, QList<Row> rows)
 
     beginResetModel();
     m_rows = std::move(rows);
+    m_fileMissing.clear();
     sortRows();
     endResetModel();
 }

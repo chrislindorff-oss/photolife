@@ -435,9 +435,16 @@ being scanned, with its <a href="#unsorted">Unsorted</a> folders under it.
 <b>Remove&hellip;</b> stops watching a folder (its catalogued photos are kept) or, for a
 missing one, purges its records or keeps them in case it comes back. What happened shows
 at the foot of the dialog. While a scan is running the folder being scanned says so, and
-the buttons wait until it's done. <b>Library &rarr; Remove Photos With Missing Files&hellip;</b> finds
-catalogued photos whose file has since vanished (moved or deleted outside PhotoLife)
-and lets you drop them from the catalogue.</p>
+the buttons wait until it's done.</p>
+<p id="missing"><b>Missing photos.</b> A photo moved, renamed or deleted outside PhotoLife
+stays in the catalogue where it was, marked <b>MISSING</b> in the grids. A Rescan finds a
+moved photo again only if it's still inside one of your library folders; a folder renamed
+or moved somewhere else isn't scanned. <b>Library &rarr; Missing Photos&hellip;</b> lists
+them all. <b>Look for Them&hellip;</b> asks for a folder to search (it starts at the nearest
+folder that's still there), looks for each one by its content, so a renamed file is found
+too, and points PhotoLife at it again: it keeps its species, best shot and iNaturalist
+links. The ones it can't find come back in the list, to <b>Remove from PhotoLife</b>,
+<b>Look Elsewhere&hellip;</b>, or keep. Removing never touches your files.</p>
 <p>Your folder names matter: a <i>Family / Genus / Species</i> tree with scientific
 names in the file names matches best, but PhotoLife copes with synonyms, misspellings,
 <tt>sp.</tt>, hybrids, aggregates, and common-name folders for fauna.</p>
@@ -850,6 +857,10 @@ a <b>photo panel</b> beside it, as in Organise and Review:</p>
       first within each species. Photos with no date, or no species yet, come last. Each
       grid remembers its own order, and the full-size viewer steps through the photos in
       it.</li>
+  <li>A red <b>MISSING</b> badge marks a photo whose file isn't where PhotoLife has it any
+      more (moved, renamed or deleted outside PhotoLife). The panel says where it was, with
+      <b>Look for It&hellip;</b> and <b>Remove from PhotoLife&hellip;</b>; see
+      <a href="#missing">Missing photos</a>.</li>
   <li><b>Single keys</b> work while the photos have the keyboard (click one): <b>V</b> or
       <b>Space</b> full size, <b>B</b> best shot on or off, <b>L</b> set location, <b>M</b>
       match with an iNaturalist observation (Advanced), <b>O</b> open in the file manager,
@@ -1635,7 +1646,7 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       identical copy elsewhere in the library, the most space first, with <b>Show in File
       Manager</b> for each copy. It only lists them: PhotoLife never deletes photos. Copies
       the catalogue still lists but that are no longer on disk are left out and counted
-      (<b>Remove Photos With Missing Files&hellip;</b> tidies those away).</li>
+      (<a href="#missing"><b>Missing Photos&hellip;</b></a> finds them or tidies them away).</li>
 </ul>
 
 <h2 id="settings">Settings, catalogues &amp; updates</h2>
@@ -1880,7 +1891,7 @@ it changes nothing for the others.</p>
       and they download again. PhotoLife never deletes photos on your computer, so the space
       is freed once you empty <tt>.photolife-trash</tt> yourself.</li>
   <li>Your own new photos are always uploaded, whichever trees you keep, and
-      <b>Library &rarr; Remove Photos With Missing Files&hellip;</b> never counts online-only photos as
+      <b>Library &rarr; Missing Photos&hellip;</b> never counts online-only photos as
       missing.</li>
 </ul>
 <p>Cloudflare R2 has no charge for downloads, so it suits a library several people

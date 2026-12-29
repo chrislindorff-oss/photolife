@@ -6,6 +6,7 @@
 #include <QSqlError>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QFile>
 #include <QTemporaryDir>
 
 #include "db/Database.h"
@@ -48,6 +49,7 @@ private slots:
     void duplicatesAreFilesWithTheSameContent();
     void sortsByDateOrSpecies();
     void changingTheSortKeepsTheSelection();
+    void fileMissingWhenNoneOfItsFilesIsThere();
 
 private:
     std::unique_ptr<QTemporaryDir> m_dbDir;
@@ -711,6 +713,53 @@ void TestCaptureListModel::changingTheSortKeepsTheSelection()
     QCOMPARE(selection.selectedIndexes().first().row(), 0);
     model.setSort(CaptureListModel::Sort::Scientific);   // the same order: nothing happens
     QCOMPARE(layout.count(), 1);
+}
+
+// MISSING in the grids: none of the photo's files where the catalogue has
+// them. The RAW of a pair still being there is enough; it's checked once
+// per load.
+void TestCaptureListModel::fileMissingWhenNoneOfItsFilesIsThere()
+{
+    QSqlDatabase db = QSqlDatabase::database(m_db->connectionName(), false);
+    const QString crowFile = m_dbDir->filePath(QStringLiteral("crow.jpg"));
+    QFile f(crowFile);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("crow");
+    f.close();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE rendition SET path = ? WHERE path = '/lib/crow.jpg'"));
+    q.addBindValue(crowFile);
+    QVERIFY(q.exec());
+
+    CaptureListModel model(*m_db, *m_thumbs, this);
+    model.reload();
+    auto missing = [&model](const QString &species) {
+        for (int r = 0; r < model.rowCount(); ++r)
+            if (model.index(r).data(CaptureListModel::MatchedNameRole).toString() == species)
+                return model.index(r).data(CaptureListModel::FileMissingRole).toBool();
+        return false;
+    };
+    QVERIFY(!missing(QStringLiteral("Corvus mellori")));
+    QVERIFY(missing(QStringLiteral("Caladenia carnea")));   // /lib/orchid.jpg isn't there
+
+    // Its RAW is there: not missing, from the next load.
+    const QString raw = m_dbDir->filePath(QStringLiteral("orchid.cr2"));
+    QFile r(raw);
+    QVERIFY(r.open(QIODevice::WriteOnly));
+    r.write("raw");
+    r.close();
+    q.prepare(QStringLiteral("INSERT INTO rendition (capture_id, path, kind, ext) "
+                             "VALUES ((SELECT id FROM capture WHERE base_name = 'orchid'), ?, 'raw', 'cr2')"));
+    q.addBindValue(raw);
+    QVERIFY(q.exec());
+    QVERIFY(missing(QStringLiteral("Caladenia carnea")));   // as checked
+    model.reload();
+    QVERIFY(!missing(QStringLiteral("Caladenia carnea")));
+
+    // Deleted: missing.
+    QVERIFY(QFile::remove(crowFile));
+    model.reload();
+    QVERIFY(missing(QStringLiteral("Corvus mellori")));
 }
 
 QTEST_MAIN(TestCaptureListModel)

@@ -22,7 +22,9 @@ class CapturePanel : public PhotoPanel
     Q_OBJECT
 
 public:
-    enum class Action { FullSize, BestShot, SetLocation, MatchInat, Upload, Reveal };
+    // LookForIt and RemoveMissing are for photos whose files are missing; their
+    // buttons show only then.
+    enum class Action { FullSize, BestShot, SetLocation, MatchInat, Upload, Reveal, LookForIt, RemoveMissing };
     Q_ENUM(Action)
 
     explicit CapturePanel(QWidget *parent = nullptr);

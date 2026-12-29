@@ -107,6 +107,7 @@ qt_add_library(photolife_core STATIC
     net/UpdateChecker.h     net/UpdateChecker.cpp
     raw/RawPreview.h        raw/RawPreview.cpp
     scan/CatalogueMaintenance.h scan/CatalogueMaintenance.cpp
+    scan/MissingPhotoFinder.h scan/MissingPhotoFinder.cpp
     scan/CaptureRenamer.h scan/CaptureRenamer.cpp
     scan/LibraryRenamer.h scan/LibraryRenamer.cpp
     scan/CatalogueWriter.h  scan/CatalogueWriter.cpp

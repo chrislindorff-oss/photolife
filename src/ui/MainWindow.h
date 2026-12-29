@@ -5,6 +5,7 @@
 #include "coverage/LifeList.h"
 #include "geo/GeotagWriter.h"
 #include "organise/CardImporter.h"
+#include "scan/CatalogueMaintenance.h"
 #include "geo/SavedPlaces.h"
 #include "libsync/PhotoSyncService.h"
 #include "settings/Settings.h"
@@ -515,7 +516,20 @@ private:
     void renameOnDrive(QListView *grid);
     // Puts back the names the last Rename Files on Drive gave.
     void undoLastRename();
-    void removeMissingCaptures();
+    // Library > Missing Photos: the photos whose files are gone -- every one,
+    // or just `only` (capture ids, from the panel). Look for them in a folder
+    // and re-link the ones found; remove the rest.
+    // `start`: the dialog first, or (from the panel) straight to looking, or
+    // to removing.
+    enum class MissingStart { Dialog, Look, Remove };
+    void missingPhotos(const QList<int> &only = {}, MissingStart start = MissingStart::Dialog);
+    void lookForMissingPhotos(const QList<scan::CatalogueMaintenance::MissingCapture> &missing);
+    void removeMissingPhotos(const QList<int> &ids);
+    void showMissingPhotos(const QList<scan::CatalogueMaintenance::MissingCapture> &missing, bool afterSearch,
+                           const QString &searchedFolder);
+    void searchForMissingPhotos(const QList<scan::CatalogueMaintenance::MissingCapture> &missing,
+                                const QString &folder);
+    void reloadAfterLibraryChange();
     void fixRawGeolocation();
     void fetchPhotoLocalities();
     int currentProjectId() const;

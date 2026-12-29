@@ -124,7 +124,7 @@ CatalogueMaintenance::capturesWithMissingFiles(const QSet<QString> &elsewhere) c
     QSqlQuery q(db);
     q.setForwardOnly(true);
     if (!q.exec(QStringLiteral(
-            "SELECT c.id, c.base_name, f.path, r.path FROM capture c "
+            "SELECT c.id, c.base_name, f.path, r.path, r.id, r.content_hash, r.file_size FROM capture c "
             "JOIN folder f ON f.id = c.folder_id "
             "LEFT JOIN rendition r ON r.capture_id = c.id "
             "ORDER BY f.path, c.base_name, c.id"))) {
@@ -154,10 +154,12 @@ CatalogueMaintenance::capturesWithMissingFiles(const QSet<QString> &elsewhere) c
         const QString path = q.value(3).toString();
         if (path.isEmpty())
             continue;
-        if (elsewhere.contains(path) || QFileInfo::exists(path))
+        if (elsewhere.contains(path) || QFileInfo::exists(path)) {
             anyPresent = true;
-        else
+        } else {
             pending.missingPaths.append(path);
+            pending.missingFiles.append({q.value(4).toInt(), path, q.value(5).toString(), q.value(6).toLongLong()});
+        }
     }
     flush();
 

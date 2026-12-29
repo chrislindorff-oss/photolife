@@ -72,7 +72,7 @@ private slots:
         QVERIFY(match->toolTip().contains(QStringLiteral("Add Folder to Library")));
         // Its own tooltip is still there, before the reason.
         QVERIFY(match->toolTip().startsWith(QStringLiteral("Matches the photos that need it")));
-        QAction *missing = action(window, QStringLiteral("Remove Photos With Missing Files…"));
+        QAction *missing = action(window, QStringLiteral("Missing Photos…"));
         QVERIFY(missing && missing->isEnabled());   // no scan running
     }
 
@@ -92,7 +92,7 @@ private slots:
 
         // Nothing missing in an empty library: a result that goes by itself.
         const int before = m_app->notices().postedCount();
-        action(window, QStringLiteral("Remove Photos With Missing Files…"))->trigger();
+        action(window, QStringLiteral("Missing Photos…"))->trigger();
         QCOMPARE(m_app->notices().postedCount(), before + 1);
         QCOMPARE(m_app->notices().last().tone, QStringLiteral("ok"));
         QVERIFY(m_app->notices().last().text.contains(QStringLiteral("still on your drive")));

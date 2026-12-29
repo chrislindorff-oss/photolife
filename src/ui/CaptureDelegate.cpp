@@ -3,6 +3,7 @@
 #include "model/CaptureListModel.h"
 #include "ui/Theme.h"
 
+#include <QCoreApplication>
 #include <QFont>
 #include <QFontMetrics>
 #include <QIcon>
@@ -102,6 +103,32 @@ void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     }
     const int imageBottom = imageRect.bottom();
 
+    // A photo whose file is gone: a quiet "file not found" where the picture
+    // would be, so the grey square says what it is. (One with its thumbnail
+    // still kept shows that, with the badge.)
+    const bool missing = isMissing(index);
+    if (missing && index.data(model::CaptureListModel::PlaceholderShownRole).toBool()) {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        QFont font = painter->font();
+        font.setPointSizeF(qMax(6.0, 8 * theme.fontScale));
+        painter->setFont(font);
+        QColor muted = option.palette.color(QPalette::Text);
+        muted.setAlphaF(0.55);
+        painter->setPen(muted);
+        const QRect box = imageRect.adjusted(8, 8, -8, -24);
+        QFont glyph = font;
+        glyph.setPointSizeF(font.pointSizeF() * 2.6);
+        painter->setFont(glyph);
+        const QRect top(box.left(), box.top(), box.width(), box.height() / 2 + 8);
+        painter->drawText(top, Qt::AlignHCenter | Qt::AlignBottom, QStringLiteral("\u2300"));   // ⌀
+        painter->setFont(font);
+        painter->drawText(QRect(box.left(), top.bottom() + 4, box.width(), box.bottom() - top.bottom()),
+                          Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
+                          QCoreApplication::translate("pl::CaptureDelegate", "file not found"));
+        painter->restore();
+    }
+
     const QString status = index.data(model::CaptureListModel::MatchStatusRole).toString();
     QColor colour;
     if (status == QLatin1String("auto"))
@@ -145,6 +172,8 @@ void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         badges << QStringLiteral("GEO");
     if (isOnlineOnly(index.data(model::CaptureListModel::PreviewPathRole).toString()))
         badges << QStringLiteral("ONLINE");
+    if (missing)
+        badges << QStringLiteral("MISSING");
     // In an Unsorted folder, standing for a run of shots.
     if (const int run = index.data(model::CaptureListModel::RunSizeRole).toInt(); run > 1)
         badges << QStringLiteral("\u00d7%1").arg(run);
@@ -172,10 +201,11 @@ void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         painter->setFont(font);
         for (int i = 0; i < badges.size(); ++i) {
             const QRect pillRect(x, y, widths.at(i), pillH);
+            const bool alarm = missing && badges.at(i) == QLatin1String("MISSING");
             painter->setPen(Qt::NoPen);
-            painter->setBrush(theme.badgeBackground);
+            painter->setBrush(alarm ? theme.danger : theme.badgeBackground);
             painter->drawRoundedRect(pillRect, pillH / 2.0, pillH / 2.0);
-            painter->setPen(theme.badgeText);
+            painter->setPen(alarm ? QColor(Qt::white) : theme.badgeText);
             painter->drawText(pillRect, Qt::AlignCenter, badges.at(i));
             x += widths.at(i) + gap;
         }
@@ -229,6 +259,13 @@ void CaptureDelegate::setOnlineOnly(QSet<QString> paths)
 bool CaptureDelegate::isOnlineOnly(const QString &path)
 {
     return !path.isEmpty() && onlineOnlyPaths().contains(path);
+}
+
+bool CaptureDelegate::isMissing(const QModelIndex &index)
+{
+    // Kept online only (photo sync) isn't missing: it's badged ONLINE.
+    return index.data(model::CaptureListModel::FileMissingRole).toBool()
+           && !isOnlineOnly(index.data(model::CaptureListModel::PreviewPathRole).toString());
 }
 
 const QSet<QString> &CaptureDelegate::onlineOnly()

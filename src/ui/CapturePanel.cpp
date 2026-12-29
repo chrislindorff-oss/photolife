@@ -1,7 +1,10 @@
 #include "ui/CapturePanel.h"
 
+#include "ui/DialogParts.h"
+
 #include "model/CaptureListModel.h"
 #include "ui/CaptureDelegate.h"
+#include "ui/DialogParts.h"
 #include "ui/KeysDialog.h"
 #include "ui/ThemeManager.h"
 
@@ -62,6 +65,12 @@ CapturePanel::CapturePanel(QWidget *parent) : PhotoPanel(parent)
     add(Action::Upload, tr("Upload to iNat…"), tr("Send these photos to your iNaturalist account as new "
                                                   "observations, from the Upload Observations tab."));
     add(Action::Reveal, tr("Open in File Manager"), tr("Show the photo's file in the file manager. (O)"));
+    add(Action::LookForIt, tr("Look for It…"),
+        tr("Its file was moved, renamed or deleted outside PhotoLife. Search a folder for it, by its content, "
+           "and point PhotoLife at it again; it keeps its species, best shot and iNaturalist links."));
+    add(Action::RemoveMissing, tr("Remove from PhotoLife…"),
+        tr("Take it out of PhotoLife's catalogue, with what PhotoLife knows about it. No file is touched."));
+    markRisky(m_buttons.value(Action::RemoveMissing));
 
     auto *actions = new QWidget(this);
     auto *grid = new QGridLayout(actions);
@@ -69,7 +78,9 @@ CapturePanel::CapturePanel(QWidget *parent) : PhotoPanel(parent)
     grid->setSpacing(4);
     // The long ones get a row of their own (half the panel's width cuts "Match
     // with iNat…" short); Basic hides the iNaturalist rows.
-    const QList<QList<Action>> rows{{Action::FullSize, Action::SetLocation},
+    const QList<QList<Action>> rows{{Action::LookForIt},
+                                    {Action::RemoveMissing},
+                                    {Action::FullSize, Action::SetLocation},
                                     {Action::BestShot},
                                     {Action::MatchInat},
                                     {Action::Upload},
@@ -168,6 +179,9 @@ void CapturePanel::showOne(const QModelIndex &i)
         badges.append({Tone::Muted, tr("RAW")});
     if (CaptureDelegate::isOnlineOnly(i.data(CaptureListModel::PreviewPathRole).toString()))
         badges.append({Tone::Muted, tr("Online only")});
+    const bool missing = CaptureDelegate::isMissing(i);
+    if (missing)
+        badges.prepend({Tone::Error, tr("File not found")});
     setHeader(i.data(CaptureListModel::DisplayNameRole).toString(), sub, badges);
 
     const QLocale locale;
@@ -183,16 +197,26 @@ void CapturePanel::showOne(const QModelIndex &i)
     }
     const QString folder = QDir::toNativeSeparators(i.data(CaptureListModel::FolderPathRole).toString());
     const QString shortFolder = fontMetrics().elidedText(folder, Qt::ElideLeft, std::max(80, width() - 32));
-    setRows({{tr("Taken"), taken.isEmpty() ? muted(tr("Not known")) : taken, {}},
-             {tr("Where"), where.isEmpty() ? muted(tr("No location")) : where, {}},
-             {tr("Folder"), shortFolder.toHtmlEscaped(), folder}});
+    QList<Row> rows{{tr("Taken"), taken.isEmpty() ? muted(tr("Not known")) : taken, {}},
+                    {tr("Where"), where.isEmpty() ? muted(tr("No location")) : where, {}},
+                    {tr("Folder"), shortFolder.toHtmlEscaped(), folder}};
+    if (missing) {
+        // Where it was: moved, renamed or deleted outside PhotoLife since.
+        const QString path = QDir::toNativeSeparators(i.data(CaptureListModel::PreviewPathRole).toString());
+        const QString shortPath = fontMetrics().elidedText(path, Qt::ElideLeft, std::max(80, width() - 32));
+        rows.prepend({tr("File not found"),
+                      shortPath.toHtmlEscaped() + QStringLiteral("<br>")
+                          + muted(tr("Moved, renamed or deleted outside PhotoLife.")),
+                      path});
+    }
+    setRows(rows);
 }
 
 void CapturePanel::showMany()
 {
     const int n = int(m_selected.size());
     QDate first, last;
-    int best = 0, located = 0;
+    int best = 0, located = 0, missing = 0;
     QStringList species;
     QSet<QString> folders;
     for (const QPersistentModelIndex &i : std::as_const(m_selected)) {
@@ -202,6 +226,7 @@ void CapturePanel::showMany()
         }
         best += i.data(CaptureListModel::IsBestShotRole).toBool() ? 1 : 0;
         located += i.data(CaptureListModel::HasGpsRole).toBool() ? 1 : 0;
+        missing += CaptureDelegate::isMissing(i) ? 1 : 0;
         const QString name = i.data(CaptureListModel::MatchedNameRole).toString();
         if (!name.isEmpty() && !species.contains(name))
             species << name;
@@ -215,6 +240,8 @@ void CapturePanel::showMany()
                               : QStringLiteral("%1 \u2013 %2").arg(locale.toString(first, QLocale::ShortFormat),
                                                                    locale.toString(last, QLocale::ShortFormat));
     QList<Badge> badges;
+    if (missing > 0)
+        badges.append({Tone::Error, tr("%n file(s) not found", nullptr, missing)});
     if (best > 0)
         badges.append({Tone::Gold, tr("%n best shot(s)", nullptr, best)});
     if (located < n)
@@ -254,8 +281,9 @@ void CapturePanel::updateButtons()
     QList<QPersistentModelIndex> on = m_selected;
     if (on.isEmpty() && m_current.isValid())
         on << m_current;
-    int best = 0, matched = 0, dated = 0;
+    int best = 0, matched = 0, dated = 0, missing = 0;
     for (const QPersistentModelIndex &i : std::as_const(on)) {
+        missing += CaptureDelegate::isMissing(i) ? 1 : 0;
         best += i.data(CaptureListModel::IsBestShotRole).toBool() ? 1 : 0;
         matched += i.data(CaptureListModel::MatchedNameRole).toString().isEmpty() ? 0 : 1;
         dated += i.data(CaptureListModel::CapturedOnRole).toString().isEmpty() ? 0 : 1;
@@ -275,6 +303,12 @@ void CapturePanel::updateButtons()
     m_buttons.value(Action::Reveal)->setEnabled(any);
     m_buttons.value(Action::MatchInat)->setVisible(m_advanced);
     m_buttons.value(Action::Upload)->setVisible(m_advanced);
+    // A photo whose file is gone: find it, or let it go.
+    m_buttons.value(Action::LookForIt)->setText(missing > 1 ? tr("Look for Them…") : tr("Look for It…"));
+    m_buttons.value(Action::LookForIt)->setVisible(missing > 0);
+    m_buttons.value(Action::RemoveMissing)->setText(
+        missing > 1 ? tr("Remove %n from PhotoLife…", nullptr, missing) : tr("Remove from PhotoLife…"));
+    m_buttons.value(Action::RemoveMissing)->setVisible(missing > 0);
 }
 
 } // namespace pl

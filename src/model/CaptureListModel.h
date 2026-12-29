@@ -60,6 +60,12 @@ public:
         MatchedCommonNameRole,   // matched taxon's common name, or empty
         RunSizeRole,             // in an Unsorted folder: the shots in its run (it stands for them); 0 otherwise
         PreviewHashRole,         // the shown rendition's content hash (its thumbnail's key)
+        FileMissingRole,         // true when none of the photo's files is where the catalogue has
+                                 // them (moved, renamed or deleted outside PhotoLife). Checked the
+                                 // first time it's asked, so only for cells on screen; kept until
+                                 // the next reload. Photos kept online only count as missing here:
+                                 // the grid's delegate tells those apart.
+        PlaceholderShownRole,    // true when Qt::DecorationRole is the grey placeholder, not the photo
     };
 
     // Which fields the Qt::DisplayRole caption (shown under each grid thumbnail)
@@ -230,6 +236,7 @@ public:
 
     // Whether `a` comes before `b` in `sort` (exposed for tests).
     static bool lessThan(Sort sort, const Row &a, const Row &b);
+    bool fileMissing(const Row &row) const;
 
 signals:
     // Internal: drives the background worker thread. Connected to
@@ -251,6 +258,7 @@ private:
     pl::thumb::ThumbnailCache &m_thumbs;
     QList<Row> m_rows;
     QHash<QString, QList<int>> m_rowsByHash;   // preview hash -> row indices
+    mutable QHash<int, bool> m_fileMissing;    // capture id -> FileMissingRole, as checked
     QIcon m_placeholder;
     QThread *m_workerThread = nullptr;
     Worker *m_worker = nullptr;

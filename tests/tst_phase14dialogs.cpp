@@ -327,6 +327,43 @@ private slots:
                  QDir::toNativeSeparators(QStringLiteral("/photos/2025/Birds")));
     }
 
+    // First, Look for Them… (the default) or Remove; after a search, the ones
+    // not found, to remove, look elsewhere or keep.
+    void missingRounds()
+    {
+        MissingPhotosDialog first(missing());
+        auto *look = named<QPushButton>(&first, "missingLook");
+        QCOMPARE(look->text(), QStringLiteral("Look for Them\u2026"));
+        QVERIFY(look->isDefault());
+        QCOMPARE(named<QPushButton>(&first, "missingCancel")->text(), QStringLiteral("Cancel"));
+        QVERIFY(named<QLabel>(&first, "missingIntro")->text().contains(QStringLiteral("by their content")));
+        look->click();
+        QCOMPARE(first.result(), int(QDialog::Accepted));
+        QCOMPARE(first.choice(), MissingPhotosDialog::Choice::LookForThem);
+        buttonText(&first, QStringLiteral("Untick All"))->click();
+        QVERIFY(!look->isEnabled());
+
+        MissingPhotosDialog after(missing().mid(0, 2), nullptr, MissingPhotosDialog::Round::AfterSearch,
+                                  QStringLiteral("/mnt/photos"));
+        QCOMPARE(named<QLabel>(&after, "missingIntro")->text(),
+                 QStringLiteral("These 2 couldn't be found in %1: deleted, or changed since. Remove them from "
+                                "PhotoLife? (Your files aren't touched.)")
+                     .arg(QDir::toNativeSeparators(QStringLiteral("/mnt/photos"))));
+        MissingPhotosDialog one(missing().mid(0, 1), nullptr, MissingPhotosDialog::Round::AfterSearch,
+                                QStringLiteral("/mnt/photos"));
+        QVERIFY(named<QLabel>(&one, "missingIntro")->text().startsWith(QStringLiteral("This one couldn't be found")));
+        QCOMPARE(named<QPushButton>(&one, "missingCancel")->text(), QStringLiteral("Keep It"));
+        QCOMPARE(named<QPushButton>(&after, "missingLook")->text(), QStringLiteral("Look Elsewhere\u2026"));
+        QVERIFY(!named<QPushButton>(&after, "missingLook")->isDefault());
+        auto *keep = named<QPushButton>(&after, "missingCancel");
+        QCOMPARE(keep->text(), QStringLiteral("Keep Them"));
+        named<QPushButton>(&after, "missingRemove")->click();
+        QCOMPARE(after.choice(), MissingPhotosDialog::Choice::Remove);
+        QCOMPARE(after.ticked(), (QList<int>{10, 11}));
+        keep->click();
+        QCOMPARE(after.choice(), MissingPhotosDialog::Choice::Cancel);
+    }
+
     void staleRows()
     {
         StaleMatchDialog dialog(stale());

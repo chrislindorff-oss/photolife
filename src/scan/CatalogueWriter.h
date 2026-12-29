@@ -33,6 +33,13 @@ public:
     // parent links. Runs in a single transaction; on error nothing is committed.
     ScanSummary sync(const QList<DiscoveredCapture> &captures, const QStringList &roots);
 
+    // The folder row for `dirPath` (made, with its parents up to its library
+    // folder, when it's new): for re-linking a moved photo.
+    int ensureFolder(const QString &dirPath, const QStringList &roots)
+    {
+        return folderIdFor(dirPath, rootForDir(dirPath, roots));
+    }
+
 private:
     // Unsorted folders (scan::Unsorted): what this sync catalogues, and what
     // it only remembers.

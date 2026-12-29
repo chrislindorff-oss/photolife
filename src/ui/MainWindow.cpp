@@ -39,6 +39,7 @@
 #include "scan/LibraryRenamer.h"
 #include "scan/FileScanner.h"
 #include "scan/CatalogueMaintenance.h"
+#include "scan/MissingPhotoFinder.h"
 #include "catalogue/CameraInfoStore.h"
 #include "catalogue/DuplicateFinder.h"
 #include "scan/Exif.h"
@@ -1247,8 +1248,9 @@ void MainWindow::buildLibraryMenu(QMenu *libraryMenu)
     });
     m_fetchLocalitiesAction = advanced(libraryMenu->addAction(tr("Fetch Photo &Localities"),
                                                               this, &MainWindow::fetchPhotoLocalities));
-    m_removeMissingAction = libraryMenu->addAction(tr("Remove Photos With &Missing Files…"),
-                                                   this, &MainWindow::removeMissingCaptures);
+    m_removeMissingAction = libraryMenu->addAction(tr("&Missing Photos…"), this, [this] { missingPhotos(); });
+    m_removeMissingAction->setToolTip(tr("Photos whose files were moved, renamed or deleted outside PhotoLife: "
+                                         "look for them and re-link them, or remove them from PhotoLife"));
     libraryMenu->setToolTipsVisible(true);   // the greyed-out actions say why
 }
 
@@ -4690,6 +4692,20 @@ void MainWindow::gridAction(QListView *grid, QAbstractItemModel *model, int acti
         if (const QString path = current.data(model::CaptureListModel::PreviewPathRole).toString(); !path.isEmpty())
             revealInFileManager(path);
         break;
+    case Action::LookForIt:
+    case Action::RemoveMissing: {
+        // The selected photos whose files are gone (the panel counts the same).
+        QList<int> ids;
+        QModelIndexList on = selected;
+        if (on.isEmpty() && current.isValid())
+            on << current;
+        for (const QModelIndex &s : std::as_const(on))
+            if (s.column() == 0 && CaptureDelegate::isMissing(s))
+                ids << s.data(model::CaptureListModel::IdRole).toInt();
+        if (!ids.isEmpty())
+            missingPhotos(ids, Action(action) == Action::LookForIt ? MissingStart::Look : MissingStart::Remove);
+        break;
+    }
     }
 }
 
@@ -5941,44 +5957,189 @@ void MainWindow::confirmIdentified(qint64 captureId, const taxonomy::Taxon &taxo
     });
 }
 
-void MainWindow::removeMissingCaptures()
+void MainWindow::missingPhotos(const QList<int> &only, MissingStart start)
 {
     if (!ensureCanEdit())
         return;
     if (m_app.scanService().isRunning()) {
-        notReady(tr("Remove Missing Photos waits for the scan under way to finish."));
+        notReady(tr("Missing Photos waits for the scan under way to finish."));
         return;
     }
 
     scan::CatalogueMaintenance maint(m_app.database().connectionName());
-
     QApplication::setOverrideCursor(Qt::WaitCursor);
     // Photos kept online only (photo sync) aren't missing.
-    const QList<scan::CatalogueMaintenance::MissingCapture> missing =
+    QList<scan::CatalogueMaintenance::MissingCapture> missing =
         maint.capturesWithMissingFiles(CaptureDelegate::onlineOnly());
     QApplication::restoreOverrideCursor();
-
-    if (missing.isEmpty()) {
-        m_app.notices().ok(tr("Every catalogued photo's file is still on your drive."));
-        return;
+    if (!only.isEmpty()) {
+        const QSet<int> wanted(only.cbegin(), only.cend());
+        missing.removeIf([&wanted](const auto &mc) { return !wanted.contains(mc.captureId); });
     }
 
-    // Show exactly which entries would go; every one is ticked, and the user can
-    // untick any they want to keep.
-    MissingPhotosDialog dlg(missing, this);
-    if (dlg.exec() != QDialog::Accepted)
+    if (missing.isEmpty()) {
+        if (!maint.error().isEmpty())
+            m_app.notices().error(tr("The library couldn't be checked for missing photos: %1").arg(maint.error()));
+        else if (only.isEmpty())
+            m_app.notices().ok(tr("Every catalogued photo's file is still on your drive."));
+        else
+            m_app.notices().ok(tr("Its file is back where PhotoLife has it."));
+        reloadAfterLibraryChange();   // the grids' marks follow
+        return;
+    }
+    switch (start) {
+    case MissingStart::Dialog:
+        showMissingPhotos(missing, false, {});
+        break;
+    case MissingStart::Look:
+        lookForMissingPhotos(missing);
+        break;
+    case MissingStart::Remove: {
+        Confirm remove;
+        remove.title = tr("Remove from PhotoLife");
+        remove.text = tr("Remove %n photo(s) whose files are missing from PhotoLife?", nullptr, int(missing.size()));
+        remove.detail = tr("Their species, best shots and iNaturalist links go with them. No file is touched. "
+                           "If they were moved or renamed, Look for It\u2026 can find them instead.");
+        for (const auto &mc : missing)
+            remove.items << QDir::toNativeSeparators(QDir(mc.folderPath).filePath(mc.baseName));
+        remove.accept = tr("Remove from PhotoLife");
+        remove.risky = true;
+        if (!ConfirmDialog::ask(this, remove))
+            return;
+        QList<int> ids;
+        for (const auto &mc : missing)
+            ids << mc.captureId;
+        removeMissingPhotos(ids);
+        break;
+    }
+    }
+}
+
+void MainWindow::lookForMissingPhotos(const QList<scan::CatalogueMaintenance::MissingCapture> &missing)
+{
+    QString start = scan::MissingPhotoFinder::startFolder(missing);
+    if (start.isEmpty())
+        start = QDir::homePath();
+    const QString folder = QFileDialog::getExistingDirectory(this, tr("Look for the Missing Photos In"), start);
+    if (!folder.isEmpty())
+        searchForMissingPhotos(missing, folder);
+}
+
+void MainWindow::removeMissingPhotos(const QList<int> &ids)
+{
+    scan::CatalogueMaintenance maint(m_app.database().connectionName());
+    const int removed = maint.forgetCaptures(ids);
+    if (removed <= 0) {
+        m_app.notices().error(tr("The missing photos couldn't be removed: %1").arg(maint.error()));
+        return;
+    }
+    reloadAfterLibraryChange();
+    m_app.notices().ok(tr("Removed %n photo(s) whose files were missing from PhotoLife.", nullptr, removed));
+}
+
+void MainWindow::showMissingPhotos(const QList<scan::CatalogueMaintenance::MissingCapture> &missing,
+                                   bool afterSearch, const QString &searchedFolder)
+{
+    MissingPhotosDialog dlg(missing, this,
+                            afterSearch ? MissingPhotosDialog::Round::AfterSearch : MissingPhotosDialog::Round::First,
+                            searchedFolder);
+    if (dlg.exec() != QDialog::Accepted || dlg.choice() == MissingPhotosDialog::Choice::Cancel)
         return;
     const QList<int> ids = dlg.ticked();
     if (ids.isEmpty())
         return;
+    const QSet<int> tickedIds(ids.cbegin(), ids.cend());
+    QList<scan::CatalogueMaintenance::MissingCapture> chosen;
+    for (const auto &mc : missing)
+        if (tickedIds.contains(mc.captureId))
+            chosen << mc;
 
-    const int removed = maint.forgetCaptures(ids);
-    if (removed <= 0) {
-        statusBar()->showMessage(
-            tr("Could not remove the missing photos: %1").arg(maint.error()), 8000);
-        return;
-    }
+    if (dlg.choice() == MissingPhotosDialog::Choice::LookForThem)
+        lookForMissingPhotos(chosen);
+    else
+        removeMissingPhotos(ids);
+}
 
+void MainWindow::searchForMissingPhotos(const QList<scan::CatalogueMaintenance::MissingCapture> &missing,
+                                        const QString &folder)
+{
+    using Finder = scan::MissingPhotoFinder;
+    auto cancel = std::make_shared<std::atomic_bool>(false);
+    beginTaskProgress(tr("Looking for Missing Photos"), [this, cancel] {
+        *cancel = true;
+        showTaskCancelling(tr("Stopping; the photos found so far are kept…"));
+    });
+    const QString where = QDir::toNativeSeparators(folder);
+    updateTaskProgress(tr("Looking in %1…").arg(where), 0, 0);
+
+    auto *watcher = new QFutureWatcher<Finder::SearchResult>(this);
+    connect(watcher, &QFutureWatcher<Finder::SearchResult>::finished, this, [this, watcher, missing, folder, where] {
+        const Finder::SearchResult result = watcher->result();
+        watcher->deleteLater();
+        endTaskProgress();
+
+        const Finder::RelinkResult relinked = Finder::relink(m_app.database().connectionName(), missing,
+                                                             result.found, m_app.settings().watchedRoots());
+        if (!relinked.error.isEmpty()) {
+            m_app.notices().error(tr("The photos found couldn't be re-linked: %1").arg(relinked.error));
+            return;
+        }
+        if (relinked.photos > 0)
+            reloadAfterLibraryChange();
+
+        QString text = relinked.photos > 0
+                           ? tr("Found %n photo(s) and re-linked them; they keep their species, best shots and "
+                                "iNaturalist links.",
+                                nullptr, relinked.photos)
+                           : tr("None of the missing photos were in %1.").arg(where);
+        if (relinked.alreadyCatalogued > 0)
+            text += QLatin1Char(' ')
+                    + tr("%n were already in PhotoLife at their new place, so their old entries can go.", nullptr,
+                         relinked.alreadyCatalogued);
+        if (result.cancelled) {
+            m_app.notices().muted(tr("Stopped looking.") + QLatin1Char(' ') + text);
+            return;   // not "couldn't be found": the search didn't finish
+        }
+        if (relinked.photos > 0)
+            m_app.notices().ok(text);
+        else
+            m_app.notices().muted(text);
+
+        if (relinked.stillMissing.isEmpty())
+            return;
+        const QSet<int> still(relinked.stillMissing.cbegin(), relinked.stillMissing.cend());
+        QList<scan::CatalogueMaintenance::MissingCapture> left;
+        for (const auto &mc : missing)
+            if (still.contains(mc.captureId))
+                left << mc;
+        // After the notice has shown, not over it.
+        QTimer::singleShot(0, this, [this, left, folder] { showMissingPhotos(left, true, folder); });
+    });
+
+    // The watcher lives until the search has returned, and a queued call to it
+    // after that is dropped with it.
+    QObject *progressTo = watcher;
+    watcher->setFuture(QtConcurrent::run([missing, folder, cancel, progressTo] {
+        QElapsedTimer since;
+        since.start();
+        return Finder::search(missing, folder, cancel.get(), [&since, progressTo](int folders, int, int found) {
+            if (since.elapsed() < 150)
+                return;
+            since.restart();
+            QMetaObject::invokeMethod(
+                progressTo,
+                [progressTo, folders, found] {
+                    if (auto *window = qobject_cast<MainWindow *>(progressTo->parent()))
+                        window->updateTaskProgress(
+                            tr("Looked through %n folder(s); found %1 so far…", nullptr, folders).arg(found), 0, 0);
+                },
+                Qt::QueuedConnection);
+        });
+    }));
+}
+
+void MainWindow::reloadAfterLibraryChange()
+{
     m_model->reload();
     m_taxonModel->reload();
     m_bestShotModel->reload();
@@ -5987,8 +6148,6 @@ void MainWindow::removeMissingCaptures()
     refreshCoverage();
     updateReviewTabText();
     updateBestShotsTabText();
-    statusBar()->showMessage(
-        tr("Removed %n photo(s) whose files were missing.", nullptr, removed), 6000);
 }
 
 void MainWindow::fixRawGeolocation()
