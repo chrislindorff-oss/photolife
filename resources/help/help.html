@@ -794,6 +794,10 @@ yet, a scan still running, nothing catalogued yet, or a search, the Show filter 
 do chip hiding everything &mdash; with the button for each (<b>Add Folder to
 Library&hellip;</b>, <b>Stop Scan</b>, <b>Rescan Library</b>, <b>Clear Filters</b>).</p>
 <h3 id="coverage">Browsing the tree</h3>
+<p>With no reference tree yet, the Reference Trees panel shows a card in place of the
+tree: <b>New Reference Tree&hellip;</b> makes one (see <a href="#trees">Build a reference
+tree</a>). With trees but none chosen, it offers <b>Choose a Reference Tree&hellip;</b> as
+well.</p>
 <p>The <b>Photos</b> tab (Photos of Tree Selection) follows your selection in the tree: pick a
 taxon and you see its cover photo, its details, and a grid of just its photos. The
 <b>Reassign to Taxon&hellip;</b> button moves the selected photos (or, with none
@@ -955,7 +959,14 @@ Tree</b>) to add it to a tree.</p>
 <p>The <b>Reference</b> tab (Reference Photos) shows one iNaturalist photo per species in the
 current tree, for comparison while you're out identifying things. PhotoLife fetches
 missing ones automatically the first time you open the tab for a tree with gaps, or
-on demand via <b>Reference Tree &rarr; Fetch Reference Photos</b>.</p>
+on demand with <b>Fetch Reference Photos</b> at the top of the tab (also <b>Reference Tree
+&rarr; Fetch Reference Photos</b>). The line at the top counts the species and how many
+have a photo; type in its filter box to show only the species whose common or scientific
+name matches. As on the other species tabs, the panel at the right shows the selected
+species' details, and the single keys work on the grid: <b>Enter</b> shows it in the tree,
+<b>S</b> your photos of it, <b>Space</b> its photo larger, <b>O</b> its iNaturalist page,
+<b>/</b> the filter and <b>P</b> hides or shows the panel. With no tree chosen, a card says
+how to choose or make one.</p>
 <p>Right-click a reference photo and choose <b>View Larger Image</b> to see it up close:
 PhotoLife downloads iNaturalist's largest copy of that photo (up to 2048 pixels; the
 grid holds only small ones), keeps it for next time, and opens it in the
@@ -1031,11 +1042,15 @@ names, and the old names stay online until you take out photos deleted here.</p>
 
 <h2 id="map">The map &amp; photo localities</h2>
 <p>The <b>Map</b> tab plots every geotagged photo in the current tree selection as a
-pin on the map, scoped exactly like the <b>Photos</b> tab. <b>Map</b> and
+pin on the map, scoped exactly like the <b>Photos</b> tab. The line at its top counts the
+photos on the map, and those without a location (or outside the tree's locality, below);
+the buttons beside it are described here. The panel at the right shows the taxon selected
+in the tree (<b>P</b> hides or shows it), and with the map clicked, <b>Enter</b>, <b>S</b>,
+<b>Space</b> and <b>O</b> work on that taxon as on the species tabs. <b>Map</b> and
 <b>Satellite</b> in its corner switch between OpenStreetMap's street map and Esri's
 aerial photos (World Imagery); <b>Set Location on Map</b> has the same switch, and
 PhotoLife remembers your choice for both.
-Drag to pan, scroll to zoom, and use <b>Fit to Photos</b> to frame everything in view
+Drag to pan, scroll to zoom, and use <b>Fit to Photos</b> (or <b>F</b>) to frame everything in view
 &mdash; it does this automatically whenever you change the tree selection.
 <b>GPS Track&hellip;</b> draws a <i>.gpx</i> track over the pins &mdash; the route you walked
 that day &mdash; and its menu then zooms to it, swaps it for another, or hides it.</p>
@@ -1058,7 +1073,7 @@ Place&hellip;</b> names the box (e.g. <i>Anakie Gorge</i>); a saved place is the
 The active tree's region is outlined and lightly shaded, using the boundary
 iNaturalist has for that place (fetched once, in the background); turn this off with
 <b>View &rarr; Show Tree Locality on Map</b>.
-<b>Restrict to Active Reference Tree Locality</b> hides photos taken outside that
+The <b>Tree locality</b> chip (or <b>L</b>) hides photos taken outside that
 boundary. For the few places iNaturalist has no boundary for, the region's bounding
 rectangle is used instead, which takes in a little of the neighbouring regions.
 Photos taken close together cluster into one pin showing a count; click
@@ -1856,7 +1871,12 @@ follows you from view to view. The main ones:</p>
   <tr><td><b>O</b></td><td>Open in the file manager</td></tr>
   <tr><td><b>P</b></td><td>Show or hide the photo panel</td></tr>
   <tr><td><b>Ctrl+wheel</b>, <b>Ctrl+= / Ctrl+&minus;</b></td><td>Bigger or smaller thumbnails</td></tr>
-  <tr><td colspan="2"><i>In the species lists &mdash; Missing, Life List, Targets, Not in Any Tree (single keys while a list has the keyboard):</i></td></tr>
+  <tr><td colspan="2"><i>On the map (single keys once it's clicked):</i></td></tr>
+  <tr><td><b>F</b></td><td>Fit the map to the photos</td></tr>
+  <tr><td><b>L</b></td><td>Only the photos within the tree's locality, or all again</td></tr>
+  <tr><td><b>Shift</b>+drag, <b>Esc</b></td><td>Show only the photos in an area; show them all again</td></tr>
+  <tr><td><b>Enter</b>, <b>S</b>, <b>Space</b>, <b>O</b>, <b>P</b></td><td>As in the species lists, for the taxon selected in the tree</td></tr>
+  <tr><td colspan="2"><i>In the species lists &mdash; Missing, Life List, Targets, Not in Any Tree, Reference (single keys while a list has the keyboard):</i></td></tr>
   <tr><td><b>Enter</b></td><td>Show the species in the reference tree (Not in Any Tree: add it to the tree)</td></tr>
   <tr><td><b>S</b></td><td>Show your photos of it</td></tr>
   <tr><td><b>Space</b></td><td>Its reference photo, larger</td></tr>
