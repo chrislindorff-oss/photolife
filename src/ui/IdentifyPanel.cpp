@@ -191,9 +191,10 @@ IdentifyPanel::IdentifyPanel(Application &app, QWidget *parent)
 
 void IdentifyPanel::identify(const inat::IdentifyRequest &request)
 {
-    // Another panel may have changed it meanwhile.
-    const QSignalBlocker quiet(m_commonNames);
+    // Another panel (or File > Settings) may have changed them meanwhile.
+    const QSignalBlocker quiet(m_commonNames), quietToo(m_treesOnly);
     m_commonNames->setChecked(m_app.settings().inatIdentifyCommonName());
+    m_treesOnly->setChecked(m_app.settings().inatIdentifyTreesOnly());
     m_request = request;
     m_result.reset();
     ask();

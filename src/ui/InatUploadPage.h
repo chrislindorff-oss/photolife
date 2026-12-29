@@ -77,6 +77,10 @@ signals:
     // How many observations are waiting to go (the tab shows it).
     void waitingChanged(int observations);
 
+protected:
+    // The grouping and geoprivacy from Settings again (File > Settings).
+    void showEvent(QShowEvent *event) override;
+
 private:
     struct Row
     {

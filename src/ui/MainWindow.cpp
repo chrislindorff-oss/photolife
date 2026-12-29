@@ -61,6 +61,7 @@
 #include "ui/StatusTaskWidget.h"
 #include "ui/CatalogueSettingsDialog.h"
 #include "ui/SettingsDialog.h"
+#include "ui/InatSettingsPage.h"
 #include "ui/CaptureDelegate.h"
 #include "ui/DuplicatesDialog.h"
 #include "ui/PhotoOfTheDayDialog.h"
@@ -2942,6 +2943,12 @@ void MainWindow::showSettings(int page)
                 &GettingStartedPanel::setShowAtStartup);
         connect(m_settingsDialog, &SettingsDialog::defaultRanksChanged, this,
                 [this] { applyHiddenRanks(defaultHiddenRanks()); });
+        auto *inat = new InatSettingsPage(m_app);
+        m_settingsDialog->addPage(SettingsDialog::Page::Inaturalist, tr("iNaturalist"), inat);
+        if (m_inatView) {   // the account chip's bar and this one keep in step
+            connect(inat, &InatSettingsPage::accountChanged, m_inatView->accountBar(), &InatAccountBar::reload);
+            connect(m_inatView->accountBar(), &InatAccountBar::usernameCommitted, inat, &InatSettingsPage::sync);
+        }
         connect(m_settingsDialog, &SettingsDialog::organiseSettingsChanged, this, [this] {
             if (m_mapView)
                 m_mapView->setSatellite(m_app.settings().mapSatellite());

@@ -107,6 +107,14 @@ void InatAccountBar::commit()
     emit usernameCommitted(username());
 }
 
+void InatAccountBar::reload()
+{
+    if (!m_username->hasFocus())
+        m_username->setText(m_app.settings().inatUsername());
+    if (!m_token->hasFocus())
+        m_token->setText(m_app.settings().inatApiToken());
+}
+
 void InatAccountBar::focusUsername()
 {
     emit focusRequested();   // the chip shows its pop-up

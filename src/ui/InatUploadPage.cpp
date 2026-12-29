@@ -1851,4 +1851,15 @@ void InatUploadPage::uploadFinished(bool tokenExpired)
     emit uploaded();
 }
 
+void InatUploadPage::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    const QSignalBlocker a(m_gap), b(m_byDistance), c(m_distance), d(m_geoprivacy);
+    m_gap->setValue(m_app.settings().inatUploadGapMinutes());
+    m_byDistance->setChecked(m_app.settings().inatUploadSplitByDistance());
+    m_distance->setValue(m_app.settings().inatUploadDistanceMetres());
+    m_distance->setEnabled(m_byDistance->isChecked());
+    m_geoprivacy->setCurrentIndex(std::max(0, int(kGeoprivacy.indexOf(m_app.settings().inatUploadGeoprivacy()))));
+}
+
 } // namespace pl

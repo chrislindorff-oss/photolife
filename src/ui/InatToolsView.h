@@ -42,6 +42,8 @@ public:
     // right now is what gets used even if the field never lost focus.
     void commit();
     void focusUsername();
+    // The fields from Settings again (changed in another account bar).
+    void reload();
 
 signals:
     // After commit(), with the saved username.
