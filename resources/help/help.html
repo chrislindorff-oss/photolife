@@ -19,6 +19,7 @@ photo file are when you explicitly ask it to (see
   <li><a href="#workflow">The workflow at a glance</a></li>
   <li><a href="#views">Finding your way around</a></li>
   <li><a href="#basic-advanced">Basic and Advanced features</a></li>
+  <li><a href="#notices">Messages and greyed-out actions</a></li>
   <li><a href="#organise">Organise new photos</a></li>
   <li><a href="#library">1. Add your photo folders</a></li>
   <li><a href="#trees">2. Build a reference tree</a></li>
@@ -118,6 +119,34 @@ catalogue is open &mdash; a coloured dot gives its state &mdash; and switches ca
 (click its name to choose another), the search box, the filters, the tree itself, and
 a line of coverage under it. You can show it in any view (<b>F9</b>), so you can still
 search or select a taxon while reviewing or browsing the whole library.</p>
+
+<h2 id="notices">Messages and greyed-out actions</h2>
+<p>What PhotoLife has to tell you shows in a <b>strip under the toolbar</b>, above the view
+you're working in, instead of a box you have to click away. Its colour and mark say what
+kind of message it is:</p>
+<ul>
+  <li><b>&#10003; Done</b> (green) and <b>&#8505; For your information</b> (grey): results
+      such as <i>PhotoLife 0.2.5 is the latest version</i> or <i>Every catalogued photo's file
+      is still on your drive</i>. They go by themselves after a few seconds; resting the
+      pointer on the strip keeps them.</li>
+  <li><b>&#9888; Warnings</b> (amber) and <b>&#10006; Problems</b> (red) stay until you close
+      them with <b>&#10005;</b> (or <b>Esc</b>). When files are involved &mdash; <i>3 photos
+      couldn't be moved and were left where they were</i> &mdash; <b>Details&hellip;</b> lists
+      every one and why, with <b>Copy</b> and <b>Open Folder</b>.</li>
+  <li>A message can carry the next step as a button: <b>Retry</b>, <b>Undo</b>, <b>Get
+      Token&hellip;</b>, <b>Go to Downloads</b>, <b>Open PDF</b>, <b>Start Editing</b>.</li>
+  <li>When several are waiting, the newest shows and <b>+2</b> says how many more; click it to
+      step through them, and closing one shows the next.</li>
+</ul>
+<p><b>Actions that can't work yet are greyed out</b>, and rest the pointer on one (in a menu
+too) to see why: <i>Needs a reference tree</i>, <i>Needs photos: add a folder with Library
+&rarr; Add Folder to Library&hellip;</i>, <i>Not while the library is being scanned</i>, or
+<i>Needs your iNaturalist username</i>. The status bar says the same as you move over it.</p>
+<p><b>PhotoLife asks first only when it matters</b>: before deleting or overwriting something
+(a tree, a place, existing locations, a folder's photos), before anything that can't be
+undone or puts photos in public on iNaturalist, before a long or costly job, and for the
+shared-catalogue steps. Anything that can be undone is just done, and the message offers
+<b>Undo</b>.</p>
 
 <h2 id="basic-advanced">Basic and Advanced features</h2>
 <p>PhotoLife can show just its <b>basic features</b> &mdash; adding photos, building
@@ -733,8 +762,9 @@ gives a confident match. Confirming a suggestion doesn't teach PhotoLife the pho
 file or folder name as another name for the species.</p>
 <p>Ctrl- or Shift-click to select several photos: <b>Confirm</b>, <b>Reject</b>,
 <b>Genus only</b>, <b>Not a taxon</b> and <b>Use Selected Taxon on Tree</b> then act on
-all of them, and the buttons show how many (<b>Confirm 6</b>). Confirming several as a
-taxon some of them weren't guessed as asks first. <b>Collapse all</b>/<b>Expand
+all of them, and the buttons show how many (<b>Confirm 6</b>). Confirming several is done
+straight away: the message under the toolbar says how many were confirmed (and how many had
+another guess), with <b>Undo</b> to put them all back. <b>Collapse all</b>/<b>Expand
 all</b> and the <b>Filter photos</b> box (by name, folder or guess) help you work one
 genus at a time. For the selected photo you see it side-by-side with an iNaturalist
 reference photo of the highlighted candidate, the engine&rsquo;s guess, a ranked list
@@ -821,7 +851,8 @@ well.</p>
 <p>The <b>Photos</b> tab (Photos of Tree Selection) follows your selection in the tree: pick a
 taxon and you see its cover photo, its details, and a grid of just its photos. The
 <b>Reassign to Taxon&hellip;</b> button moves the selected photos (or, with none
-selected, every photo shown) to a different taxon. The box under it shows <b>Any
+selected, every photo shown &mdash; the taxon picker's title says how many) to a different
+taxon. The box under it shows <b>Any
 location</b>, or only the photos <b>With a location (GEO)</b>, or only those <b>Without a
 location</b> &mdash; handy for finding the ones still to geotag with <b>Paste Location</b> or
 <b>Set Location on Map&hellip;</b> (the Map tab follows it too). At the right of each row in
@@ -1631,7 +1662,8 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       <b>F9</b> (or <b>View &rarr; Reference Trees Panel</b>) to show or hide it; each
       view remembers your choice.</li>
   <li><b>Help &rarr; Check for Updates&hellip;</b> asks GitHub whether there's a newer
-      release (only when you choose it &mdash; PhotoLife never checks on its own). If there is,
+      release (only when you choose it &mdash; PhotoLife never checks on its own), and the answer
+      shows in the strip under the toolbar. If there is,
       <b>Go to Downloads</b> opens the download section of the PhotoLife website, which offers
       the installer for your system, and <b>What's New</b> shows the release notes; installing
       over your current version keeps your catalogues and settings. If the check can't be
@@ -1810,7 +1842,7 @@ take. Everyone chooses for themselves; it changes nothing for the others.</p>
       photos you've downloaded by opening them are always kept. A RAW and its JPEG always
       go together.</li>
   <li>The rest stay <b>online only</b>: they still appear everywhere with their thumbnails
-      and an <i>ONLINE</i> badge. Opening one offers to download it, right-click &rarr;
+      and an <i>ONLINE</i> badge. Opening one downloads it (it then stays on this computer), right-click &rarr;
       <b>Download to This Computer</b> fetches a selection, and exporting a tree offers to
       download its online-only photos first. (Small photos, up to 64&nbsp;KB, are about the
       size of a thumbnail, so none is kept online for them: PhotoLife fetches the photo itself
