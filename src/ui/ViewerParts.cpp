@@ -4,6 +4,9 @@
 #include "ui/ThemeManager.h"
 
 #include <QFileInfo>
+#include <QPointer>
+#include <QScreen>
+#include <QTimer>
 #include <QMouseEvent>
 #include <QPainterPath>
 #include <QPainter>
@@ -31,6 +34,33 @@ QToolButton *viewerButton(icons::Id id, const QString &text, const QString &tool
     b->setAutoRaise(true);
     b->setFocusPolicy(Qt::NoFocus);
     return b;
+}
+
+void toggleViewerFullScreen(QWidget *window, QRect &windowed)
+{
+    if (!window->isFullScreen()) {
+        windowed = window->geometry();
+        window->showFullScreen();
+        return;
+    }
+    window->showNormal();
+    const QPointer<QWidget> w(window);
+    const QRect wanted = windowed;
+    const auto putBack = [w, wanted] {
+        if (!w || w->isFullScreen() || !w->screen())
+            return;
+        const QRect screen = w->screen()->availableGeometry();
+        QRect r = wanted;
+        if (!r.isValid() || r.width() >= screen.width() || r.height() >= screen.height()) {
+            r = QRect(QPoint(), screen.size() * 0.8);
+            r.moveCenter(screen.center());
+        }
+        if (w->geometry() != r)
+            w->setGeometry(r);
+    };
+    // Once Qt has left full screen, and again once the window manager has.
+    QTimer::singleShot(0, window, putBack);
+    QTimer::singleShot(200, window, putBack);
 }
 
 // ---------------------------------------------------------------- filmstrip

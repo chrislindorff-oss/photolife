@@ -253,7 +253,7 @@ ImageViewer::ImageViewer(QWidget *parent)
     m_filmstripButton->setCheckable(true);
     connect(m_filmstripButton, &QToolButton::clicked, this, [this](bool on) { setFilmstripShown(on); });
     auto *fullScreen = viewerButton(icons::Id::FullScreen, QString(), tr("Full screen, or back (F11)"), top, true);
-    connect(fullScreen, &QToolButton::clicked, this, [this] { isFullScreen() ? showNormal() : showFullScreen(); });
+    connect(fullScreen, &QToolButton::clicked, this, [this] { toggleViewerFullScreen(this, m_windowed); });
     auto *closeButton = viewerButton(icons::Id::Close, QString(), tr("Close (Esc)"), top, true);
     connect(closeButton, &QToolButton::clicked, this, &QDialog::close);
 
@@ -528,7 +528,10 @@ void ImageViewer::showEvent(QShowEvent *event)
             move(QGuiApplication::primaryScreen()->availableGeometry().topLeft());
     }
     if (g_settings->viewerFullScreen() && !isFullScreen())
-        QTimer::singleShot(0, this, [this] { showFullScreen(); });
+        QTimer::singleShot(0, this, [this] {
+            m_windowed = this->geometry();   // where F11 goes back to
+            showFullScreen();
+        });
 }
 
 void ImageViewer::hideEvent(QHideEvent *event)
@@ -1288,7 +1291,7 @@ void ImageViewer::keyPressEvent(QKeyEvent *event)
             m_filmstripButton->click();
         break;
     case Qt::Key_F11:
-        isFullScreen() ? showNormal() : showFullScreen();
+        toggleViewerFullScreen(this, m_windowed);
         break;
     case Qt::Key_Escape:
         // First the suggestions, then the box, then the viewer.

@@ -191,7 +191,7 @@ CompareViewer::CompareViewer(const QVector<ImageViewer::Item> &items, const QLis
         zoomMenu->addAction(tr("%1%").arg(pct), this, [this, pct] { setView(false, pct / 100.0, m_fit ? QPointF(0.5, 0.5) : m_spot); });
     m_zoom->setMenu(zoomMenu);
     auto *fullScreen = viewerButton(icons::Id::FullScreen, QString(), tr("Full screen, or back (F11)"), top, true);
-    connect(fullScreen, &QToolButton::clicked, this, [this] { isFullScreen() ? showNormal() : showFullScreen(); });
+    connect(fullScreen, &QToolButton::clicked, this, [this] { toggleViewerFullScreen(this, m_windowed); });
     auto *closeButton = viewerButton(icons::Id::Close, QString(), tr("Close (Esc)"), top, true);
     connect(closeButton, &QToolButton::clicked, this, &QDialog::close);
     auto *topRow = new QHBoxLayout(top);
@@ -475,7 +475,7 @@ void CompareViewer::keyPressEvent(QKeyEvent *event)
             emit nameRequested(m_indexes.at(at));
         return;
     case Qt::Key_F11:
-        isFullScreen() ? showNormal() : showFullScreen();
+        toggleViewerFullScreen(this, m_windowed);
         return;
     default:
         QDialog::keyPressEvent(event);

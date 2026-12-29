@@ -79,6 +79,7 @@ private:
     QToolButton *m_bestButton = nullptr;
     QToolButton *m_nameButton = nullptr;
     bool m_restored = false;
+    QRect m_windowed;   // the window before full screen (toggleViewerFullScreen)
     bool m_fit = true;
     double m_scale = 1.0;        // device pixels per image pixel, when not fitting
     QPointF m_spot{0.5, 0.5};    // the middle of the view, as a fraction of the picture

@@ -25,6 +25,13 @@ class ThumbnailCache;
 QToolButton *viewerButton(icons::Id id, const QString &text, const QString &tooltip, QWidget *parent,
                           bool iconOnly = false);
 
+// Full screen (F11 and the frame's button), or back to a window. Going in
+// keeps the window's place in `windowed`; coming out puts it back there --
+// or, if there's none, a window most of the screen's size -- since some
+// window managers (Cinnamon's, for one) bring a window that opened full
+// screen back the size of the screen, which looks as if nothing happened.
+void toggleViewerFullScreen(QWidget *window, QRect &windowed);
+
 // A strip of thumbnails along the bottom: the photo on show outlined and
 // kept in view, rejected ones dimmed, best shots starred. Thumbnails are
 // asked for only as they scroll into view (a grid can hold thousands).

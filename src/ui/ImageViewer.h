@@ -219,6 +219,7 @@ private:
     thumb::ThumbnailCache *m_thumbnails = nullptr;
     bool m_panelShown = true;
     bool m_restored = false;
+    QRect m_windowed;   // the window before full screen (toggleViewerFullScreen)
     QHash<QString, std::shared_ptr<scan::ExifData>> m_exif;   // by path
 
     QVector<Item> m_items;

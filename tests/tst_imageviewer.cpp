@@ -227,6 +227,37 @@ private slots:
         ImageViewer::setShared(nullptr, nullptr);
     }
 
+    // The full-screen button: opened full screen (as last left), it goes
+    // back to a window, and full screen again; F11 the same.
+    void fullScreenButtonToggles()
+    {
+        Settings settings;
+        settings.setViewerFullScreen(true);
+        ImageViewer::setShared(&settings, nullptr);
+        QTemporaryDir dir;
+        ImageViewer viewer;
+        viewer.setItems(items(dir, false), 0);
+        viewer.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        QTRY_VERIFY(viewer.isFullScreen());
+        QToolButton *button = nullptr;
+        for (QToolButton *b : viewer.findChildren<QToolButton *>())
+            if (b->toolTip().startsWith(QStringLiteral("Full screen")))
+                button = b;
+        QVERIFY(button);
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY(!viewer.isFullScreen());
+        // A window again, not one the size of the screen.
+        const QRect screen = viewer.screen()->availableGeometry();
+        QTRY_VERIFY(viewer.width() < screen.width() && viewer.height() < screen.height());
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY(viewer.isFullScreen());
+        QTest::keyClick(&viewer, Qt::Key_F11);
+        QTRY_VERIFY(!viewer.isFullScreen());
+        viewer.close();
+        ImageViewer::setShared(nullptr, nullptr);
+    }
+
     // Organise's viewer: R rejects the photo on view and moves on; on a
     // rejected one it takes the reject back and stays.
     void rRejectsAndMovesOn()
