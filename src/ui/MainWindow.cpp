@@ -639,15 +639,17 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
                 if (interactive)
                     endTaskProgress();
                 if (!ok) {
-                    if (interactive && error != QLatin1String("cancelled"))
-                        QMessageBox::warning(this, tr("Update Common Names"),
-                                             tr("Couldn't fetch the common names: %1\n\nThose "
-                                                "already fetched are kept; run it again to "
-                                                "carry on.")
-                                                 .arg(error));
-                    else
+                    if (interactive && error != QLatin1String("cancelled")) {
+                        Notice n;
+                        n.tone = QStringLiteral("error");
+                        n.text = tr("Couldn't fetch the common names: %1. Those already fetched are kept; "
+                                    "Retry carries on.").arg(error);
+                        n.actions = {{tr("Retry"), [this] { updateCommonNames(true); }}};
+                        m_app.notices().post(n);
+                    } else {
                         statusBar()->showMessage(tr("Fetching common names stopped: %1").arg(error),
                                                  8000);
+                    }
                     return;
                 }
                 if (interactive) {
@@ -923,9 +925,8 @@ void MainWindow::showPhotoOfTheDay(bool atStartup)
         [](const QString &path) { return !CaptureDelegate::isOnlineOnly(path) && QFileInfo::exists(path); });
     if (!pick) {
         if (!atStartup)
-            QMessageBox::information(this, tr("Nature Photo of the Day"),
-                                     tr("There's no photo to show yet: it's chosen from your library's identified "
-                                        "photos (best shots first) whose files are on this computer."));
+            m_app.notices().muted(tr("There's no photo of the day to show yet: it's chosen from your library's "
+                                     "identified photos (best shots first) whose files are on this computer."));
         return;
     }
     m_app.settings().setPhotoOfDay(pick->state.day, pick->state.captureId, pick->state.shown);
@@ -1188,25 +1189,27 @@ void MainWindow::buildLibraryMenu(QMenu *libraryMenu)
         const QString current = settings.catalogueBackupFolder();
         const QString shown = current.isEmpty() ? fallback : current;
         const int kept = int(catalogueBackups(shown).size());
-        QMessageBox box(QMessageBox::Information, tr("Catalogue Backup Folder"),
-                        tr("Before a new version upgrades the catalogue, a backup of it is made in:\n\n%1\n\n"
-                           "%n backup(s) there now; the last 10 are kept.%2",
-                           nullptr, kept)
-                            .arg(QDir::toNativeSeparators(shown),
-                                 current.isEmpty() ? tr("\n\n(Not chosen yet: you'll be asked at the next upgrade.)")
-                                                   : QString()),
-                        QMessageBox::Close, this);
-        QPushButton *change = box.addButton(tr("Change…"), QMessageBox::AcceptRole);
-        QPushButton *open = box.addButton(tr("Show Folder"), QMessageBox::ActionRole);
-        open->setEnabled(QFileInfo(shown).isDir());
-        box.exec();
-        if (box.clickedButton() == open) {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(shown));
-        } else if (box.clickedButton() == change) {
+        Notice n;
+        n.tone = QStringLiteral("muted");
+        n.key = QStringLiteral("catalogue-backups");
+        n.timeoutMs = 20000;
+        n.text = tr("Before a new version upgrades the catalogue, it's backed up in %1: %n backup(s) there now, "
+                    "the last 10 kept.%2",
+                    nullptr, kept)
+                     .arg(QDir::toNativeSeparators(shown),
+                          current.isEmpty() ? QStringLiteral(" ") + tr("(Not chosen yet: you'll be asked at the next upgrade.)")
+                                            : QString());
+        if (QFileInfo(shown).isDir())
+            n.actions << NoticeAction{tr("Show Folder"), [shown] { QDesktopServices::openUrl(QUrl::fromLocalFile(shown)); }};
+        n.actions << NoticeAction{tr("Change…"), [this, shown] {
             const QString chosen = QFileDialog::getExistingDirectory(this, tr("Folder for Catalogue Backups"), shown);
-            if (!chosen.isEmpty())
-                settings.setCatalogueBackupFolder(chosen);
-        }
+            if (!chosen.isEmpty()) {
+                m_app.settings().setCatalogueBackupFolder(chosen);
+                m_app.notices().ok(tr("Catalogue backups go in %1 from now on.").arg(QDir::toNativeSeparators(chosen)),
+                                   QStringLiteral("catalogue-backups"));
+            }
+        }};
+        m_app.notices().post(n);
     });
     advanced(backupFolder);
 
@@ -1234,7 +1237,7 @@ void MainWindow::buildLibraryMenu(QMenu *libraryMenu)
             &stale);
         QApplication::restoreOverrideCursor();
         if (!error.isEmpty()) {
-            QMessageBox::warning(this, tr("Duplicate Photos"), tr("The library couldn't be searched: %1").arg(error));
+            m_app.notices().error(tr("The library couldn't be searched for duplicates: %1").arg(error));
             return;
         }
         DuplicatesDialog dialog(groups, stale, this);
@@ -1536,7 +1539,7 @@ void MainWindow::buildOrganiseMenu(QMenu *menu)
             return;
         const scan::Unsorted::ThinResult r = scan::Unsorted::mark(conn, folder);
         if (!r.ok) {
-            QMessageBox::warning(this, tr("Mark This Folder Unsorted"), tr("Couldn't mark it: %1").arg(r.error));
+            m_app.notices().error(tr("Couldn't mark the folder unsorted: %1").arg(r.error));
             return;
         }
         m_model->reload();
@@ -3644,8 +3647,8 @@ bool MainWindow::ensureCatalogueReachable()
     dialog.close();
 
     if (!result.ok) {
-        QMessageBox::warning(this, tr("Shared Catalogue Unreachable"),
-                             tr("Could not reach the shared catalogue:\n\n%1").arg(result.error));
+        m_app.notices().error(tr("Couldn't reach the shared catalogue: %1").arg(result.error),
+                              QStringLiteral("catalogue-unreachable"));
         return false;
     }
     return true;
@@ -3728,8 +3731,8 @@ void MainWindow::refreshReferenceTree()
         "LEFT JOIN place pl ON pl.inat_id = p.place_inat_id WHERE p.id = ?"));
     q.addBindValue(pid);
     if (!q.exec() || !q.next() || q.value(1).isNull()) {
-        QMessageBox::information(this, tr("Refresh Reference Tree"),
-                                tr("This tree can't be refreshed automatically."));
+        m_app.notices().muted(tr("This tree can't be refreshed automatically: it wasn't made from an "
+                                 "iNaturalist taxon and place."));
         return;
     }
 
@@ -3819,8 +3822,7 @@ void MainWindow::addTaxonToTree(int pid, qint64 inatId, const QString &name)
         }
         const QString treeName = m_projectCombo->itemText(comboIndex);
         if (!m_app.taxonomyStore().addTaxonWithAncestors(pid, out.value.ancestors, out.value.taxon)) {
-            QMessageBox::warning(this, tr("Add Taxon to Reference Tree"),
-                                 tr("Could not add \"%1\".").arg(name));
+            m_app.notices().error(tr("Couldn't add \"%1\" to the reference tree.").arg(name));
             return;
         }
 
@@ -3871,8 +3873,7 @@ void MainWindow::renameReferenceTree()
                                      .arg(name));
     }
     if (!store.renameProject(pid, name)) {
-        QMessageBox::warning(this, tr("Rename Reference Tree"),
-                             tr("Could not rename \"%1\".").arg(current));
+        m_app.notices().error(tr("Couldn't rename the reference tree."));
         return;
     }
     reloadProjectList();   // keeps this tree selected (by id)
@@ -3903,8 +3904,7 @@ void MainWindow::deleteReferenceTree()
 
     taxonomy::TaxonomyStore store(m_app.database().connectionName());
     if (!store.deleteProject(pid)) {
-        QMessageBox::warning(this, tr("Delete Reference Tree"),
-                             tr("Could not delete \"%1\".").arg(name));
+        m_app.notices().error(tr("Couldn't delete \"%1\".").arg(name));
         return;
     }
 
@@ -3939,10 +3939,9 @@ void MainWindow::startInfraspecificFetch(qint64 scopeInatId, const QString &scop
     const int pendingCount =
         int(store.projectSpeciesNeedingInfraCheck(pid, scopeInatId).size());
     if (pendingCount == 0) {
-        QMessageBox::information(
-            this, tr("Fetch Subspecies/Varieties"),
-            scoped ? tr("No species to check under \"%1\".").arg(where)
-                   : tr("Every species in \"%1\" has already been checked.").arg(where));
+        m_app.notices().muted(scoped ? tr("No species to check for subspecies under \"%1\".").arg(where)
+                                     : tr("Every species in \"%1\" has already been checked for subspecies.")
+                                           .arg(where));
         return;
     }
 
@@ -4115,8 +4114,7 @@ void MainWindow::pruneTaxonFromTree(qint64 inatId, const QString &name)
         return;
 
     if (store.pruneTaxonFromProject(pid, inatId) < 0) {
-        QMessageBox::warning(this, tr("Prune from Reference Tree"),
-                             tr("Could not prune \"%1\".").arg(name));
+        m_app.notices().error(tr("Couldn't prune \"%1\".").arg(name));
         return;
     }
 
@@ -4180,13 +4178,12 @@ void MainWindow::importChecklist()
 
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        QMessageBox::warning(this, tr("Import Checklist"), tr("Could not read %1.").arg(path));
+        m_app.notices().error(tr("Couldn't read %1.").arg(QDir::toNativeSeparators(path)));
         return;
     }
     const auto entries = checklist::parseChecklistCsv(file.readAll());
     if (entries.isEmpty()) {
-        QMessageBox::information(this, tr("Import Checklist"),
-                                tr("No usable rows found in %1.").arg(QFileInfo(path).fileName()));
+        m_app.notices().warn(tr("No usable rows found in %1.").arg(QFileInfo(path).fileName()));
         return;
     }
 
@@ -4242,8 +4239,7 @@ void MainWindow::exportReferenceTree()
         treefile::exportProject(m_app.taxonomyStore(), pid, treeName, &coverage);
     QString error;
     if (!treefile::writeTreeFile(path, file, &error)) {
-        QMessageBox::warning(this, tr("Export Reference Tree"),
-                             tr("Could not export the tree: %1").arg(error));
+        m_app.notices().error(tr("Couldn't export the tree: %1").arg(error));
         return;
     }
     statusBar()->showMessage(tr("Exported %n taxa to %1.", nullptr, int(file.rows.size()))
@@ -4270,8 +4266,7 @@ void MainWindow::importReferenceTree()
     QString error;
     const auto file = treefile::readTreeFile(path, &error);
     if (!file) {
-        QMessageBox::warning(this, tr("Import Reference Tree"),
-                             tr("Could not read %1: %2").arg(QFileInfo(path).fileName(), error));
+        m_app.notices().error(tr("Couldn't read %1: %2").arg(QFileInfo(path).fileName(), error));
         return;
     }
 
@@ -6005,9 +6000,7 @@ void MainWindow::removeMissingCaptures()
     QApplication::restoreOverrideCursor();
 
     if (missing.isEmpty()) {
-        QMessageBox::information(
-            this, tr("Remove Missing Photos"),
-            tr("Every catalogued photo's file is still on your drive."));
+        m_app.notices().ok(tr("Every catalogued photo's file is still on your drive."));
         return;
     }
 
@@ -7424,10 +7417,8 @@ void MainWindow::fetchReferencePhotos()
     if (!ensureCatalogueReachable())
         return;
     if (m_app.taxonomyStore().projectLeafTaxaMissingPhoto(pid).isEmpty()) {
-        QMessageBox::information(
-            this, tr("Fetch Reference Photos"),
-            tr("Every species in \"%1\" already has a reference photo.")
-                .arg(m_projectCombo->currentText()));
+        m_app.notices().muted(tr("Every species in \"%1\" already has a reference photo.")
+                                  .arg(m_projectCombo->currentText()));
         return;
     }
 
@@ -7457,14 +7448,12 @@ void MainWindow::updateCommonNames(bool interactive)
     if (photoTaxa == 0) {
         const int rest = int(m_commonNameFetcher->due(Scope::All).size());
         if (interactive) {
-            QMessageBox::information(
-                this, tr("Update Common Names"),
-                rest == 0 ? tr("Every taxon in your reference trees has had its common names "
-                               "fetched in the last %Ln day(s).",
-                               nullptr, taxonomy::CommonNameFetcher::kRefreshDays)
-                          : tr("Your photos' taxa already have their common names. The other "
-                               "%Ln taxa of your trees are being fetched in the background.",
-                               nullptr, rest));
+            m_app.notices().ok(rest == 0 ? tr("Every taxon in your reference trees has had its common names "
+                                              "fetched in the last %Ln day(s).",
+                                              nullptr, taxonomy::CommonNameFetcher::kRefreshDays)
+                                         : tr("Your photos' taxa already have their common names. The other "
+                                              "%Ln taxa of your trees are being fetched in the background.",
+                                              nullptr, rest));
         }
         if (rest > 0) {
             m_commonNamesInteractive = false;
@@ -7534,15 +7523,12 @@ void MainWindow::exportReferenceContactSheet()
         return;
     }
     if (!m_refPhotoModel || m_refPhotoModel->speciesCount() == 0) {
-        QMessageBox::information(this, dialogTitle,
-                                 tr("There are no reference photos to export for this "
-                                    "selection."));
+        m_app.notices().muted(tr("There are no reference photos to put on a contact sheet for this selection."));
         return;
     }
     if (m_refPhotoModel->withPhotoCount() == 0) {
-        QMessageBox::information(this, dialogTitle,
-                                 tr("None of these species has a reference photo yet. "
-                                    "Use Fetch Reference Photos first."));
+        m_app.notices().muted(tr("None of these species has a reference photo yet: use Fetch Reference Photos "
+                                  "first."));
         return;
     }
 
@@ -7635,21 +7621,17 @@ void MainWindow::exportReferenceContactSheet()
     const bool ok = collection::writeContactSheet(path, entries, options, &error, &pages);
     QApplication::restoreOverrideCursor();
     if (!ok) {
-        QMessageBox::warning(this, dialogTitle, error);
+        m_app.notices().error(tr("Couldn't save the contact sheet: %1").arg(error));
         return;
     }
 
-    statusBar()->showMessage(
-        tr("Contact sheet saved — %n page(s): %1", nullptr, pages).arg(path), 8000);
-    QMessageBox done(QMessageBox::Information, dialogTitle,
-                     tr("Saved the contact sheet (%n page(s)) to:\n%1", nullptr, pages)
-                         .arg(QDir::toNativeSeparators(path)),
-                     QMessageBox::Close, this);
-    QPushButton *open = done.addButton(tr("Open PDF"), QMessageBox::AcceptRole);
-    done.setDefaultButton(open);
-    done.exec();
-    if (done.clickedButton() == open)
-        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    Notice saved;
+    saved.text = tr("Saved the contact sheet (%n page(s)) to %1.", nullptr, pages).arg(QDir::toNativeSeparators(path));
+    saved.actions = {{tr("Open PDF"), [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); }},
+                     {tr("Show Folder"),
+                      [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())); }}};
+    saved.timeoutMs = 15000;
+    m_app.notices().post(saved);
 }
 
 void MainWindow::exportReferenceTreePhotos()
@@ -7695,8 +7677,7 @@ void MainWindow::exportReferenceTreePhotos()
         m_app.settings().setExportCollectionFolder(destRoot);
     } else {
         if (!QDir().mkpath(destRoot)) {
-            QMessageBox::warning(this, tr("Export Photo Collection"),
-                                 tr("Could not create %1.").arg(destRoot));
+            m_app.notices().error(tr("Couldn't make the folder %1.").arg(QDir::toNativeSeparators(destRoot)));
             return;
         }
         m_app.settings().setExportDestFolder(destRoot);
