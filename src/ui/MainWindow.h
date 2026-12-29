@@ -9,6 +9,7 @@
 #include "libsync/PhotoSyncService.h"
 #include "settings/Settings.h"
 #include "sync/SyncService.h"
+#include "ui/ActionGate.h"
 #include "ui/ImageViewer.h"
 #include "ui/ServerBar.h"
 
@@ -232,6 +233,12 @@ private:
     void requestScan(std::function<void()> afterScan = {});
     void runQueuedScan();
     void setScanUiRunning(bool running);
+    // Greys out the actions that can't work now (no tree chosen, a scan
+    // running, no photos), with the reason in their tooltip. Run whenever
+    // what they need changes.
+    void updateActionAvailability();
+    // An action run from code when it can't work: a muted notice, not a pop-up.
+    void notReady(const QString &text);
     void onScanProgress(const scan::ScanProgress &progress);
     void onScanFinished(const scan::ScanSummary &summary);
     void updateEmptyState();
@@ -854,6 +861,11 @@ private:
     QAction *m_importChecklistAction = nullptr;
     QAction *m_importTreeAction = nullptr;
     QAction *m_importLightroomAction = nullptr;
+    QAction *m_exportTreeAction = nullptr;
+    QAction *m_contactSheetAction = nullptr;
+    QAction *m_fixRawAction = nullptr;
+    QAction *m_removeMissingAction = nullptr;
+    ActionGate m_gate;
     // Set while addTaxonToReferenceTree()'s fetchTaxon() call is in flight --
     // that call is async and non-modal (unlike the TaxonConfirmDialog that
     // precedes it), so this closes the window where Delete/Refresh/Prune

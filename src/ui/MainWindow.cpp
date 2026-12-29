@@ -468,7 +468,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
     auto &matcher = m_app.matchService();
     connect(&matcher, &match::MatchService::started, this,
             [this] {
-                m_matchAction->setEnabled(false);
+                m_gate.setBusy(m_matchAction, true);
                 statusBar()->showMessage(
                     m_matchingDownload           ? tr("Matching the downloaded iNaturalist photos…")
                     : m_groupMatchName.isEmpty() ? tr("Matching…")
@@ -492,7 +492,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
     connect(&matcher, &match::MatchService::finished, this,
             [this](match::MatchEngine::Stats s) {
                 endMatchProgress();   // before any Renamed Photos question
-                m_matchAction->setEnabled(true);
+                m_gate.setBusy(m_matchAction, false);
                 QTimer::singleShot(0, this, &MainWindow::updateUnmatchedHint);
                 m_model->reload();
                 m_taxonModel->reload();
@@ -556,7 +556,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
                 const bool wasNewTree = m_builderIsNewTree;
                 m_builderIsNewTree = false;
                 m_newTreeAction->setEnabled(true);
-                m_refreshTreeAction->setEnabled(true);
+                m_gate.setBusy(m_refreshTreeAction, false);
                 endTaskProgress();
                 if (!ok) {
                     statusBar()->showMessage(tr("Reference tree build failed: %1").arg(error),
@@ -598,7 +598,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
             });
     connect(m_infraFiller, &taxonomy::InfraspecificFiller::finished, this,
             [this](bool ok, const QString &error, int added) {
-                m_fetchInfraAction->setEnabled(true);
+                m_gate.setBusy(m_fetchInfraAction, false);
                 endTaskProgress();
                 if (!ok) {
                     statusBar()->showMessage(
@@ -676,7 +676,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
     connect(m_refPhotoFetcher, &taxonomy::ReferencePhotoFetcher::finished, this,
             [this](bool ok, const QString &error, int updated) {
                 if (m_fetchRefPhotosAction)
-                    m_fetchRefPhotosAction->setEnabled(true);
+                    m_gate.setBusy(m_fetchRefPhotosAction, false);
                 endTaskProgress();
                 if (!ok) {
                     statusBar()->showMessage(
@@ -715,7 +715,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
             });
     connect(&m_app.exportService(), &collection::ExportService::finished, this,
             [this](collection::ExportSummary s) {
-                m_exportTreePhotosAction->setEnabled(true);
+                m_gate.setBusy(m_exportTreePhotosAction, false);
                 m_exportCancelling = false;
                 endTaskProgress();
                 if (s.cancelled) {
@@ -766,7 +766,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
             });
     connect(m_checklistImporter, &checklist::ChecklistImporter::finished, this,
             [this](bool ok, const QString &error, int imported, int skipped, int unresolved) {
-                m_importChecklistAction->setEnabled(true);
+                m_gate.setBusy(m_importChecklistAction, false);
                 endTaskProgress();
                 if (!ok) {
                     statusBar()->showMessage(tr("Checklist import failed: %1").arg(error), 10000);
@@ -828,7 +828,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
             });
     connect(&lightroomImporter, &lightroom::LightroomImporter::finished, this,
             [this](lightroom::LightroomImportEngine::Stats stats) {
-                m_importLightroomAction->setEnabled(true);
+                m_gate.setBusy(m_importLightroomAction, false);
                 endTaskProgress();
                 if (!stats.ok()) {
                     statusBar()->showMessage(tr("Lightroom import failed: %1").arg(stats.error),
@@ -893,6 +893,17 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
                 action->setChecked(true);
         m_startViewChosen = true;
     }
+
+    // What the actions need: a tree, no scan running, photos. Re-checked as
+    // those change, so an action that can't work is grey and says why.
+    for (QAbstractItemModel *m : {static_cast<QAbstractItemModel *>(m_projectCombo->model()),
+                                  static_cast<QAbstractItemModel *>(m_model)}) {
+        connect(m, &QAbstractItemModel::rowsInserted, this, &MainWindow::updateActionAvailability);
+        connect(m, &QAbstractItemModel::rowsRemoved, this, &MainWindow::updateActionAvailability);
+        connect(m, &QAbstractItemModel::modelReset, this, &MainWindow::updateActionAvailability);
+    }
+    connect(m_projectCombo, &QComboBox::currentIndexChanged, this, &MainWindow::updateActionAvailability);
+    updateActionAvailability();
 
     // New to PhotoLife (no library or no tree yet): the Getting Started
     // guide opens by itself -- whatever the saved window layout says.
@@ -1208,7 +1219,8 @@ void MainWindow::buildLibraryMenu(QMenu *libraryMenu)
     m_cancelAction->setEnabled(false);
 
     libraryMenu->addSeparator();
-    advanced(libraryMenu->addAction(tr("Fix RAW Photo &Locations…"), this, &MainWindow::fixRawGeolocation));
+    m_fixRawAction = advanced(libraryMenu->addAction(tr("Fix RAW Photo &Locations…"), this,
+                                                     &MainWindow::fixRawGeolocation));
     libraryMenu->addAction(tr("Find &Duplicate Photos…"), this, [this] {
         if (!m_app.database().isOpen())
             return;
@@ -1230,8 +1242,9 @@ void MainWindow::buildLibraryMenu(QMenu *libraryMenu)
     });
     m_fetchLocalitiesAction = advanced(libraryMenu->addAction(tr("Fetch Photo &Localities"),
                                                               this, &MainWindow::fetchPhotoLocalities));
-    libraryMenu->addAction(tr("Remove Photos With &Missing Files…"),
-                           this, &MainWindow::removeMissingCaptures);
+    m_removeMissingAction = libraryMenu->addAction(tr("Remove Photos With &Missing Files…"),
+                                                   this, &MainWindow::removeMissingCaptures);
+    libraryMenu->setToolTipsVisible(true);   // the greyed-out actions say why
 }
 
 void MainWindow::buildReferenceTreeMenu(QMenu *treeMenu)
@@ -1245,7 +1258,8 @@ void MainWindow::buildReferenceTreeMenu(QMenu *treeMenu)
                                              this, &MainWindow::deleteReferenceTree);
     m_importTreeAction = advanced(treeMenu->addAction(tr("I&mport Reference Tree…"),
                                                       this, &MainWindow::importReferenceTree));
-    advanced(treeMenu->addAction(tr("E&xport Reference Tree…"), this, &MainWindow::exportReferenceTree));
+    m_exportTreeAction = advanced(treeMenu->addAction(tr("E&xport Reference Tree…"), this,
+                                                      &MainWindow::exportReferenceTree));
 
     treeMenu->addSeparator();
     m_refreshTreeAction = treeMenu->addAction(tr("Re&fresh Reference Tree"),
@@ -1281,8 +1295,8 @@ void MainWindow::buildReferenceTreeMenu(QMenu *treeMenu)
     treeMenu->addSeparator();
     m_exportTreePhotosAction = treeMenu->addAction(tr("&Export Photo Collection…"),
                                                    this, &MainWindow::exportReferenceTreePhotos);
-    treeMenu->addAction(tr("Export Reference Photo &Contact Sheet (PDF)…"), this,
-                        &MainWindow::exportReferenceContactSheet);
+    m_contactSheetAction = treeMenu->addAction(tr("Export Reference Photo &Contact Sheet (PDF)…"), this,
+                                               &MainWindow::exportReferenceContactSheet);
 }
 
 void MainWindow::buildViewMenu()
@@ -3700,8 +3714,7 @@ void MainWindow::refreshReferenceTree()
         return;
     const int pid = currentProjectId();
     if (pid <= 0) {
-        QMessageBox::information(this, tr("Refresh Reference Tree"),
-                                tr("Select a reference tree first."));
+        notReady(tr("Refresh Reference Tree needs a reference tree: choose one first."));
         return;
     }
     if (!ensureCatalogueReachable())
@@ -3735,7 +3748,7 @@ void MainWindow::refreshReferenceTree()
             request.confirmedPlaces << *place;
     }
 
-    m_refreshTreeAction->setEnabled(false);
+    m_gate.setBusy(m_refreshTreeAction, true);
     statusBar()->showMessage(tr("Refreshing reference tree…"));
     beginTaskProgress(tr("Refreshing Reference Tree"), [this] { m_builder->cancel(); });
     m_builder->start(request);
@@ -3749,8 +3762,7 @@ void MainWindow::addTaxonToReferenceTree()
         return;
     const int pid = currentProjectId();
     if (pid <= 0) {
-        QMessageBox::information(this, tr("Add Taxon to Reference Tree"),
-                                tr("Select a reference tree first."));
+        notReady(tr("Add Taxon needs a reference tree: choose one first."));
         return;
     }
     if (!ensureCatalogueReachable())
@@ -3776,19 +3788,19 @@ void MainWindow::addTaxonToTree(int pid, qint64 inatId, const QString &name)
     }
 
     m_addingTaxon = true;
-    m_addTaxonAction->setEnabled(false);
+    m_gate.setBusy(m_addTaxonAction, true);
     m_newTreeAction->setEnabled(false);
-    m_refreshTreeAction->setEnabled(false);
-    m_deleteTreeAction->setEnabled(false);
+    m_gate.setBusy(m_refreshTreeAction, true);
+    m_gate.setBusy(m_deleteTreeAction, true);
     statusBar()->showMessage(tr("Fetching \"%1\" from iNaturalist…").arg(name));
     beginTaskProgress(tr("Fetching \"%1\" from iNaturalist…").arg(name));
 
     m_app.inat().fetchTaxon(inatId, [this, pid, name](pl::net::Outcome<pl::net::TaxonDetail> out) {
         m_addingTaxon = false;
-        m_addTaxonAction->setEnabled(true);
+        m_gate.setBusy(m_addTaxonAction, false);
         m_newTreeAction->setEnabled(true);
-        m_refreshTreeAction->setEnabled(true);
-        m_deleteTreeAction->setEnabled(true);
+        m_gate.setBusy(m_refreshTreeAction, false);
+        m_gate.setBusy(m_deleteTreeAction, false);
         endTaskProgress();
 
         if (!out.ok()) {
@@ -3831,7 +3843,7 @@ void MainWindow::fillTreeSelectorMenu(QMenu *menu)
     menu->addAction(tr("&Rename…"), this, &MainWindow::renameReferenceTree);
     menu->addSeparator();
     menu->addAction(m_refreshTreeAction);
-    menu->addAction(tr("E&xport Reference Tree…"), this, &MainWindow::exportReferenceTree);
+    menu->addAction(m_exportTreeAction);
     menu->addSeparator();
     menu->addAction(m_deleteTreeAction);
 }
@@ -3875,8 +3887,7 @@ void MainWindow::deleteReferenceTree()
         return;
     const int pid = currentProjectId();
     if (pid <= 0) {
-        QMessageBox::information(this, tr("Delete Reference Tree"),
-                                tr("Select a reference tree first."));
+        notReady(tr("Choose the reference tree to delete first."));
         return;
     }
 
@@ -3914,8 +3925,7 @@ void MainWindow::startInfraspecificFetch(qint64 scopeInatId, const QString &scop
         return;
     const int pid = currentProjectId();
     if (pid <= 0) {
-        QMessageBox::information(this, tr("Fetch Subspecies/Varieties"),
-                                tr("Select a reference tree first."));
+        notReady(tr("Fetch Subspecies/Varieties needs a reference tree: choose one first."));
         return;
     }
     if (!ensureCatalogueReachable())
@@ -3948,7 +3958,7 @@ void MainWindow::startInfraspecificFetch(qint64 scopeInatId, const QString &scop
     if (reply != QMessageBox::Yes)
         return;
 
-    m_fetchInfraAction->setEnabled(false);
+    m_gate.setBusy(m_fetchInfraAction, true);
     statusBar()->showMessage(tr("Checking species for subspecies/varieties…"));
     beginTaskProgress(tr("Fetching Subspecies/Varieties"), [this] { m_infraFiller->cancel(); });
     m_infraFiller->start(pid, scopeInatId);
@@ -4156,8 +4166,7 @@ void MainWindow::importChecklist()
         return;
     const int pid = currentProjectId();
     if (pid <= 0) {
-        QMessageBox::information(this, tr("Import Checklist"),
-                                tr("Select or create a reference tree to import into first."));
+        notReady(tr("Choose or make a reference tree to import the checklist into first."));
         return;
     }
     if (!ensureCatalogueReachable())
@@ -4196,7 +4205,7 @@ void MainWindow::importChecklist()
     if (q.exec() && q.next() && !q.value(0).isNull())
         request.placeInatId = q.value(0).toLongLong();
 
-    m_importChecklistAction->setEnabled(false);
+    m_gate.setBusy(m_importChecklistAction, true);
     statusBar()->showMessage(tr("Importing %1 checklist rows…").arg(entries.size()));
     beginTaskProgress(tr("Importing Checklist"), [this] { m_checklistImporter->cancel(); });
     m_checklistImporter->start(request);
@@ -4206,8 +4215,7 @@ void MainWindow::exportReferenceTree()
 {
     const int pid = currentProjectId();
     if (pid <= 0) {
-        QMessageBox::information(this, tr("Export Reference Tree"),
-                                 tr("Select a reference tree to export first."));
+        notReady(tr("Choose the reference tree to export first."));
         return;
     }
     if (!ensureCatalogueReachable())
@@ -4315,8 +4323,7 @@ void MainWindow::importLightroom()
     if (m_app.lightroomImporter().isRunning())
         return;
     if (currentProjectId() <= 0) {
-        QMessageBox::information(this, tr("Import Lightroom Catalog"),
-                                tr("Select or create a reference tree first."));
+        notReady(tr("Import Lightroom Catalog needs a reference tree: choose or make one first."));
         return;
     }
     if (!ensureCatalogueReachable())
@@ -4328,7 +4335,7 @@ void MainWindow::importLightroom()
     if (path.isEmpty())
         return;
 
-    m_importLightroomAction->setEnabled(false);
+    m_gate.setBusy(m_importLightroomAction, true);
     statusBar()->showMessage(tr("Importing Lightroom catalog…"));
     beginTaskProgress(tr("Importing Lightroom Catalog"),
                       [this] { m_app.lightroomImporter().cancel(); });
@@ -4387,8 +4394,7 @@ void MainWindow::startMatch(bool everything)
     if (m_app.matchService().isRunning() || m_matchAfterScanPending)
         return;
     if (m_model->captureCount() == 0 && m_app.settings().watchedRoots().isEmpty()) {
-        QMessageBox::information(this, tr("Match Library"),
-                                tr("Add and scan a folder of photos first."));
+        notReady(tr("Match Library needs photos: add a folder with Library \u2192 Add Folder to Library\u2026"));
         return;
     }
     beginMatchProgress(everything ? tr("Re-match Everything") : tr("Match Library"));
@@ -4413,11 +4419,11 @@ void MainWindow::scanThenMatch(std::function<void()> startMatching)
         return;
     }
     m_matchAfterScanPending = true;
-    m_matchAction->setEnabled(false);
+    m_gate.setBusy(m_matchAction, true);
     statusBar()->showMessage(tr("Checking the library for changes before matching…"));
     requestScan([this, startMatching = std::move(startMatching)] {
         m_matchAfterScanPending = false;
-        m_matchAction->setEnabled(true);
+        m_gate.setBusy(m_matchAction, false);
         if (m_matchCancelled) {
             endMatchProgress();
             statusBar()->showMessage(tr("Matching cancelled."), 6000);
@@ -4805,10 +4811,13 @@ QListView *MainWindow::makeCaptureGrid(QAbstractItemModel *model)
         bool anyDated = false;
         for (const QModelIndex &s : sel)
             anyDated = anyDated || !s.data(model::CaptureListModel::CapturedOnRole).toString().isEmpty();
-        matchInat->setEnabled(anyDated);
-        matchInat->setToolTip(anyDated ? tr("Find your iNaturalist observation of these photos, by its "
-                                            "photo, and take its species and/or coordinates.")
-                                       : tr("Needs photos with a date taken, to find the observation by."));
+        const bool haveUser = !m_app.settings().inatUsername().isEmpty();
+        matchInat->setEnabled(anyDated && haveUser);
+        matchInat->setToolTip(!haveUser ? tr("Needs your iNaturalist username: iNaturalist Tools \u2192 "
+                                             "iNaturalist Account.")
+                              : anyDated ? tr("Find your iNaturalist observation of these photos, by its "
+                                              "photo, and take its species and/or coordinates.")
+                                         : tr("Needs photos with a date taken, to find the observation by."));
         connect(matchInat, &QAction::triggered, this, [this, grid] { matchWithInatObservation(grid); });
         QAction *upload = menu.addAction(tr("Upload to iNaturalist…"));
         upload->setToolTip(tr("Send these photos to your iNaturalist account as new observations, from "
@@ -5109,10 +5118,8 @@ void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, boo
     const QString title = tr("Match with iNat Observations");
     const QString username = m_app.settings().inatUsername();
     if (username.isEmpty()) {
-        QMessageBox::information(
-            this, title,
-            tr("Set up your iNaturalist username in the iNaturalist view "
-               "(iNaturalist Tools → iNaturalist Account) first."));
+        notReady(tr("%1 needs your iNaturalist username: set it in iNaturalist Tools \u2192 "
+                    "iNaturalist Account.").arg(title));
         return;
     }
     if (!ensureCanEdit())
@@ -5985,8 +5992,7 @@ void MainWindow::removeMissingCaptures()
     if (!ensureCanEdit())
         return;
     if (m_app.scanService().isRunning()) {
-        QMessageBox::information(this, tr("Remove Missing Photos"),
-                                tr("Wait for the current scan to finish first."));
+        notReady(tr("Remove Missing Photos waits for the scan under way to finish."));
         return;
     }
 
@@ -6104,8 +6110,7 @@ void MainWindow::fixRawGeolocation()
     if (!ensureCanEdit())
         return;
     if (m_app.scanService().isRunning()) {
-        QMessageBox::information(this, tr("Fix RAW Photo Locations"),
-                                 tr("Wait for the current scan to finish first."));
+        notReady(tr("Fix RAW Photo Locations waits for the scan under way to finish."));
         return;
     }
     if (QMessageBox::question(
@@ -7399,7 +7404,7 @@ void MainWindow::maybeFetchReferencePhotos()
         return;
 
     if (m_fetchRefPhotosAction)
-        m_fetchRefPhotosAction->setEnabled(false);
+        m_gate.setBusy(m_fetchRefPhotosAction, true);
     statusBar()->showMessage(tr("Fetching reference photos from iNaturalist…"));
     m_refPhotoFetcher->start(pid);
 }
@@ -7413,8 +7418,7 @@ void MainWindow::fetchReferencePhotos()
 
     const int pid = currentProjectId();
     if (pid <= 0) {
-        QMessageBox::information(this, tr("Fetch Reference Photos"),
-                                tr("Select a reference tree first."));
+        notReady(tr("Fetch Reference Photos needs a reference tree: choose one first."));
         return;
     }
     if (!ensureCatalogueReachable())
@@ -7429,7 +7433,7 @@ void MainWindow::fetchReferencePhotos()
 
     switchToTreeTab(m_refPhotoPage);
     if (m_fetchRefPhotosAction)
-        m_fetchRefPhotosAction->setEnabled(false);
+        m_gate.setBusy(m_fetchRefPhotosAction, true);
     statusBar()->showMessage(tr("Fetching reference photos from iNaturalist…"));
     beginTaskProgress(tr("Fetching Reference Photos"), [this] { m_refPhotoFetcher->cancel(); });
     m_refPhotoFetcher->start(pid);
@@ -7526,7 +7530,7 @@ void MainWindow::exportReferenceContactSheet()
 {
     const QString dialogTitle = tr("Export Contact Sheet");
     if (currentProjectId() <= 0) {
-        QMessageBox::information(this, dialogTitle, tr("Select a reference tree first."));
+        notReady(tr("Export Contact Sheet needs a reference tree: choose one first."));
         return;
     }
     if (!m_refPhotoModel || m_refPhotoModel->speciesCount() == 0) {
@@ -7655,8 +7659,7 @@ void MainWindow::exportReferenceTreePhotos()
 
     const int pid = currentProjectId();
     if (pid <= 0) {
-        QMessageBox::information(this, tr("Export Photo Collection"),
-                                tr("Select a reference tree first."));
+        notReady(tr("Export Photo Collection needs a reference tree: choose one first."));
         return;
     }
     if (!ensureCatalogueReachable())
@@ -7700,7 +7703,7 @@ void MainWindow::exportReferenceTreePhotos()
     }
 
     auto start = [this, pid, destRoot, options] {
-        m_exportTreePhotosAction->setEnabled(false);
+        m_gate.setBusy(m_exportTreePhotosAction, true);
         m_exportCancelling = false;
         statusBar()->showMessage(tr("Exporting photos…"));
         beginTaskProgress(tr("Exporting Photo Collection"), [this] {
@@ -7837,6 +7840,7 @@ void MainWindow::onInatImportFinished(bool ok, const QString &error, QList<inat:
     if (!roots.contains(clean)) {
         roots.append(clean);
         m_app.settings().setWatchedRoots(roots);
+        updateActionAvailability();
         m_app.libraryWatcher().setRoots(roots);
     }
     updateEmptyState();
@@ -8124,6 +8128,7 @@ void MainWindow::addFolderToLibrary(const QString &dir, std::function<void()> af
     }
     roots.append(clean);
     m_app.settings().setWatchedRoots(roots);
+    updateActionAvailability();
     m_app.libraryWatcher().setRoots(roots);
     updateEmptyState();
 
@@ -8236,8 +8241,7 @@ void MainWindow::startScan()
         return;
     const QStringList roots = m_app.settings().watchedRoots();
     if (roots.isEmpty()) {
-        QMessageBox::information(this, tr("Rescan Library"),
-                                tr("Add a folder to the library first."));
+        notReady(tr("Rescan Library needs a folder: add one with Library \u2192 Add Folder to Library\u2026"));
         return;
     }
     if (m_app.scanService().isRunning())
@@ -8348,9 +8352,37 @@ void MainWindow::setScanUiRunning(bool running)
 {
     m_addFolderAction->setEnabled(!running);
     m_manageFoldersAction->setEnabled(!running);
-    m_scanAction->setEnabled(!running);
+    m_gate.setBusy(m_scanAction, running);
     m_cancelAction->setEnabled(running);
     updateEmptyState();   // the empty card: "Scanning..." or not
+    updateActionAvailability();
+}
+
+void MainWindow::updateActionAvailability()
+{
+    ActionConditions now;
+    now.treeChosen = currentProjectId() > 0;
+    now.scanRunning = m_app.scanService().isRunning();
+    const bool hasFolder = !m_app.settings().watchedRoots().isEmpty();
+    now.hasLibrary = hasFolder || (m_model && m_model->captureCount() > 0);
+
+    const QString noTree = whyNot(Needs::Tree, now);
+    for (QAction *a : {m_deleteTreeAction, m_refreshTreeAction, m_addTaxonAction, m_fetchInfraAction,
+                       m_importChecklistAction, m_fetchRefPhotosAction, m_exportTreePhotosAction,
+                       m_importLightroomAction, m_exportTreeAction, m_contactSheetAction})
+        m_gate.require(a, noTree);
+    const QString scanning = whyNot(Needs::NoScan, now);
+    m_gate.require(m_fixRawAction, scanning);
+    m_gate.require(m_removeMissingAction, scanning);
+    m_gate.require(m_matchAction, whyNot(Needs::Library, now));
+    ActionConditions folders = now;
+    folders.hasLibrary = hasFolder;   // a rescan needs a folder to look in
+    m_gate.require(m_scanAction, whyNot(Needs::Library, folders));
+}
+
+void MainWindow::notReady(const QString &text)
+{
+    m_app.notices().muted(text, QStringLiteral("not-ready"));
 }
 
 void MainWindow::onScanProgress(const scan::ScanProgress &progress)

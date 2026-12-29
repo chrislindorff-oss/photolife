@@ -180,6 +180,7 @@ qt_add_library(photolife_core STATIC
     ui/RowDelegate.h        ui/RowDelegate.cpp
     ui/ExportResultDialog.h ui/ExportResultDialog.cpp
     ui/NoticeBar.h          ui/NoticeBar.cpp
+    ui/ActionGate.h         ui/ActionGate.cpp
     ui/NoticeDetailsDialog.h ui/NoticeDetailsDialog.cpp
     ui/MapView.h            ui/MapView.cpp
     ui/RegionMap.h          ui/RegionMap.cpp
