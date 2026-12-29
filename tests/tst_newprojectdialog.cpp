@@ -3,16 +3,19 @@
 // is shown, and what's built is exactly what was picked.
 
 #include "ui/NewProjectDialog.h"
+#include "ui/RegionMap.h"
 
 #include "FakeTransport.h"
 #include "net/HttpClient.h"
 #include "net/INatClient.h"
+#include "net/TileCache.h"
 #include "ui/ThemeManager.h"
 
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QToolButton>
 #include <QUrlQuery>
 #include <QtTest>
 
@@ -35,8 +38,9 @@ private:
         QListWidget *places = nullptr;
         QPushButton *build = nullptr;
         QLabel *size = nullptr;
+        RegionMap *map = nullptr;
 
-        explicit Fixture(bool fail = false)
+        explicit Fixture(bool fail = false, net::TileCache *tiles = nullptr)
         {
             auto fake = std::make_unique<FakeTransport>();
             transport = fake.get();
@@ -55,18 +59,53 @@ private:
                         {"id": 47218, "rank": "genus", "rank_level": 20, "name": "Orchis",
                          "is_active": true, "ancestry": "48460/47126/47217"}]})");
                 }
-                if (path.endsWith(QStringLiteral("/places/autocomplete")))
+                if (path.endsWith(QStringLiteral("/places/autocomplete"))) {
+                    if (q.startsWith(QStringLiteral("south")))
+                        return FakeTransport::ok(R"({"total_results": 1, "results": [
+                            {"id": 7331, "name": "South Australia", "display_name": "South Australia, AU",
+                             "admin_level": 10, "ancestor_place_ids": [97393, 6744, 7331],
+                             "bounding_box_geojson": {"type": "Polygon", "coordinates": [[[129.0, -38.1],
+                               [141.0, -38.1], [141.0, -26.0], [129.0, -26.0], [129.0, -38.1]]]}}]})");
                     return FakeTransport::ok(R"({"total_results": 1, "results": [
-                        {"id": 7330, "name": "Victoria", "display_name": "Victoria, AU", "admin_level": 10}]})");
-                if (path.endsWith(QStringLiteral("/observations/species_counts")))
-                    return FakeTransport::ok(R"({"total_results": 383, "page": 1, "per_page": 1, "results": []})");
+                        {"id": 7330, "name": "Victoria", "display_name": "Victoria, AU", "admin_level": 10,
+                         "ancestor_place_ids": [97393, 6744, 7330],
+                         "bounding_box_geojson": {"type": "Polygon", "coordinates": [[[140.9, -39.2],
+                           [150.0, -39.2], [150.0, -34.0], [140.9, -34.0], [140.9, -39.2]]]}}]})");
+                }
+                // A place's outline, asked for by id.
+                if (path.contains(QStringLiteral("/places/"))) {
+                    // Rough outlines: Victoria's south-east corner cut, South Australia's coast.
+                    const QString id = path.section(QLatin1Char('/'), -1);
+                    const char *ring = id == QStringLiteral("7331")
+                        ? "[[129.0, -31.7], [134.0, -32.5], [137.8, -35.9], [139.8, -37.6], [141.0, -38.1],"
+                          " [141.0, -26.0], [129.0, -26.0], [129.0, -31.7]]"
+                        : "[[141.0, -38.1], [144.0, -38.4], [146.4, -39.1], [150.0, -37.5], [148.2, -36.8],"
+                          " [146.0, -36.0], [144.0, -35.9], [141.0, -34.0], [141.0, -38.1]]";
+                    return FakeTransport::ok(QStringLiteral(R"({"total_results": 1, "results": [
+                        {"id": %1, "name": "x", "geometry_geojson": {"type": "Polygon", "coordinates": [%2]}}]})")
+                                                 .arg(id, QLatin1String(ring))
+                                                 .toUtf8());
+                }
+                if (path.endsWith(QStringLiteral("/observations/species_counts"))) {
+                    // Victoria 383, South Australia 300, both 512 (171 shared).
+                    const QString place = QUrlQuery(req.url).queryItemValue(QStringLiteral("place_id"));
+                    const int total = place == QStringLiteral("7330")        ? 383
+                                      : place == QStringLiteral("7331")      ? 300
+                                      : place == QStringLiteral("7330,7331") ? 512
+                                      : place == QStringLiteral("7331,7330") ? 512
+                                                                             : 9000;
+                    return FakeTransport::ok(
+                        QStringLiteral(R"({"total_results": %1, "page": 1, "per_page": 1, "results": []})")
+                            .arg(total)
+                            .toUtf8());
+                }
                 return FakeTransport::httpStatus(404);
             };
             http = std::make_unique<net::HttpClient>(std::move(fake), nullptr);
             http->setMinRequestIntervalMs(0);
             http->setMaxRetries(0);
             inat = std::make_unique<net::INatClient>(*http);
-            dialog = std::make_unique<NewProjectDialog>(*inat);
+            dialog = std::make_unique<NewProjectDialog>(*inat, nullptr, tiles);
             dialog->setLookupDelay(10);
             const QList<QLineEdit *> edits = dialog->findChildren<QLineEdit *>();
             for (QLineEdit *e : edits) {
@@ -86,7 +125,26 @@ private:
                 if (b->text() == QStringLiteral("Build"))
                     build = b;
             size = dialog->findChild<QLabel *>(QStringLiteral("newTreeSize"));
+            map = dialog->findChild<RegionMap *>();
             dialog->show();
+        }
+
+        void addRegion(const QString &typed)
+        {
+            QTest::keyClicks(place, typed);
+            QTRY_COMPARE(places->count(), 1);
+            QTest::keyClick(place, Qt::Key_Return);
+        }
+
+        QToolButton *removeButton(int row) const
+        {
+            QList<QToolButton *> buttons;
+            for (QToolButton *b : dialog->findChildren<QToolButton *>(QStringLiteral("newTreeRegionRemove")))
+                if (b->isVisible())
+                    buttons << b;
+            std::sort(buttons.begin(), buttons.end(),
+                      [](QToolButton *a, QToolButton *b) { return a->mapToGlobal(QPoint()).y() < b->mapToGlobal(QPoint()).y(); });
+            return buttons.value(row);
         }
 
         int requestsTo(const QString &pathEnd) const
@@ -112,6 +170,20 @@ private slots:
         taxonomy::Taxon caladenia;
         caladenia.name = QStringLiteral("Caladenia");
         QCOMPARE(NewProjectDialog::suggestedName(caladenia, victoria), QStringLiteral("Caladenia of Victoria"));
+
+        // Several regions.
+        taxonomy::Place sa;
+        sa.name = QStringLiteral("South Australia");
+        taxonomy::Place tas;
+        tas.name = QStringLiteral("Tasmania");
+        taxonomy::Place nsw;
+        nsw.name = QStringLiteral("New South Wales");
+        QCOMPARE(NewProjectDialog::suggestedName(orchids, QList<taxonomy::Place>{victoria, sa}),
+                 QStringLiteral("Orchids of Victoria and South Australia"));
+        QCOMPARE(NewProjectDialog::suggestedName(orchids, QList<taxonomy::Place>{victoria, sa, tas}),
+                 QStringLiteral("Orchids of Victoria, South Australia and Tasmania"));
+        QCOMPARE(NewProjectDialog::suggestedName(orchids, QList<taxonomy::Place>{victoria, sa, tas, nsw}),
+                 QStringLiteral("Orchids of Victoria and 3 other regions"));
     }
 
     // Typing waits, then lists the current matches; picking settles the group,
@@ -132,7 +204,7 @@ private slots:
         QTest::keyClick(f.taxon, Qt::Key_Return);   // the highlighted match
         QVERIFY(f.taxa->isHidden());
         QCOMPARE(f.name->text(), QStringLiteral("Orchids of the World"));
-        QTRY_VERIFY(f.size->text().contains(QStringLiteral("383")));
+        QTRY_VERIFY(f.size->text().contains(QStringLiteral("recorded worldwide")));
         QVERIFY(f.build->isEnabled());
 
         // A region typed but not picked: Build waits for the pick.
@@ -141,21 +213,101 @@ private slots:
         QTRY_COMPARE(f.places->count(), 1);
         QTest::keyClick(f.place, Qt::Key_Down);
         QTest::keyClick(f.places, Qt::Key_Return);
+        // Picked: in the list, and the field clear for another.
+        QVERIFY(f.place->text().isEmpty());
+        QVERIFY(f.places->isHidden());
+        QCOMPARE(f.dialog->regions().size(), 1);
         QCOMPARE(f.name->text(), QStringLiteral("Orchids of Victoria"));
         QTRY_VERIFY(f.size->text().contains(QStringLiteral("in Victoria")));
+        QCOMPARE(f.dialog->regionCounts(), QStringList{QStringLiteral("383 species")});
         QVERIFY(f.build->isEnabled());
 
         const taxonomy::ProjectBuilder::Request r = f.dialog->request();
         QCOMPARE(r.projectName, QStringLiteral("Orchids of Victoria"));
         QVERIFY(r.confirmedTaxon && r.confirmedTaxon->inatId == 47217);
         QVERIFY(r.confirmedPlace && r.confirmedPlace->inatId == 7330);
+        QCOMPARE(r.confirmedPlaces.size(), 1);
         QVERIFY(r.rank.isEmpty());
 
-        // Region cleared: worldwide again.
-        f.place->clear();
+        // Taken off the list: worldwide again.
+        QVERIFY(f.removeButton(0));
+        f.removeButton(0)->click();
         QCOMPARE(f.name->text(), QStringLiteral("Orchids of the World"));
         QVERIFY(!f.dialog->request().confirmedPlace);
+        QVERIFY(f.dialog->request().confirmedPlaces.isEmpty());
+        QTRY_VERIFY(f.size->text().contains(QStringLiteral("worldwide")));
         QVERIFY(f.build->isEnabled());
+    }
+
+    // Region after region: each adds what's new, the total counts each
+    // species once, the name and the map follow, and they come off again.
+    void severalRegions()
+    {
+        Fixture f;
+        QTest::keyClicks(f.taxon, QStringLiteral("orch"));
+        QTRY_COMPARE(f.taxa->count(), 2);
+        QTest::keyClick(f.taxon, Qt::Key_Return);
+
+        f.addRegion(QStringLiteral("vic"));
+        QTRY_VERIFY(f.size->text().contains(QStringLiteral("383")));
+        f.addRegion(QStringLiteral("south"));
+        QTRY_COMPARE(f.dialog->regionCounts(),
+                     (QStringList{QStringLiteral("383 species"), QStringLiteral("+129 new")}));
+        QTRY_VERIFY(f.size->text().contains(QStringLiteral("512")));
+        QVERIFY(f.size->text().contains(QStringLiteral("Victoria and South Australia")));
+        QCOMPARE(f.name->text(), QStringLiteral("Orchids of Victoria and South Australia"));
+
+        const taxonomy::ProjectBuilder::Request r = f.dialog->request();
+        QCOMPARE(r.confirmedPlaces.size(), 2);
+        QCOMPARE(r.confirmedPlaces.at(0).inatId, qint64(7330));
+        QCOMPARE(r.confirmedPlaces.at(1).inatId, qint64(7331));
+        QCOMPARE(r.confirmedPlace->inatId, qint64(7330));
+        QCOMPARE(r.projectName, QStringLiteral("Orchids of Victoria and South Australia"));
+
+        // The map shows both, with their outlines once fetched.
+        QVERIFY(f.map && f.map->isVisible());
+        QCOMPARE(f.map->regions().size(), 2);
+        QVERIFY(!f.map->preview());
+        QTRY_VERIFY(f.map->regions().at(0).shape && f.map->regions().at(1).shape);
+        // The outline goes with the region to the build.
+        QVERIFY(!f.dialog->request().confirmedPlaces.at(1).geometryGeoJson.isEmpty());
+
+        // The same region again: said, not added.
+        f.addRegion(QStringLiteral("vic"));
+        QCOMPARE(f.dialog->regions().size(), 2);
+        auto *note = f.dialog->findChildren<QLabel *>(QStringLiteral("newTreeNote")).value(1);
+        QVERIFY(note && note->text().contains(QStringLiteral("already")));
+
+        // Victoria off: South Australia alone, counted afresh.
+        f.removeButton(0)->click();
+        QCOMPARE(f.dialog->regions().size(), 1);
+        QCOMPARE(f.name->text(), QStringLiteral("Orchids of South Australia"));
+        QTRY_COMPARE(f.dialog->regionCounts(), QStringList{QStringLiteral("300 species")});
+        QTRY_VERIFY(f.size->text().contains(QStringLiteral("300")));
+
+        // Backspace in the empty field takes the last one off.
+        f.place->setFocus();
+        QTest::keyClick(f.place, Qt::Key_Backspace);
+        QVERIFY(f.dialog->regions().isEmpty());
+        QVERIFY(f.map->isEmpty());   // the world again
+        QTRY_VERIFY(f.size->text().contains(QStringLiteral("worldwide")));
+    }
+
+    // A suggestion under the cursor shows on the map, dashed, before it's picked.
+    void theMapPreviewsASuggestion()
+    {
+        Fixture f;
+        QVERIFY(f.map->isVisible());   // the world, beside the fields
+        QVERIFY(f.map->isEmpty());
+        QTest::keyClicks(f.place, QStringLiteral("vic"));
+        QTRY_COMPARE(f.places->count(), 1);
+        QVERIFY(f.map->preview());
+        QCOMPARE(f.map->preview()->id, qint64(7330));
+        QVERIFY(f.map->preview()->box);   // its outline follows
+        QTRY_VERIFY(f.map->preview() && f.map->preview()->shape);
+        QVERIFY(f.map->zoom() > 3);   // zoomed to it, not the world
+        f.place->clear();
+        QTRY_VERIFY(f.map->isEmpty());
     }
 
     // A name typed by hand stays; emptied, it's filled in again.
@@ -215,7 +367,8 @@ private slots:
         QVERIFY(!f.build->isEnabled());
     }
     // Pictures for checking by eye: SHOT_OUT=dir. Light, dark, and dark compact
-    // at 125%, while matches show and once both are picked.
+    // at 125%, while matches show and once both are picked. SHOT_TILES=dir
+    // draws OpenStreetMap's tiles under the regions (downloaded into dir).
     void screenshots()
     {
         const QString out = qEnvironmentVariable("SHOT_OUT");
@@ -230,17 +383,26 @@ private slots:
             p.density = look.density;
             p.fontScale = look.scale;
             ThemeManager::instance().apply(*qApp, p);
-            Fixture f;
+            std::unique_ptr<net::TileCache> tiles;
+            if (const QString dir = qEnvironmentVariable("SHOT_TILES"); !dir.isEmpty())
+                tiles = std::make_unique<net::TileCache>(dir, QByteArray("PhotoLife-tests"));
+            Fixture f(false, tiles.get());
             QTest::keyClicks(f.taxon, QStringLiteral("orch"));
             QTRY_COMPARE(f.taxa->count(), 2);
             QTest::qWait(50);
             f.dialog->grab().save(QStringLiteral("%1/newtree-%2-typing.png").arg(out, QLatin1String(look.name)));
             QTest::keyClick(f.taxon, Qt::Key_Return);
-            QTest::keyClicks(f.place, QStringLiteral("vic"));
-            QTRY_COMPARE(f.places->count(), 1);
-            QTest::keyClick(f.place, Qt::Key_Return);
+            f.addRegion(QStringLiteral("vic"));
             QTRY_VERIFY(f.size->text().contains(QStringLiteral("in Victoria")));
             QTest::qWait(50);
+            f.dialog->grab().save(QStringLiteral("%1/newtree-%2-one.png").arg(out, QLatin1String(look.name)));
+            QTest::keyClicks(f.place, QStringLiteral("south"));
+            QTRY_COMPARE(f.places->count(), 1);
+            QTest::qWait(50);
+            f.dialog->grab().save(QStringLiteral("%1/newtree-%2-adding.png").arg(out, QLatin1String(look.name)));
+            QTest::keyClick(f.place, Qt::Key_Return);
+            QTRY_VERIFY(f.size->text().contains(QStringLiteral("512")));
+            QTest::qWait(tiles ? 4000 : 50);
             f.dialog->grab().save(QStringLiteral("%1/newtree-%2-picked.png").arg(out, QLatin1String(look.name)));
         }
     }

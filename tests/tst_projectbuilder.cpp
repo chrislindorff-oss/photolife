@@ -78,6 +78,7 @@ private slots:
     void speciesListErrorFailsTheBuild();
     void cancellationStopsTheBuild();
     void usesConfirmedMatchesWithoutSearching();
+    void severalRegionsListTheSpeciesOfAll();
     void largeSpeciesListChecksInWithTheUser();
     void refreshSkipsPrunedTaxaAndTheirNewChildren();
     void resumeAfterInterruptionCompletesWithoutDroppingAPage();
@@ -247,6 +248,67 @@ void TestProjectBuilder::usesConfirmedMatchesWithoutSearching()
     QVERIFY(projectId > 0);
     QCOMPARE(m_store->taxonCount(), 7);
     QVERIFY(m_store->placeByInatId(6744).has_value());
+}
+
+// Several regions: one species list for all of them (place_id=a,b), the
+// first stored as the tree's place, every one in project_place; a refresh
+// for other regions doesn't resume the earlier build's checkpoint.
+void TestProjectBuilder::severalRegionsListTheSpeciesOfAll()
+{
+    QStringList placeParams;
+    wire([&placeParams](const Transport::Request &req, int) -> Transport::Reply {
+        if (req.url.path().contains(QLatin1String("/observations/species_counts")))
+            placeParams << QUrlQuery(req.url).queryItemValue(QStringLiteral("place_id"));
+        if (req.url.path().endsWith(QLatin1String("/places/autocomplete")))
+            return FakeTransport::httpStatus(500);   // confirmed: no search
+        return route(req);
+    });
+    Place vic;
+    vic.inatId = 7330;
+    vic.name = QStringLiteral("Victoria");
+    Place sa;
+    sa.inatId = 7331;
+    sa.name = QStringLiteral("South Australia");
+    sa.geometryGeoJson = QStringLiteral(R"({"type":"Polygon","coordinates":[[[129,-38],[141,-38],[141,-26],[129,-26],[129,-38]]]})");
+
+    ProjectBuilder::Request r = request();
+    r.projectName = QStringLiteral("Orchids of Victoria and South Australia");
+    r.confirmedPlace = vic;
+    r.confirmedPlaces = {vic, sa, vic};   // a repeat is dropped
+
+    QSignalSpy spy(m_builder.get(), &ProjectBuilder::finished);
+    m_builder->start(r);
+    QVERIFY(spy.wait(5000));
+    QCOMPARE(spy.at(0).at(0).toBool(), true);
+    const int projectId = spy.at(0).at(2).toInt();
+
+    QCOMPARE(placeParams, QStringList{QStringLiteral("7330,7331")});
+    QCOMPARE(m_store->projectPlaceInatId(projectId), std::optional<qint64>(7330));
+    QCOMPARE(m_store->projectPlaceInatIds(projectId), (QList<qint64>{7330, 7331}));
+    QCOMPARE(m_store->projectTaxonInatIds(projectId).size(), 7);
+    // The regions are stored, the outline the dialog fetched with them.
+    QVERIFY(m_store->placeByInatId(7331) && !m_store->placeByInatId(7331)->geometryGeoJson.isEmpty());
+    QCOMPARE(m_store->projectLocalityShapes(projectId).size(), 1);
+
+    // A checkpoint from that build; a rebuild for Victoria alone starts afresh.
+    BuildCheckpoint cp;
+    cp.rootTaxonInatId = 47217;
+    cp.placeInatId = 7330;
+    cp.perPage = 200;
+    cp.nextPage = 50;
+    cp.speciesSeen = 9800;
+    cp.speciesTotal = 10000;
+    QVERIFY(m_store->saveBuildCheckpoint(projectId, cp));
+    placeParams.clear();
+    ProjectBuilder::Request one = r;
+    one.confirmedPlaces = {vic};
+    QSignalSpy spy2(m_builder.get(), &ProjectBuilder::finished);
+    m_builder->start(one);
+    QVERIFY(spy2.wait(5000));
+    QCOMPARE(spy2.at(0).at(0).toBool(), true);
+    QCOMPARE(placeParams, QStringList{QStringLiteral("7330")});
+    QCOMPARE(m_store->projectTaxonInatIds(projectId).size(), 7);   // from page 1, not 49
+    QCOMPARE(m_store->projectPlaceInatIds(projectId), QList<qint64>{7330});
 }
 
 void TestProjectBuilder::largeSpeciesListChecksInWithTheUser()

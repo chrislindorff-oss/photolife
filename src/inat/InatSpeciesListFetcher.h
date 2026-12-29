@@ -31,7 +31,7 @@ public:
     {
         QString userLogin;
         qint64 taxonId = 0;    // limit to this group (0 = every taxon)
-        qint64 placeId = 0;    // limit to this place (0 = worldwide)
+        net::PlaceFilter places;   // limit to these places (none = worldwide)
         net::ObservationQuality quality = net::ObservationQuality::Any;
         QList<qint64> treeLeafIds;
     };

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "net/INatClient.h"
 #include "taxonomy/TaxonomyTypes.h"
 
 #include <QDate>
@@ -66,13 +67,13 @@ public:
     // `placeId` restricts the search to that iNaturalist place (0 = worldwide)
     // -- normally the active reference tree's own locality, so results match
     // both its taxa and its geographic scope, not just the species list.
-    void start(const QString &userLogin, const QList<qint64> &taxonIds, qint64 placeId = 0);
+    void start(const QString &userLogin, const QList<qint64> &taxonIds, const net::PlaceFilter &places = {});
 
     // Every one of the user's observations with photos (optionally within
     // `placeId`, and/or at or below taxon `taxonId`), not limited to any
     // reference tree's taxa. progress() then reports observations fetched so
     // far against the API's total.
-    void startAll(const QString &userLogin, qint64 placeId = 0, qint64 taxonId = 0);
+    void startAll(const QString &userLogin, const net::PlaceFilter &places = {}, qint64 taxonId = 0);
     void cancel() { m_cancelled = true; }
     bool isRunning() const { return m_running; }
 
@@ -98,7 +99,7 @@ private:
     void fetchNextBatch();
     void fetchPage();
     void fetchAllPage();
-    void begin(const QString &userLogin, qint64 placeId);
+    void begin(const QString &userLogin, const net::PlaceFilter &places);
     bool checkCancelled();
     void fail(const QString &error);
     void succeed();
@@ -111,7 +112,7 @@ private:
     bool m_running = false;
     bool m_cancelled = false;
     QString m_userLogin;
-    qint64 m_placeId = 0;
+    net::PlaceFilter m_places;
     qint64 m_allTaxonId = 0;   // startAll()'s taxon limit (0 = none)
     QList<QList<qint64>> m_batches;
     int m_batchIndex = 0;

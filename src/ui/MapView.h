@@ -57,6 +57,9 @@ public:
     // box stands in without it. Enables/disables that button accordingly,
     // un-toggling it if it was on and the locality just disappeared.
     void setActiveLocality(std::optional<geo::GeoBox> box, std::optional<geo::GeoShape> shape);
+    // A tree with several regions: an outline each (a pin is in the locality
+    // when it's in any of them), `box` around them all.
+    void setActiveLocality(std::optional<geo::GeoBox> box, const QList<geo::GeoShape> &shapes);
 
     // Whether the locality's outline is drawn (View > Show Tree Locality on Map).
     void setShowLocality(bool show);
@@ -141,9 +144,9 @@ private:
     QList<geo::Pin> m_pins;
     QList<geo::Cluster> m_clusters;
     std::optional<geo::GeoBox> m_locality;
-    std::optional<geo::GeoShape> m_localityShape;
+    QList<geo::GeoShape> m_localityShapes;   // one per region
     bool m_showLocality = true;
-    QPainterPath m_localityPath;       // the outline in world pixels at m_localityPathZoom
+    QList<QPainterPath> m_localityPaths;   // the outlines in world pixels at m_localityPathZoom
     int m_localityPathZoom = -1;       // -1: not built for the current shape
 
     double m_centerLon = 0.0;

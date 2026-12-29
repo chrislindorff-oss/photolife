@@ -18,7 +18,7 @@ void InfraspecificFiller::start(int projectId, qint64 scopeInatId)
     m_running = true;
     m_cancelled = false;
     m_projectId = projectId;
-    m_placeId = m_store.projectPlaceInatId(projectId).value_or(0);
+    m_placeIds = m_store.projectPlaceInatIds(projectId);
     m_index = 0;
     m_added = 0;
     m_currentSpecies = 0;
@@ -95,12 +95,12 @@ void InfraspecificFiller::checkNextCandidate()
     };
 
     // No place filter: the whole world is "in region", so take every child.
-    if (m_placeId <= 0) {
+    if (m_placeIds.isEmpty()) {
         accept();
         return;
     }
 
-    m_inat.observationCount(child.inatId, m_placeId,
+    m_inat.observationCount(child.inatId, m_placeIds,
                             [this, accept, skip](pl::net::Outcome<int> out) {
         if (checkCancelled())
             return;

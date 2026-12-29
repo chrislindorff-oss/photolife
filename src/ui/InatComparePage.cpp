@@ -385,9 +385,8 @@ void InatComparePage::compare()
     inat::InatSpeciesListFetcher::Request request;
     request.userLogin = observer;
     request.taxonId = groupId;
-    request.placeId = m_restrictToLocality->isEnabled() && m_restrictToLocality->isChecked()
-                          ? m_app.taxonomyStore().projectPlaceInatId(pid).value_or(0)
-                          : 0;
+    if (m_restrictToLocality->isEnabled() && m_restrictToLocality->isChecked())
+        request.places = m_app.taxonomyStore().projectPlaceInatIds(pid);   // every region of the tree
     request.quality = net::ObservationQuality(m_qualityCombo->currentData().toInt());
     request.treeLeafIds = treeLeaves.values();
     m_pendingTreeLeaves = request.treeLeafIds;

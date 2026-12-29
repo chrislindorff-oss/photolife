@@ -257,8 +257,9 @@ void MapView::rebuildPins()
 
 bool MapView::inLocality(double lon, double lat) const
 {
-    if (m_localityShape)
-        return geo::shapeContains(*m_localityShape, lon, lat);
+    if (!m_localityShapes.isEmpty())
+        return std::any_of(m_localityShapes.cbegin(), m_localityShapes.cend(),
+                           [lon, lat](const geo::GeoShape &s) { return geo::shapeContains(s, lon, lat); });
     return m_locality && geo::boxContains(*m_locality, lon, lat);
 }
 
@@ -280,8 +281,13 @@ void MapView::setSatellite(bool satellite)
 void MapView::setActiveLocality(std::optional<geo::GeoBox> box,
                                 std::optional<geo::GeoShape> shape)
 {
+    setActiveLocality(box, shape ? QList<geo::GeoShape>{std::move(*shape)} : QList<geo::GeoShape>{});
+}
+
+void MapView::setActiveLocality(std::optional<geo::GeoBox> box, const QList<geo::GeoShape> &shapes)
+{
     m_locality = box;
-    m_localityShape = std::move(shape);
+    m_localityShapes = shapes;
     m_localityPathZoom = -1;
     m_localityButton->setEnabled(box.has_value());
     if (!box && m_localityButton->isChecked()) {
@@ -492,18 +498,22 @@ void MapView::paintEvent(QPaintEvent *)
 // the pins. Built in world pixels once per zoom level, then just shifted.
 void MapView::paintLocality(QPainter &painter, QPointF origin)
 {
-    if (!m_showLocality || !m_localityShape)
+    if (!m_showLocality || m_localityShapes.isEmpty())
         return;
     if (m_localityPathZoom != m_zoom) {
-        m_localityPath = QPainterPath();
-        m_localityPath.setFillRule(Qt::OddEvenFill);   // holes stay holes
-        for (const QList<QPointF> &ring : m_localityShape->rings) {
-            QPolygonF poly;
-            poly.reserve(ring.size());
-            for (const QPointF &p : ring)
-                poly << geo::lonLatToWorldPixel(p.x(), p.y(), m_zoom);
-            m_localityPath.addPolygon(poly);
-            m_localityPath.closeSubpath();
+        m_localityPaths.clear();
+        for (const geo::GeoShape &shape : std::as_const(m_localityShapes)) {
+            QPainterPath path;
+            path.setFillRule(Qt::OddEvenFill);   // holes stay holes
+            for (const QList<QPointF> &ring : shape.rings) {
+                QPolygonF poly;
+                poly.reserve(ring.size());
+                for (const QPointF &p : ring)
+                    poly << geo::lonLatToWorldPixel(p.x(), p.y(), m_zoom);
+                path.addPolygon(poly);
+                path.closeSubpath();
+            }
+            m_localityPaths << path;
         }
         m_localityPathZoom = m_zoom;
     }
@@ -511,7 +521,8 @@ void MapView::paintLocality(QPainter &painter, QPointF origin)
     painter.translate(-origin);
     painter.setPen(QPen(QColor(0x7b, 0x1f, 0xa2, 210), 2.0));
     painter.setBrush(QColor(0x7b, 0x1f, 0xa2, 28));
-    painter.drawPath(m_localityPath);
+    for (const QPainterPath &path : std::as_const(m_localityPaths))
+        painter.drawPath(path);
     painter.restore();
 }
 

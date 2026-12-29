@@ -90,22 +90,22 @@ QSet<qint64> InatObservationFetcher::alreadyDownloadedPhotoIds(const taxonomy::O
     return ids;
 }
 
-void InatObservationFetcher::begin(const QString &userLogin, qint64 placeId)
+void InatObservationFetcher::begin(const QString &userLogin, const net::PlaceFilter &places)
 {
     m_running = true;
     m_cancelled = false;
     m_userLogin = userLogin;
-    m_placeId = placeId;
+    m_places = places;
     m_batchIndex = 0;
     m_candidates.clear();
     m_batches.clear();
 }
 
-void InatObservationFetcher::startAll(const QString &userLogin, qint64 placeId, qint64 taxonId)
+void InatObservationFetcher::startAll(const QString &userLogin, const net::PlaceFilter &places, qint64 taxonId)
 {
     if (m_running)
         return;
-    begin(userLogin, placeId);
+    begin(userLogin, places);
     m_allTaxonId = taxonId;
     m_idAbove = 0;
     m_allTotal = 0;
@@ -120,7 +120,7 @@ void InatObservationFetcher::fetchAllPage()
         return;
 
     m_inat.fetchAllObservations(
-        m_userLogin, m_placeId, m_allTaxonId, m_idAbove, [this, self = QPointer<InatObservationFetcher>(this)](net::Outcome<net::ObservationPage> out) {
+        m_userLogin, m_places, m_allTaxonId, m_idAbove, [this, self = QPointer<InatObservationFetcher>(this)](net::Outcome<net::ObservationPage> out) {
             if (!self)
                 return;   // gone while the request was out
             if (checkCancelled())
@@ -145,11 +145,11 @@ void InatObservationFetcher::fetchAllPage()
 }
 
 void InatObservationFetcher::start(const QString &userLogin, const QList<qint64> &taxonIds,
-                                   qint64 placeId)
+                                   const net::PlaceFilter &places)
 {
     if (m_running)
         return;
-    begin(userLogin, placeId);
+    begin(userLogin, places);
 
     for (int i = 0; i < taxonIds.size(); i += kBatchSize)
         m_batches.append(taxonIds.mid(i, kBatchSize));
@@ -189,7 +189,7 @@ void InatObservationFetcher::fetchPage()
         return;
 
     m_inat.fetchObservations(
-        m_userLogin, m_batches.at(m_batchIndex), m_placeId, QDate(), QDate(), m_page,
+        m_userLogin, m_batches.at(m_batchIndex), m_places, QDate(), QDate(), m_page,
         [this, self = QPointer<InatObservationFetcher>(this)](net::Outcome<net::ObservationPage> out) {
             if (!self)
                 return;   // gone while the request was out

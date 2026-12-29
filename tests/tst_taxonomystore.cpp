@@ -92,6 +92,7 @@ private slots:
     void taxaByInatIdsReturnsCachedAndSkipsUnknown();
     void projectMembershipAndTree();
     void projectLocalityBoxResolvesFromPlace();
+    void severalRegionsMakeOneLocality();
     void taxonPhotoPersistsAndSurvivesPhotolessUpsert();
     void projectLeafPhotosListAndMissing();
     void deleteProjectRemovesItAndItsMembership();
@@ -517,6 +518,56 @@ void TestTaxonomyStore::projectMembershipAndTree()
     });
     QVERIFY(hybridIt != tree.end());
     QVERIFY(hybridIt->isLeafRank);   // genushybrid is a leaf, same as hybrid/subspecies/variety
+}
+
+// A tree with several regions: all of them, in order; the box around them
+// all; an outline each; and their outlines and ancestry are fetched too.
+void TestTaxonomyStore::severalRegionsMakeOneLocality()
+{
+    Place vic;
+    vic.inatId = 7330;
+    vic.name = QStringLiteral("Victoria");
+    vic.bboxSwLat = -39.2;
+    vic.bboxSwLng = 140.9;
+    vic.bboxNeLat = -34.0;
+    vic.bboxNeLng = 150.0;
+    vic.geometryGeoJson = QStringLiteral(R"({"type":"Polygon","coordinates":[[[141,-38],[149,-38],[149,-35],[141,-35],[141,-38]]]})");
+    Place sa;
+    sa.inatId = 7331;
+    sa.name = QStringLiteral("South Australia");
+    sa.bboxSwLat = -38.1;
+    sa.bboxSwLng = 129.0;
+    sa.bboxNeLat = -26.0;
+    sa.bboxNeLng = 141.0;
+    QVERIFY(m_store->upsertPlace(vic));
+    QVERIFY(m_store->upsertPlace(sa));
+
+    const int pid = m_store->ensureProject(QStringLiteral("Two regions"), std::nullopt, 7330, QStringLiteral("inat"));
+    QVERIFY(pid > 0);
+    // One region, no rows: the tree's place alone.
+    QCOMPARE(m_store->projectPlaceInatIds(pid), QList<qint64>{7330});
+    QVERIFY(m_store->setProjectPlaces(pid, {7330, 7331}));
+    QCOMPARE(m_store->projectPlaceInatIds(pid), (QList<qint64>{7330, 7331}));
+
+    const auto box = m_store->projectLocalityBox(pid);
+    QVERIFY(box);
+    QCOMPARE(box->swLat, -39.2);
+    QCOMPARE(box->swLng, 129.0);
+    QCOMPARE(box->neLat, -26.0);
+    QCOMPARE(box->neLng, 150.0);
+    // Only Victoria's outline is known yet; South Australia's is to fetch.
+    QCOMPARE(m_store->projectLocalityShapes(pid).size(), 1);
+    QVERIFY(m_store->projectPlacesMissingGeometry().contains(7331));
+
+    // Rebuilt another way with one place: the old rows are stale.
+    m_store->ensureProject(QStringLiteral("Two regions"), std::nullopt, 7331, QStringLiteral("inat"));
+    QCOMPARE(m_store->projectPlaceInatIds(pid), QList<qint64>{7331});
+
+    // Gone with the tree.
+    QVERIFY(m_store->deleteProject(pid));
+    QSqlQuery q(QSqlDatabase::database(m_db->connectionName(), false));
+    QVERIFY(q.exec(QStringLiteral("SELECT COUNT(*) FROM project_place")) && q.next());
+    QCOMPARE(q.value(0).toInt(), 0);
 }
 
 void TestTaxonomyStore::projectLocalityBoxResolvesFromPlace()

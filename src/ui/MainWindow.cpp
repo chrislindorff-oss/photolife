@@ -2662,7 +2662,7 @@ void MainWindow::refreshCoverageNow()
     if (m_mapView)
         m_mapView->setActiveLocality(
             pid > 0 ? m_app.taxonomyStore().projectLocalityBox(pid) : std::nullopt,
-            pid > 0 ? m_app.taxonomyStore().projectLocalityShape(pid) : std::nullopt);
+            pid > 0 ? m_app.taxonomyStore().projectLocalityShapes(pid) : QList<geo::GeoShape>{});
     lap("locality");
     reloadUntreedTaxa();
     lap("untreed");
@@ -3614,8 +3614,11 @@ void MainWindow::refreshReferenceTree()
     const qint64 rootId = q.value(4).toLongLong();
     if (const auto root = m_app.taxonomyStore().taxaByInatIds({rootId}); root.contains(rootId))
         request.confirmedTaxon = root.value(rootId);
-    if (!q.value(5).isNull())
-        request.confirmedPlace = m_app.taxonomyStore().placeByInatId(q.value(5).toLongLong());
+    // Every region it was built for.
+    for (qint64 placeId : m_app.taxonomyStore().projectPlaceInatIds(pid)) {
+        if (const auto place = m_app.taxonomyStore().placeByInatId(placeId))
+            request.confirmedPlaces << *place;
+    }
 
     m_refreshTreeAction->setEnabled(false);
     statusBar()->showMessage(tr("Refreshing reference tree…"));
@@ -4413,7 +4416,7 @@ void MainWindow::newReferenceTree()
 
     // The group and region are picked from iNaturalist's own matches in the
     // dialog, so they arrive confirmed: nothing more to ask.
-    NewProjectDialog dialog(m_app.inat(), this);
+    NewProjectDialog dialog(m_app.inat(), this, &m_app.tileCache());
     if (dialog.exec() != QDialog::Accepted)
         return;
     const taxonomy::ProjectBuilder::Request request = dialog.request();

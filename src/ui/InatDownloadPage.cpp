@@ -526,9 +526,9 @@ void InatDownloadPage::search()
     // observations of it from anywhere in the world. Trees built without a
     // place (e.g. from a checklist with no region) simply search worldwide
     // either way; the checkbox lets the user opt out of the restriction too.
-    const qint64 placeId = m_restrictToLocality->isChecked() && pid > 0
-                               ? m_app.taxonomyStore().projectPlaceInatId(pid).value_or(0)
-                               : 0;
+    const net::PlaceFilter places = m_restrictToLocality->isChecked() && pid > 0
+                                        ? net::PlaceFilter(m_app.taxonomyStore().projectPlaceInatIds(pid))
+                                        : net::PlaceFilter();
 
     // A name filter typed for the previous results would otherwise silently
     // hide some or all of the new ones.
@@ -540,13 +540,13 @@ void InatDownloadPage::search()
     m_searched = true;
     m_candidates.clear();
     m_model->setCandidates({});
-    runStrip()->start(placeId > 0 ? tr("Searching…") : tr("Searching — results aren't restricted by location…"));
+    runStrip()->start(!places.isEmpty() ? tr("Searching…") : tr("Searching — results aren't restricted by location…"));
     updateCard();
     emit statusMessage(tr("Searching iNaturalist for %1's observations…").arg(username), 0);
     if (allObservations)
-        m_fetcher->startAll(username, placeId, m_taxonLimit->taxonId());
+        m_fetcher->startAll(username, places, m_taxonLimit->taxonId());
     else
-        m_fetcher->start(username, leafTaxonIds, placeId);
+        m_fetcher->start(username, leafTaxonIds, places);
 }
 
 void InatDownloadPage::onSearchFinished(bool ok, const QString &error,

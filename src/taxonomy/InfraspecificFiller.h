@@ -62,7 +62,7 @@ private:
     bool m_running = false;
     bool m_cancelled = false;
     int m_projectId = -1;
-    qint64 m_placeId = 0;   // 0 = no place filter (worldwide tree)
+    QList<qint64> m_placeIds;   // the tree's regions; empty = no place filter (worldwide tree)
 
     QList<qint64> m_pending;   // species inat ids still to check
     int m_index = 0;

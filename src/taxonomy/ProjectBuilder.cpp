@@ -45,6 +45,7 @@ void ProjectBuilder::start(const Request &request)
     m_running = true;
     m_cancelled = false;
     m_placeId = 0;
+    m_placeIds.clear();
     m_rootTaxonId = 0;
     m_projectId = -1;
     m_startPage = 1;
@@ -83,9 +84,21 @@ bool ProjectBuilder::checkCancelled()
 
 void ProjectBuilder::resolvePlace()
 {
+    if (!m_request.confirmedPlaces.isEmpty()) {
+        for (const Place &p : std::as_const(m_request.confirmedPlaces)) {
+            if (p.inatId <= 0 || m_placeIds.contains(p.inatId))
+                continue;
+            m_store.upsertPlace(p);
+            m_placeIds.append(p.inatId);
+        }
+        m_placeId = m_placeIds.value(0, 0);
+        resolveRootTaxon();
+        return;
+    }
     if (m_request.confirmedPlace) {
         m_store.upsertPlace(*m_request.confirmedPlace);
         m_placeId = m_request.confirmedPlace->inatId;
+        m_placeIds = {m_placeId};
         resolveRootTaxon();
         return;
     }
@@ -120,6 +133,7 @@ void ProjectBuilder::resolvePlace()
 
         m_store.upsertPlace(chosen);
         m_placeId = chosen.inatId;
+        m_placeIds = {m_placeId};
         resolveRootTaxon();
     });
 }
@@ -168,11 +182,16 @@ void ProjectBuilder::useRootTaxon(const Taxon &taxon)
     m_store.upsertTaxon(taxon);
     m_stored.insert(m_rootTaxonId);
 
+    // The regions it was last built for: a checkpoint from a build for
+    // other regions can't be resumed.
+    QList<qint64> placesBefore;
+    if (const auto existing = m_store.projectIdByName(m_request.projectName))
+        placesBefore = m_store.projectPlaceInatIds(*existing);
     m_projectId = m_store.ensureProject(
         m_request.projectName, m_rootTaxonId,
         m_placeId > 0 ? std::optional<qint64>(m_placeId) : std::nullopt,
         QStringLiteral("inat"));
-    if (m_projectId < 0) {
+    if (m_projectId < 0 || !m_store.setProjectPlaces(m_projectId, m_placeIds)) {
         fail(tr("could not create the project"));
         return;
     }
@@ -198,7 +217,8 @@ void ProjectBuilder::useRootTaxon(const Taxon &taxon)
         const bool sameParams = checkpoint->rootTaxonInatId == m_rootTaxonId
             && checkpoint->placeInatId == (m_placeId > 0 ? std::optional<qint64>(m_placeId)
                                                           : std::nullopt)
-            && checkpoint->perPage == m_request.perPage;
+            && checkpoint->perPage == m_request.perPage
+            && placesBefore == m_placeIds;
         if (sameParams) {
             m_startPage = std::max(1, checkpoint->nextPage - 1);
             // checkpoint->speciesSeen was the cumulative count AFTER the
@@ -272,7 +292,7 @@ void ProjectBuilder::fetchSpeciesPage(int page)
         return;
     emit progress(tr("Fetching species"), m_speciesSeen, m_speciesTotal);
 
-    m_inat.speciesCounts(m_rootTaxonId, m_placeId, page, m_request.perPage,
+    m_inat.speciesCounts(m_rootTaxonId, m_placeIds, page, m_request.perPage,
                          [this, page](pl::net::Outcome<pl::net::SpeciesCountsPage> out) {
         if (checkCancelled())
             return;

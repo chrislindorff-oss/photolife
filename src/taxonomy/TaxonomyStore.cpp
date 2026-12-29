@@ -210,8 +210,9 @@ QList<qint64> TaxonomyStore::projectPlacesMissingGeometry() const
     QList<qint64> ids;
     QSqlQuery q(QSqlDatabase::database(m_connectionName, false));
     if (!q.exec(QStringLiteral(
-            "SELECT DISTINCT p.place_inat_id FROM project p "
-            "JOIN place pl ON pl.inat_id = p.place_inat_id WHERE pl.geometry_geojson IS NULL")))
+            "SELECT DISTINCT x.place_inat_id FROM ("
+            "  SELECT place_inat_id FROM project UNION SELECT place_inat_id FROM project_place) x "
+            "JOIN place pl ON pl.inat_id = x.place_inat_id WHERE pl.geometry_geojson IS NULL")))
         return ids;
     while (q.next())
         ids.append(q.value(0).toLongLong());
@@ -223,8 +224,9 @@ QList<qint64> TaxonomyStore::projectPlacesMissingAncestry() const
     QList<qint64> ids;
     QSqlQuery q(QSqlDatabase::database(m_connectionName, false));
     if (!q.exec(QStringLiteral(
-            "SELECT DISTINCT p.place_inat_id FROM project p "
-            "JOIN place pl ON pl.inat_id = p.place_inat_id WHERE pl.ancestor_ids IS NULL")))
+            "SELECT DISTINCT x.place_inat_id FROM ("
+            "  SELECT place_inat_id FROM project UNION SELECT place_inat_id FROM project_place) x "
+            "JOIN place pl ON pl.inat_id = x.place_inat_id WHERE pl.ancestor_ids IS NULL")))
         return ids;
     while (q.next())
         ids.append(q.value(0).toLongLong());
@@ -1647,15 +1649,81 @@ std::optional<qint64> TaxonomyStore::projectPlaceInatId(int projectId) const
     return q.value(0).toLongLong();
 }
 
+QList<qint64> TaxonomyStore::projectPlaceInatIds(int projectId) const
+{
+    const auto first = projectPlaceInatId(projectId);
+    if (!first)
+        return {};
+    QList<qint64> ids;
+    QSqlQuery q(QSqlDatabase::database(m_connectionName, false));
+    q.prepare(QStringLiteral("SELECT place_inat_id FROM project_place WHERE project_id = ? ORDER BY position"));
+    q.addBindValue(projectId);
+    if (q.exec()) {
+        while (q.next())
+            ids.append(q.value(0).toLongLong());
+    }
+    // Rows that don't begin with the tree's place are left from an earlier
+    // build: the tree has been rebuilt (or imported) with one region since.
+    if (ids.isEmpty() || ids.first() != *first)
+        return {*first};
+    return ids;
+}
+
+bool TaxonomyStore::setProjectPlaces(int projectId, const QList<qint64> &placeInatIds)
+{
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName, false);
+    QSqlQuery del(db);
+    del.prepare(QStringLiteral("DELETE FROM project_place WHERE project_id = ?"));
+    del.addBindValue(projectId);
+    if (!del.exec())
+        return false;
+    QList<qint64> seen;
+    for (qint64 id : placeInatIds) {
+        if (id <= 0 || seen.contains(id))
+            continue;
+        QSqlQuery ins(db);
+        ins.prepare(QStringLiteral("INSERT INTO project_place (project_id, place_inat_id, position) VALUES (?, ?, ?)"));
+        ins.addBindValue(projectId);
+        ins.addBindValue(qlonglong(id));
+        ins.addBindValue(int(seen.size()));
+        if (!ins.exec())
+            return false;
+        seen.append(id);
+    }
+    return true;
+}
+
 std::optional<geo::GeoBox> TaxonomyStore::projectLocalityBox(int projectId) const
 {
-    const auto placeId = projectPlaceInatId(projectId);
-    if (!placeId)
-        return std::nullopt;
-    const auto place = placeByInatId(*placeId);
-    if (!place || !place->bboxSwLat || !place->bboxSwLng || !place->bboxNeLat || !place->bboxNeLng)
-        return std::nullopt;
-    return geo::GeoBox{*place->bboxSwLat, *place->bboxSwLng, *place->bboxNeLat, *place->bboxNeLng};
+    std::optional<geo::GeoBox> box;
+    for (qint64 placeId : projectPlaceInatIds(projectId)) {
+        const auto place = placeByInatId(placeId);
+        if (!place || !place->bboxSwLat || !place->bboxSwLng || !place->bboxNeLat || !place->bboxNeLng)
+            continue;
+        const geo::GeoBox b{*place->bboxSwLat, *place->bboxSwLng, *place->bboxNeLat, *place->bboxNeLng};
+        if (!box) {
+            box = b;
+        } else {
+            box->swLat = std::min(box->swLat, b.swLat);
+            box->swLng = std::min(box->swLng, b.swLng);
+            box->neLat = std::max(box->neLat, b.neLat);
+            box->neLng = std::max(box->neLng, b.neLng);
+        }
+    }
+    return box;
+}
+
+QList<geo::GeoShape> TaxonomyStore::projectLocalityShapes(int projectId) const
+{
+    QList<geo::GeoShape> shapes;
+    for (qint64 placeId : projectPlaceInatIds(projectId)) {
+        const auto place = placeByInatId(placeId);
+        if (!place || place->geometryGeoJson.isEmpty())
+            continue;
+        if (auto shape = geo::parseGeoJsonShape(place->geometryGeoJson))
+            shapes.append(std::move(*shape));
+    }
+    return shapes;
 }
 
 std::optional<geo::GeoShape> TaxonomyStore::projectLocalityShape(int projectId) const

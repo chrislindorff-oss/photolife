@@ -18,7 +18,7 @@ namespace pl::taxonomy {
 class TaxonomyStore;
 
 // Builds (or refreshes) a reference-tree project from the iNaturalist API:
-// resolve the place, resolve the root taxon, pull the region's species list,
+// resolve the place (or places), resolve the root taxon, pull the region's species list,
 // then fill in the intermediate ranks so the tree is connected root-to-leaf.
 // Everything is written to the TaxonomyStore as it arrives; a failed or
 // cancelled build leaves a partial project that a later run completes.
@@ -41,6 +41,9 @@ public:
         // already confirmed this is the right match (e.g. via a picker UI).
         std::optional<Place> confirmedPlace;
         std::optional<Taxon> confirmedTaxon;
+        // Several regions, first first: the tree holds the species recorded in
+        // any of them. When set, used instead of confirmedPlace/placeQuery.
+        QList<Place> confirmedPlaces;
     };
 
     ProjectBuilder(pl::net::INatClient &inat, TaxonomyStore &store, QObject *parent = nullptr);
@@ -90,7 +93,8 @@ private:
     bool m_running = false;
     bool m_cancelled = false;
 
-    qint64 m_placeId = 0;
+    qint64 m_placeId = 0;          // the first region (project.place_inat_id); 0 = worldwide
+    QList<qint64> m_placeIds;      // every region
     qint64 m_rootTaxonId = 0;
     int m_projectId = -1;
     int m_startPage = 1;   // resumed from a checkpoint if one matched this run's params

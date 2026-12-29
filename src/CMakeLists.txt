@@ -175,6 +175,7 @@ qt_add_library(photolife_core STATIC
     ui/GettingStartedPanel.h ui/GettingStartedPanel.cpp
     ui/ManageCataloguesDialog.h ui/ManageCataloguesDialog.cpp
     ui/MapView.h            ui/MapView.cpp
+    ui/RegionMap.h          ui/RegionMap.cpp
     ui/MapTiles.h           ui/MapTiles.cpp
     ui/LifeListPage.h       ui/LifeListPage.cpp
     ui/LocationPickerMap.h  ui/LocationPickerMap.cpp
@@ -367,6 +368,7 @@ qt_add_resources(photolife_core "photolife_migrations"
         "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/026_inat_time_entered.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/027_unsorted_folders.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/028_match_state.sql"
+        "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/029_project_place.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/001_initial.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/002_taxonomy.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/003_matching.sql"
@@ -395,6 +397,7 @@ qt_add_resources(photolife_core "photolife_migrations"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/026_inat_time_entered.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/027_unsorted_folders.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/028_match_state.sql"
+        "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/029_project_place.sql"
 )
 
 qt_add_resources(photolife_core "photolife_help"

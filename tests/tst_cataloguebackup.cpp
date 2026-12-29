@@ -53,9 +53,9 @@ QString TestCatalogueBackup::olderCatalogue(QTemporaryDir &dir, int *version)
             return {};
         QSqlQuery q(QSqlDatabase::database(db.connectionName(), false));
         q.exec(QStringLiteral("INSERT INTO folder (path, name, depth) VALUES ('/photos', 'photos', 0)"));
-        // Undo the latest migration (028: match_state).
-        q.exec(QStringLiteral("DROP TABLE match_state"));
-        q.exec(QStringLiteral("DELETE FROM schema_migrations WHERE version = 28"));
+        // Undo the latest migration (029: project_place).
+        q.exec(QStringLiteral("DROP TABLE project_place"));
+        q.exec(QStringLiteral("DELETE FROM schema_migrations WHERE version = 29"));
     }
     *version = versionOf(path);
     return path;

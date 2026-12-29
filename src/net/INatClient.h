@@ -30,6 +30,30 @@ struct Outcome
 // One entry from observations/species_counts: a taxon recorded in the region,
 // with its observation count and the chain of ancestor iNat ids from its
 // `ancestry` string (root first).
+// The place_id filter of an iNaturalist query: one place, or several
+// (place_id=a,b -- in any of them; a reference tree with several regions).
+// Built from one id, 0 meaning none (worldwide), or a list.
+struct PlaceFilter
+{
+    QList<qint64> ids;
+
+    PlaceFilter() = default;
+    PlaceFilter(qint64 id)   // NOLINT: one place converts implicitly
+    {
+        if (id > 0)
+            ids << id;
+    }
+    PlaceFilter(const QList<qint64> &list)   // NOLINT
+    {
+        for (qint64 id : list)
+            if (id > 0 && !ids.contains(id))
+                ids << id;
+    }
+    bool isEmpty() const { return ids.isEmpty(); }
+    // "a,b,c", for place_id.
+    QString param() const;
+};
+
 struct SpeciesCount
 {
     int count = 0;
@@ -194,14 +218,16 @@ public:
                            int perPage, std::function<void(Outcome<SpeciesCountsPage>)> done);
 
     // GET /v1/observations/species_counts?taxon_id=&place_id=&verifiable=true&page=
-    void speciesCounts(qint64 taxonId, qint64 placeId, int page, int perPage,
+    // With several places, each species once (recorded in any of them), so
+    // total_results counts them uniquely.
+    void speciesCounts(qint64 taxonId, const PlaceFilter &places, int page, int perPage,
                        std::function<void(Outcome<SpeciesCountsPage>)> done);
 
     // GET /v1/observations/species_counts?user_login=&taxon_id=&place_id=&page=
     // One observer's "leaf" taxa -- the most specific taxa they've recorded,
     // each with its observation count and ancestry. `taxonId`/`placeId` of 0
     // omit that filter; `quality` picks which observations count.
-    void userSpeciesCounts(const QString &userLogin, qint64 taxonId, qint64 placeId,
+    void userSpeciesCounts(const QString &userLogin, qint64 taxonId, const PlaceFilter &places,
                            ObservationQuality quality, int page, int perPage,
                            std::function<void(Outcome<SpeciesCountsPage>)> done);
 
@@ -214,7 +240,7 @@ public:
     // GET /v1/observations?taxon_id=&place_id=&verifiable=true&per_page=0
     // Just the verifiable-observation count for a taxon in a place (0 = no place
     // filter) — enough to tell whether a taxon actually occurs there.
-    void observationCount(qint64 taxonId, qint64 placeId,
+    void observationCount(qint64 taxonId, const PlaceFilter &places,
                           std::function<void(Outcome<int>)> done);
 
     // GET /v1/observations?user_login=&taxon_id=<comma list>&place_id=&d1=&d2=&photos=true&page=
@@ -230,7 +256,7 @@ public:
     // observations, otherwise the public, possibly-obscured view).
     // `photosOnly` false includes observations without photos.
     void fetchObservations(const QString &userLogin, const QList<qint64> &taxonIds,
-                           qint64 placeId, const QDate &dateFrom, const QDate &dateTo, int page,
+                           const PlaceFilter &places, const QDate &dateFrom, const QDate &dateTo, int page,
                            std::function<void(Outcome<ObservationPage>)> done, bool photosOnly = true);
 
     // GET /v1/observations?id=: those of these observations still on
@@ -245,7 +271,7 @@ public:
     // it to that taxon and everything beneath it (iNat's taxon_id matches
     // descendants); 0 = every taxon.
     // `photosOnly` false: those without photos too.
-    void fetchAllObservations(const QString &userLogin, qint64 placeId, qint64 taxonId,
+    void fetchAllObservations(const QString &userLogin, const PlaceFilter &places, qint64 taxonId,
                               qint64 idAbove,
                               std::function<void(Outcome<ObservationPage>)> done, bool photosOnly = true);
 

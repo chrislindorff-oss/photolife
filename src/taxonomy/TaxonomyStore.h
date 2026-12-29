@@ -347,14 +347,25 @@ public:
     // Renames a tree. Refuses (false) an empty name, or one another tree
     // already has; renaming to its own name is a successful no-op.
     bool renameProject(int projectId, const QString &name);
+    // The tree's first region (project.place_inat_id).
     std::optional<qint64> projectPlaceInatId(int projectId) const;
+    // Every region of the tree, in the order they were added; empty for a
+    // worldwide tree. One region unless it was built for several
+    // (project_place, schema v29).
+    QList<qint64> projectPlaceInatIds(int projectId) const;
+    // Records the tree's regions, first region first (which ensureProject()
+    // stored as project.place_inat_id).
+    bool setProjectPlaces(int projectId, const QList<qint64> &placeInatIds);
 
-    // The active locality's bounding box, or nullopt if the project has no
-    // locality, that place isn't cached, or it has no bbox recorded.
+    // The box around all the tree's regions, or nullopt if it has none, or
+    // none of them is cached with a bbox.
     std::optional<geo::GeoBox> projectLocalityBox(int projectId) const;
-    // The active locality's outline, or nullopt if the project has no
+    // The first region's outline, or nullopt if the project has no
     // locality or its outline hasn't been fetched (or iNaturalist has none).
     std::optional<geo::GeoShape> projectLocalityShape(int projectId) const;
+    // Every region's outline that's known, one shape each (regions may
+    // overlap: a point is in the locality when it's in any of them).
+    QList<geo::GeoShape> projectLocalityShapes(int projectId) const;
     QList<qint64> projectTaxonInatIds(int projectId) const;
     // The taxa of every reference tree, and those photos are matched to
     // (iNat ids), each once, most useful for matching first: the matched

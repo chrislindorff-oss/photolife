@@ -47,7 +47,7 @@ void InatSpeciesListFetcher::fetchCountsPage()
     if (checkCancelled())
         return;
     m_inat.userSpeciesCounts(
-        m_request.userLogin, m_request.taxonId, m_request.placeId, m_request.quality, m_page,
+        m_request.userLogin, m_request.taxonId, m_request.places, m_request.quality, m_page,
         kPerPage, [this, self = QPointer<InatSpeciesListFetcher>(this)](net::Outcome<net::SpeciesCountsPage> out) {
             if (!self)
                 return;   // gone while the request was out

@@ -64,6 +64,21 @@ QLabel#newTreeNote[tone="ok"] { color: @statusOk@; }
 QLabel#newTreeNote[tone="warn"] { color: @statusWarn@; }
 QLabel#newTreeNote[tone="error"] { color: @statusErr@; }
 
+/* The regions picked: a row each, with what it adds and a remove button. */
+QFrame#newTreeRegion {
+    background: @elevated@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radiusSmall@px;
+}
+
+QLabel#newTreeRegionCount {
+    color: @textMuted@;
+}
+
+QToolButton#newTreeRegionRemove {
+    padding: 0px 4px;
+}
+
 /* The tree's size before it's built. */
 QLabel#newTreeSize {
     color: @textMuted@;

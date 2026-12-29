@@ -293,6 +293,14 @@ void INatClient::resolvePlaces(const QString &query,
     });
 }
 
+QString PlaceFilter::param() const
+{
+    QStringList parts;
+    for (qint64 id : ids)
+        parts << QString::number(id);
+    return parts.join(QLatin1Char(','));
+}
+
 void INatClient::fetchPlaces(const QList<qint64> &inatIds,
                              std::function<void(Outcome<QList<pl::taxonomy::Place>>)> done)
 {
@@ -389,14 +397,14 @@ void INatClient::fetchTaxa(const QList<qint64> &inatIds,
     });
 }
 
-void INatClient::speciesCounts(qint64 taxonId, qint64 placeId, int page, int perPage,
+void INatClient::speciesCounts(qint64 taxonId, const PlaceFilter &places, int page, int perPage,
                                std::function<void(Outcome<SpeciesCountsPage>)> done)
 {
     QUrl url(m_baseUrl + QStringLiteral("/observations/species_counts"));
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("taxon_id"), QString::number(taxonId));
-    if (placeId > 0)
-        q.addQueryItem(QStringLiteral("place_id"), QString::number(placeId));
+    if (!places.isEmpty())
+        q.addQueryItem(QStringLiteral("place_id"), places.param());
     q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
     q.addQueryItem(QStringLiteral("page"), QString::number(page));
     q.addQueryItem(QStringLiteral("per_page"), QString::number(perPage));
@@ -423,7 +431,7 @@ void INatClient::speciesCountsNear(qint64 taxonId, double latitude, double longi
     getSpeciesCountsPage(url, std::move(done));
 }
 
-void INatClient::userSpeciesCounts(const QString &userLogin, qint64 taxonId, qint64 placeId,
+void INatClient::userSpeciesCounts(const QString &userLogin, qint64 taxonId, const PlaceFilter &places,
                                    ObservationQuality quality, int page, int perPage,
                                    std::function<void(Outcome<SpeciesCountsPage>)> done)
 {
@@ -432,8 +440,8 @@ void INatClient::userSpeciesCounts(const QString &userLogin, qint64 taxonId, qin
     q.addQueryItem(QStringLiteral("user_login"), userLogin);
     if (taxonId > 0)
         q.addQueryItem(QStringLiteral("taxon_id"), QString::number(taxonId));
-    if (placeId > 0)
-        q.addQueryItem(QStringLiteral("place_id"), QString::number(placeId));
+    if (!places.isEmpty())
+        q.addQueryItem(QStringLiteral("place_id"), places.param());
     if (quality == ObservationQuality::Verifiable)
         q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
     else if (quality == ObservationQuality::Research)
@@ -497,14 +505,14 @@ void INatClient::getSpeciesCountsPage(const QUrl &url,
     });
 }
 
-void INatClient::observationCount(qint64 taxonId, qint64 placeId,
+void INatClient::observationCount(qint64 taxonId, const PlaceFilter &places,
                                   std::function<void(Outcome<int>)> done)
 {
     QUrl url(m_baseUrl + QStringLiteral("/observations"));
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("taxon_id"), QString::number(taxonId));
-    if (placeId > 0)
-        q.addQueryItem(QStringLiteral("place_id"), QString::number(placeId));
+    if (!places.isEmpty())
+        q.addQueryItem(QStringLiteral("place_id"), places.param());
     q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
     q.addQueryItem(QStringLiteral("per_page"), QStringLiteral("0"));
     url.setQuery(q);
@@ -534,7 +542,7 @@ void INatClient::observationCount(qint64 taxonId, qint64 placeId,
 }
 
 void INatClient::fetchObservations(const QString &userLogin, const QList<qint64> &taxonIds,
-                                   qint64 placeId, const QDate &dateFrom, const QDate &dateTo,
+                                   const PlaceFilter &places, const QDate &dateFrom, const QDate &dateTo,
                                    int page, std::function<void(Outcome<ObservationPage>)> done,
                                    bool photosOnly)
 {
@@ -548,8 +556,8 @@ void INatClient::fetchObservations(const QString &userLogin, const QList<qint64>
     q.addQueryItem(QStringLiteral("user_login"), userLogin);
     if (!ids.isEmpty())   // none: every taxon
         q.addQueryItem(QStringLiteral("taxon_id"), ids.join(QLatin1Char(',')));
-    if (placeId > 0)
-        q.addQueryItem(QStringLiteral("place_id"), QString::number(placeId));
+    if (!places.isEmpty())
+        q.addQueryItem(QStringLiteral("place_id"), places.param());
     if (dateFrom.isValid())
         q.addQueryItem(QStringLiteral("d1"), dateFrom.toString(Qt::ISODate));
     if (dateTo.isValid())
@@ -576,15 +584,15 @@ void INatClient::fetchObservationsById(const QList<qint64> &observationIds,
     getObservationPage(url, std::move(done));
 }
 
-void INatClient::fetchAllObservations(const QString &userLogin, qint64 placeId, qint64 taxonId,
+void INatClient::fetchAllObservations(const QString &userLogin, const PlaceFilter &places, qint64 taxonId,
                                       qint64 idAbove,
                                       std::function<void(Outcome<ObservationPage>)> done, bool photosOnly)
 {
     QUrl url(m_baseUrl + QStringLiteral("/observations"));
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("user_login"), userLogin);
-    if (placeId > 0)
-        q.addQueryItem(QStringLiteral("place_id"), QString::number(placeId));
+    if (!places.isEmpty())
+        q.addQueryItem(QStringLiteral("place_id"), places.param());
     if (taxonId > 0)
         q.addQueryItem(QStringLiteral("taxon_id"), QString::number(taxonId));
     if (photosOnly)
