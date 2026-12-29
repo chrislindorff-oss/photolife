@@ -35,7 +35,7 @@ private:
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write(QByteArray(512, 'x') + name.toUtf8());
         f.close();   // closing writes, which would set the date to now
-        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.open(QIODevice::ReadWrite));   // Windows only sets the time on a file open for writing
         QVERIFY(f.setFileTime(when, QFileDevice::FileModificationTime));
     }
 
