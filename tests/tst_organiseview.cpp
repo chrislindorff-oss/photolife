@@ -1,7 +1,8 @@
 // Organise New Photos as a whole: the welcome card with no folder, the stage
 // it starts on, and the keys (through the photos' own event filter) and the
 // inspector's buttons still doing what they did. Keys that open a dialog
-// (N, T, G, I, C, V) aren't pressed here: they'd wait for an answer.
+// (N, T, G, I, C, V) aren't pressed here: they'd wait for an answer. Results
+// and problems come as notices, never a message box.
 
 #include "app/Application.h"
 #include "settings/Settings.h"
@@ -180,6 +181,42 @@ private slots:
         QTRY_COMPARE(list->model()->rowCount(), 6);
         QTRY_VERIFY(!stepper->buttonFor(Stage::Organise)->isDone());
         QVERIFY(stepper->buttonFor(Stage::NameCull)->summary().contains(QStringLiteral("3 reject")));
+
+        // Results and problems are notices, not pop-ups: anything modal now fails.
+        bool popped = false;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, this, [&popped] {
+            if (QWidget *modal = QApplication::activeModalWidget(); modal && !modal->inherits("QDialog")) {
+                popped = true;
+                modal->close();
+            }
+            for (QWidget *w : QApplication::topLevelWidgets())
+                if (w->isVisible() && w->inherits("QMessageBox")) {
+                    popped = true;
+                    w->close();
+                }
+        });
+        watch.start(50);
+
+        // Undo with nothing to undo says so.
+        const int before = m_app->notices().postedCount();
+        view.undoLast();
+        QCOMPARE(m_app->notices().postedCount(), before + 1);
+        QCOMPARE(m_app->notices().last().tone, QStringLiteral("muted"));
+        QVERIFY(m_app->notices().last().text.contains(QStringLiteral("no Organise into Folders to undo")));
+
+        // A folder it can't write in: the rejects stay, and the notice lists them.
+        QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        answer(QStringLiteral("Organise"));
+        view.commit();
+        QTRY_COMPARE(m_app->notices().last().tone, QStringLiteral("error"));
+        QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        QVERIFY(m_app->notices().last().text.contains(QStringLiteral("couldn't be moved")));
+        QCOMPARE(m_app->notices().last().details.size(), 3);
+        QCOMPARE(m_app->notices().last().detailsFolder, folder);
+        QVERIFY(!QDir(folder).exists(QStringLiteral("Rejects")));
+        watch.stop();
+        QVERIFY(!popped);
 
         // SHOT_OUT=<dir>: the grid, to look at.
         const QString out = qEnvironmentVariable("SHOT_OUT");

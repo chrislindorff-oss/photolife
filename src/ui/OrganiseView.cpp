@@ -1715,10 +1715,9 @@ void OrganiseView::setLocationOnMap()
     }
     QApplication::restoreOverrideCursor();
     if (!failures.isEmpty())
-        QMessageBox::warning(this, tr("Set Location on Map"),
-                             tr("The location couldn't be written into %n file(s):\n\n%1", nullptr,
-                                int(failures.size()))
-                                 .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("The location couldn't be written into %n file(s).", nullptr,
+                                    int(failures.size())),
+                                 tr("Set Location on Map"), failures, m_session.folder());
     emit statusMessage(tr("Set the location of %n photo(s).", nullptr, set), 6000);
     updatePreview();
     updateStages();
@@ -1966,11 +1965,13 @@ void OrganiseView::geotagRows(QList<int> rows, const QString &title)
     if (rows.isEmpty())
         return;
     if (!m_track.hasTimes()) {
-        QMessageBox::information(this, title,
-                                 m_session.gpxPath().isEmpty()
-                                     ? tr("Choose this folder's GPS track first, with GPX Track… in the Locate stage.")
-                                     : tr("%1 couldn't be read, or has no times in it. Choose another with GPX Track… in the Locate stage.")
-                                           .arg(QFileInfo(m_session.gpxPath()).fileName()));
+        if (m_session.gpxPath().isEmpty())
+            m_app.notices().muted(tr("%1 needs this folder's GPS track: choose it with GPX Track… in the "
+                                     "Locate stage.").arg(title));
+        else
+            m_app.notices().warn(tr("%1 couldn't be read, or has no times in it. Choose another with GPX "
+                                    "Track… in the Locate stage.")
+                                     .arg(QFileInfo(m_session.gpxPath()).fileName()));
         return;
     }
     const int offset = m_session.gpxOffsetSeconds();
@@ -1998,15 +1999,17 @@ void OrganiseView::geotagRows(QList<int> rows, const QString &title)
     if (found.isEmpty()) {
         const organise::Item &a = m_session.items().at(rows.first());
         const organise::Item &b = m_session.items().at(rows.last());
-        QMessageBox::warning(
-            this, title,
-            tr("No location was set: the track has no point within 5 minutes of %n selected photo(s).\n\n"
-               "Photos: %1 to %2\nTrack: %3 to %4\n\n"
-               "If these are the same outing, the camera's clock or time zone was different: set the "
-               "Camera clock correction in GPX Track….", nullptr, int(rows.size()))
-                .arg(locale.toString(a.taken.addSecs(offset), stamp), locale.toString(b.taken.addSecs(offset), stamp),
-                     locale.toString(m_track.start().toLocalTime(), stamp),
-                     locale.toString(m_track.end().toLocalTime(), stamp)));
+        Notice n;
+        n.tone = QStringLiteral("warn");
+        n.text = tr("No location was set: the track has no point within 5 minutes of %n selected photo(s). "
+                    "If it's the same outing, set the Camera clock correction in GPX Track….",
+                    nullptr, int(rows.size()));
+        n.detailsTitle = title;
+        n.details = {tr("Photos: %1 to %2").arg(locale.toString(a.taken.addSecs(offset), stamp),
+                                                locale.toString(b.taken.addSecs(offset), stamp)),
+                     tr("Track: %1 to %2").arg(locale.toString(m_track.start().toLocalTime(), stamp),
+                                               locale.toString(m_track.end().toLocalTime(), stamp))};
+        m_app.notices().post(n);
         return;
     }
     bool replace = true;
@@ -2042,10 +2045,9 @@ void OrganiseView::geotagRows(QList<int> rows, const QString &title)
     }
     QApplication::restoreOverrideCursor();
     if (!failures.isEmpty())
-        QMessageBox::warning(this, title,
-                             tr("The location couldn't be written into %n file(s):\n\n%1", nullptr,
-                                int(failures.size()))
-                                 .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("The location couldn't be written into %n file(s).", nullptr,
+                                    int(failures.size())),
+                                 title, failures, m_session.folder());
     QStringList parts{tr("Set the location of %n photo(s) from the GPX track.", nullptr, set)};
     if (tooFar > 0)
         parts << tr("%n photo(s) taken more than 5 minutes from any track point were left.", nullptr, tooFar);
@@ -2091,10 +2093,9 @@ void OrganiseView::removeLocation()
     }
     QApplication::restoreOverrideCursor();
     if (!failures.isEmpty())
-        QMessageBox::warning(this, tr("Remove Location"),
-                             tr("The location couldn't be removed from %n file(s):\n\n%1", nullptr,
-                                int(failures.size()))
-                                 .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("The location couldn't be removed from %n file(s).", nullptr,
+                                    int(failures.size())),
+                                 tr("Remove Location"), failures, m_session.folder());
     emit statusMessage(tr("Removed the location from %n photo(s).", nullptr, removed), 6000);
     updatePreview();
     updateStages();
@@ -2642,14 +2643,17 @@ void OrganiseView::importFromCard()
                                        .arg(m_cardJob->done())
                                        .arg(m_cardJob->total())
                                  : tr("An import from a card is running.");
-        QMessageBox box(QMessageBox::Information, tr("Import from Card"), text, QMessageBox::NoButton, this);
-        box.setInformativeText(tr("Stop it to import another; what's copied so far stays, and importing again "
-                                  "carries on from there."));
-        QPushButton *stop = box.addButton(tr("Stop the Import"), QMessageBox::DestructiveRole);
-        box.addButton(tr("Let It Run"), QMessageBox::RejectRole);
-        box.exec();
-        if (box.clickedButton() == stop)
-            m_cardJob->stop();
+        Notice n;
+        n.tone = QStringLiteral("muted");
+        n.key = QStringLiteral("card-import-running");
+        n.text = text + QLatin1Char(' ')
+                 + tr("Stop it to import another: what's copied so far stays, and importing again carries "
+                      "on from there.");
+        n.actions = {{tr("Stop the Import"), [job = QPointer<CardImportJob>(m_cardJob)] {
+                          if (job)
+                              job->stop();
+                      }}};
+        m_app.notices().post(n);
         return;
     }
     CardImportDialog dialog(m_app, this);
@@ -3219,16 +3223,16 @@ void OrganiseView::executePlan(const organise::OrganisePlan &plan, bool rename, 
     if (!m_session.bestShots().isEmpty() || notesWritten)
         m_session.saveProgress();
     if (!noteFailures.isEmpty())
-        QMessageBox::warning(this, tr("Organise into Folders"),
-                             tr("The notes couldn't be written into %Ln photo(s); they're organised anyway:\n\n%1",
-                                nullptr, int(noteFailures.size()))
-                                 .arg(noteFailures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("The notes couldn't be written into %Ln photo(s); they're organised anyway.",
+                                    nullptr, int(noteFailures.size())),
+                                 tr("Organise into Folders"), noteFailures, m_session.folder(),
+                                 QStringLiteral("warn"));
     if (!ratingFailures.isEmpty())
-        QMessageBox::warning(this, tr("Organise into Folders"),
-                             tr("%Ln best shot(s) couldn't be rated, so the library won't know them "
-                                "as best shots (star them there instead):\n\n%1",
-                                nullptr, int(ratingFailures.size()))
-                                 .arg(ratingFailures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("%Ln best shot(s) couldn't be rated, so the library won't know them as "
+                                    "best shots: star them there instead.",
+                                    nullptr, int(ratingFailures.size())),
+                                 tr("Organise into Folders"), ratingFailures, m_session.folder(),
+                                 QStringLiteral("warn"));
 
     QList<organise::ShotMove> moves;
     int placeless = 0;   // renamed without a place: GPS, but it couldn't be found
@@ -3268,10 +3272,9 @@ void OrganiseView::executePlan(const organise::OrganisePlan &plan, bool rename, 
     if (inPlace)
         m_session.carryProgressTo(renamedTo);
     if (!result.failures.isEmpty())
-        QMessageBox::warning(this, tr("Organise into Folders"),
-                             tr("%Ln photo(s) couldn't be moved and were left where they were:\n\n%1",
-                                nullptr, int(result.failures.size()))
-                                 .arg(result.failures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("%Ln photo(s) couldn't be moved and were left where they were.",
+                                    nullptr, int(result.failures.size())),
+                                 tr("Organise into Folders"), result.failures, folder);
     emit statusMessage(
         (inPlace  ? tr("Renamed %Ln photo(s) where they are.", nullptr, result.moved)
          : rename ? tr("Organised and renamed %Ln photo(s).", nullptr, result.moved)
@@ -3292,8 +3295,7 @@ void OrganiseView::undoLast()
     const QString folder = m_session.folder();
     const organise::OrganiseMover::UndoPreview preview = organise::OrganiseMover::previewUndo(folder);
     if (folder.isEmpty() || preview.folders.isEmpty()) {
-        QMessageBox::information(this, tr("Undo Organise"),
-                                 tr("There's no Organise into Folders to undo in this folder."));
+        m_app.notices().muted(tr("There's no Organise into Folders to undo in this folder."));
         return;
     }
     // Exactly what goes back: every folder of that organise.
@@ -3330,11 +3332,9 @@ void OrganiseView::undoLast()
         m_beforeFileChange();
     const organise::OrganiseMover::Result result = organise::OrganiseMover::undo(folder);
     if (!result.failures.isEmpty())
-        QMessageBox::warning(this, tr("Undo Organise"),
-                             tr("%Ln file(s) couldn't be moved back and were left where they "
-                                "are:\n\n%1",
-                                nullptr, int(result.failures.size()))
-                                 .arg(result.failures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("%Ln file(s) couldn't be moved back and were left where they are.",
+                                    nullptr, int(result.failures.size())),
+                                 tr("Undo Organise"), result.failures, folder);
     emit statusMessage(tr("Moved %Ln photo(s) back.", nullptr, result.moved), 8000);
     emit organised(folder);
     openFolder(folder);
