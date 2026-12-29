@@ -205,6 +205,7 @@ private slots:
         QCOMPARE(m_app->notices().last().tone, QStringLiteral("muted"));
         QVERIFY(m_app->notices().last().text.contains(QStringLiteral("no Organise into Folders to undo")));
 
+#ifndef Q_OS_WIN   // Windows doesn't stop writes into a read-only folder
         // A folder it can't write in: the rejects stay, and the notice lists them.
         QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
         answer(QStringLiteral("Organise"));
@@ -215,6 +216,7 @@ private slots:
         QCOMPARE(m_app->notices().last().details.size(), 3);
         QCOMPARE(m_app->notices().last().detailsFolder, folder);
         QVERIFY(!QDir(folder).exists(QStringLiteral("Rejects")));
+#endif
         watch.stop();
         QVERIFY(!popped);
 
