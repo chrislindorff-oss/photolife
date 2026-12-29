@@ -41,7 +41,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
-#include <QMessageBox>
 #include <QScrollBar>
 #include <QSortFilterProxyModel>
 #include <QStackedWidget>
@@ -633,11 +632,10 @@ void LifeListPage::openPhoto(const QModelIndex &proxyIndex)
     // A photo only online comes down first.
     if (CaptureDelegate::isOnlineOnly(clickedPath)) {
         const QStringList files = m_hooks.onlineOnlyRenditions({proxyIndex.data(LL::CaptureIdRole).toInt()});
-        if (QMessageBox::question(this, tr("Photo Only Online"),
-                                  tr("This photo is kept online, not on this computer. Download "
-                                     "it now?\n\nIt then stays on this computer."))
-            != QMessageBox::Yes)
-            return;
+        // Opening it is asking for it: it comes down, and stays on this computer.
+        m_app.notices().muted(tr("This photo is kept online: downloading it to open, and it stays on this "
+                                 "computer."),
+                              QStringLiteral("photo-online"));
         const QPersistentModelIndex index(proxyIndex);
         m_hooks.fetchPhotos(files, [this, index, clickedPath] {
             if (index.isValid() && QFileInfo::exists(clickedPath))

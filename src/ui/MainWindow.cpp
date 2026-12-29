@@ -3289,19 +3289,14 @@ void MainWindow::reassignPhotos(QListView *grid, model::CaptureListModel *model)
             statusBar()->showMessage(tr("No photos to reassign."), 5000);
             return;
         }
-        if (QMessageBox::question(
-                this, tr("Reassign All Photos"),
-                tr("Nothing is selected. Reassign all %1 photo(s) shown here to a "
-                   "different taxon?")
-                    .arg(rows))
-            != QMessageBox::Yes)
-            return;
+        // Nothing selected: all of them -- the picker's title says how many, and Cancel backs out.
         for (int r = 0; r < rows; ++r)
             captureIds << model->index(r, 0).data(model::CaptureListModel::IdRole).toInt();
     }
 
     TaxonPickerDialog picker(m_app.database().connectionName(), this);
-    picker.setWindowTitle(tr("Reassign %1 Photo(s) To…").arg(captureIds.size()));
+    picker.setWindowTitle(selected.isEmpty() ? tr("Reassign All %1 Photo(s) Shown To…").arg(captureIds.size())
+                                             : tr("Reassign %1 Photo(s) To…").arg(captureIds.size()));
     if (picker.exec() != QDialog::Accepted)
         return;
     const qint64 newTaxonInatId = picker.chosenTaxonInatId();
@@ -3448,11 +3443,10 @@ void MainWindow::openViewer(QAbstractItemModel *model, const QModelIndex &clicke
     if (CaptureDelegate::isOnlineOnly(clicked.data(model::CaptureListModel::PreviewPathRole).toString())) {
         const QStringList files =
             onlineOnlyRenditions({clicked.data(model::CaptureListModel::IdRole).toInt()});
-        if (QMessageBox::question(this, tr("Photo Only Online"),
-                                  tr("This photo is kept online, not on this computer. Download "
-                                     "it now?\n\nIt then stays on this computer."))
-            != QMessageBox::Yes)
-            return;
+        // Opening it is asking for it: it comes down, and stays on this computer.
+        m_app.notices().muted(tr("This photo is kept online: downloading it to open, and it stays on this "
+                                 "computer."),
+                              QStringLiteral("photo-online"));
         const QPointer<QAbstractItemModel> guard(model);
         const QPersistentModelIndex index(clicked);
         fetchPhotos(files, [this, guard, index] {
@@ -3936,17 +3930,13 @@ void MainWindow::startInfraspecificFetch(qint64 scopeInatId, const QString &scop
         return;
     }
 
-    const auto reply = QMessageBox::question(
-        this, tr("Fetch Subspecies/Varieties"),
-        tr("Check %1 species %2 \"%3\" for iNaturalist subspecies, varieties and hybrids? "
-           "This makes a few requests per species, so it can be slow for a large branch. "
-           "It's safe to quit and run again later.")
-            .arg(pendingCount)
-            .arg(scoped ? tr("under") : tr("in"))
-            .arg(where),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (reply != QMessageBox::Yes)
-        return;
+    // No question first: it runs with Stop, and stopping keeps what's fetched.
+    m_app.notices().muted(tr("Checking %1 species %2 \"%3\" for subspecies, varieties and hybrids: a few "
+                             "requests each, so a large branch takes a while. Stopping keeps what's found; run "
+                             "it again to carry on.")
+                              .arg(pendingCount)
+                              .arg(scoped ? tr("under") : tr("in"))
+                              .arg(where));
 
     m_gate.setBusy(m_fetchInfraAction, true);
     statusBar()->showMessage(tr("Checking species for subspecies/varieties…"));
@@ -8790,14 +8780,14 @@ void MainWindow::applyServerSettings(const Settings::CatalogueProfile &before)
     updateSyncStatus();
     updateCatalogueTile();
     statusBar()->showMessage(tr("Server settings saved."), 6000);
-    if (photoStoreChanged
-        && QMessageBox::question(
-               this, tr("Sync Photos"),
-               tr("Sync the photos with the photo storage now?\n\nThe first sync checks every "
-                  "photo in the library folder, so it can take a while for a big library. "
-                  "Photos already in both places aren't transferred again."))
-               == QMessageBox::Yes)
+    // A new photo storage: the first sync starts (with progress and Stop) -- no question first.
+    if (photoStoreChanged) {
+        m_app.notices().muted(tr("Syncing the photos with the new photo storage. The first sync checks every photo "
+                                 "in the library folder, so a big library takes a while; photos already in both "
+                                 "places aren't sent again."),
+                              QStringLiteral("photo-sync"));
         runPhotoSync(libsync::PhotoSyncService::Mode::Both, true);
+    }
 }
 
 void MainWindow::buildNavRail()
@@ -10055,10 +10045,13 @@ bool MainWindow::ensureCanEdit()
                       "editing it.");
     if (m_serverView.lockedByOther())
         text += QLatin1Char(' ') + tr("%1 is editing it at the moment.").arg(m_serverView.state->lockedBy);
-    if (QMessageBox::question(this, tr("Read-Only Catalogue"),
-                              text + QStringLiteral("\n\n") + tr("Start editing now?"))
-        == QMessageBox::Yes)
-        startEditing();
+    Notice n;
+    n.tone = QStringLiteral("muted");
+    n.key = QStringLiteral("read-only");
+    n.timeoutMs = 12000;
+    n.text = text;
+    n.actions = {{tr("Start Editing"), [this] { startEditing(); }}};
+    m_app.notices().post(n);
     return false;
 }
 
