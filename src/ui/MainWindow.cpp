@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 
 #include "app/AppHome.h"
+#include "ui/ConfirmDialog.h"
 
 #include "app/Application.h"
 #include "app/StorageStats.h"
@@ -450,18 +451,17 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
             });
     connect(m_builder, &taxonomy::ProjectBuilder::confirmMoreSpecies, this,
             [this](int fetched, int total) {
-                const auto reply = QMessageBox::question(
-                    this, tr("Large Reference Tree"),
-                    tr("This reference tree has reached %L1 species"
-                       "%2.\n\nDownloading more means many more requests to "
-                       "iNaturalist. Fetch the next %L3 species?\n\n"
-                       "Choose No to stop here — the tree built so far is kept and "
-                       "you can extend it later with Refresh Reference Tree.")
-                        .arg(fetched)
-                        .arg(total > fetched ? tr(" of about %L1").arg(total) : QString())
-                        .arg(5000),
-                    QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
-                if (reply == QMessageBox::Yes)
+                Confirm c;
+                c.title = tr("Large Reference Tree");
+                c.text = tr("This reference tree has reached %L1 species%2. Fetch the next %L3?")
+                             .arg(fetched)
+                             .arg(total > fetched ? tr(" of about %L1").arg(total) : QString())
+                             .arg(5000);
+                c.detail = tr("Downloading more means many more requests to iNaturalist. Stop Here keeps the "
+                              "tree built so far; Refresh Reference Tree can extend it later.");
+                c.accept = tr("Fetch %L1 More").arg(5000);
+                c.cancel = tr("Stop Here");
+                if (ConfirmDialog::ask(this, c))
                     m_builder->continueFetching();
                 else
                     m_builder->stopFetching();
@@ -1522,21 +1522,24 @@ void MainWindow::buildOrganiseMenu(QMenu *menu)
             return;
         const QString conn = m_app.database().connectionName();
         if (scan::Unsorted::contains(scan::Unsorted::folders(conn), folder)) {
-            if (QMessageBox::question(this, tr("Mark This Folder Sorted"),
-                                      tr("Catalogue (and match) every photo in \u201c%1\u201d again?")
-                                          .arg(QDir::toNativeSeparators(folder)))
-                != QMessageBox::Yes)
+            Confirm c;
+            c.title = tr("Mark This Folder Sorted");
+            c.text = tr("Catalogue (and match) every photo in \u201c%1\u201d again?")
+                         .arg(QDir::toNativeSeparators(folder));
+            c.accept = tr("Mark Sorted");
+            if (!ConfirmDialog::ask(this, c))
                 return;
             scan::Unsorted::unmark(conn, folder);
             addFolderAndMatch(folder, {});
             return;
         }
-        if (QMessageBox::question(this, tr("Mark This Folder Unsorted"),
-                                  tr("Mark \u201c%1\u201d Unsorted? One photo per run of shots stays in the catalogue; "
-                                     "the others are only remembered (photos you've named, starred, uploaded or "
-                                     "marked are kept). No file is changed.")
-                                      .arg(QDir::toNativeSeparators(folder)))
-            != QMessageBox::Yes)
+        Confirm c;
+        c.title = tr("Mark This Folder Unsorted");
+        c.text = tr("Mark \u201c%1\u201d Unsorted?").arg(QDir::toNativeSeparators(folder));
+        c.detail = tr("One photo per run of shots stays in the catalogue; the others are only remembered (photos "
+                      "you've named, starred, uploaded or marked are kept). No file is changed.");
+        c.accept = tr("Mark Unsorted");
+        if (!ConfirmDialog::ask(this, c))
             return;
         const scan::Unsorted::ThinResult r = scan::Unsorted::mark(conn, folder);
         if (!r.ok) {
@@ -3879,13 +3882,14 @@ void MainWindow::deleteReferenceTree()
     }
 
     const QString name = m_projectCombo->currentText();
-    const auto reply = QMessageBox::question(
-        this, tr("Delete Reference Tree"),
-        tr("Delete \"%1\"? This removes the tree and its coverage tracking. "
-           "Your photos and any matches already made to its taxa are not affected.")
-            .arg(name),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (reply != QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Delete Reference Tree");
+    c.text = tr("Delete \u201c%1\u201d?").arg(name);
+    c.detail = tr("This removes the tree and its coverage tracking. Your photos and any matches already made to "
+                  "its taxa are not affected.");
+    c.accept = tr("Delete");
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
 
     taxonomy::TaxonomyStore store(m_app.database().connectionName());
@@ -4084,15 +4088,13 @@ void MainWindow::pruneTaxonFromTree(qint64 inatId, const QString &name)
     if (count <= 0)
         return;
 
-    const auto reply = QMessageBox::question(
-        this, tr("Prune from Reference Tree"),
-        tr("Remove \"%1\" and %n other taxa from this tree? A future refresh "
-           "won't bring them back. Photos and matches already made are not "
-           "affected.",
-           nullptr, count - 1)
-            .arg(name),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (reply != QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Prune from Reference Tree");
+    c.text = tr("Remove \u201c%1\u201d and %n other taxa from this tree?", nullptr, count - 1).arg(name);
+    c.detail = tr("A future refresh won't bring them back. Photos and matches already made are not affected.");
+    c.accept = tr("Prune");
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
 
     if (store.pruneTaxonFromProject(pid, inatId) < 0) {
@@ -4983,15 +4985,14 @@ void MainWindow::removeSelectedCaptures(QListView *grid)
     if (ids.isEmpty())
         return;
 
-    const auto reply = QMessageBox::question(
-        this, tr("Remove from PhotoLife"),
-        tr("Remove %n photo(s) from PhotoLife's catalogue?\n\n"
-           "No files are deleted from your drive — this only drops the catalogue "
-           "entry, its thumbnail and any match. A rescan re-imports photos whose "
-           "files are still present.",
-           nullptr, int(ids.size())),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (reply != QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Remove from PhotoLife");
+    c.text = tr("Remove %n photo(s) from PhotoLife's catalogue?", nullptr, int(ids.size()));
+    c.detail = tr("No files are deleted from your drive: this only drops the catalogue entry, its thumbnail and "
+                  "any match. A rescan re-imports photos whose files are still present.");
+    c.accept = tr("Remove");
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
 
     scan::CatalogueMaintenance maint(m_app.database().connectionName());
@@ -5434,17 +5435,17 @@ void MainWindow::geotagFromGpx(const QList<int> &captureIds)
     const int located = int(std::count_if(targets.cbegin(), targets.cend(), [](const InatMatchTarget &t) { return t.hasGps; }));
     bool replace = true;
     if (located > 0) {
-        QMessageBox box(QMessageBox::Question, title,
-                        tr("%n of these photos already have a location.", nullptr, located), QMessageBox::NoButton, this);
-        box.setInformativeText(tr("Replace it with the position from the track, or keep theirs and set only the others?"));
-        QPushButton *replaceButton = box.addButton(tr("Replace"), QMessageBox::AcceptRole);
-        QPushButton *keepButton = box.addButton(tr("Keep Theirs"), QMessageBox::NoRole);
-        box.addButton(QMessageBox::Cancel);
-        box.setDefaultButton(keepButton);
-        box.exec();
-        if (box.clickedButton() != replaceButton && box.clickedButton() != keepButton)
+        Confirm c;
+        c.title = title;
+        c.text = tr("%n of these photos already have a location.", nullptr, located);
+        c.detail = tr("Replace it with the position from the track, or keep theirs and set only the others?");
+        c.accept = tr("Replace");
+        c.extra = {tr("Keep Theirs")};
+        c.byDefault = 1;
+        const int choice = ConfirmDialog::choose(this, c);
+        if (choice < 0)
             return;
-        replace = box.clickedButton() == replaceButton;
+        replace = choice == 0;
     }
     const int done = applyCoordinates(targets, 0, 0, replace, savedRawMode(), title, &positions);
     const int left = int(captureIds.size()) - int(positions.size());
@@ -5589,21 +5590,23 @@ bool MainWindow::pasteLocation(const QList<int> &captureIds)
     bool replace = false;
     if (located > 0) {
         const bool all = located == targets.size();
-        QMessageBox box(QMessageBox::Question, title,
-                        all ? (located == 1 ? tr("This photo already has a location. Replace it with %1?")
+        Confirm c;
+        c.title = title;
+        c.text = all ? (located == 1 ? tr("This photo already has a location. Replace it with %1?")
                                             : tr("These photos already have a location. Replace them with %1?"))
                                   .arg(geo::formatLatLon(at->y(), at->x()))
                             : (located == 1 ? tr("1 of these photos already has a location. Replace it too?")
                                             : tr("%1 of these photos already have a location. Replace theirs "
-                                                 "too?").arg(located)),
-                        QMessageBox::Cancel, this);
-        QPushButton *yes = box.addButton(all ? tr("Replace") : tr("Replace Theirs Too"), QMessageBox::AcceptRole);
-        QPushButton *keep = all ? nullptr : box.addButton(tr("Keep Theirs"), QMessageBox::RejectRole);
-        box.setDefaultButton(keep ? keep : yes);
-        box.exec();
-        if (box.clickedButton() == yes)
+                                                 "too?").arg(located));
+        c.accept = all ? tr("Replace") : tr("Replace Theirs Too");
+        if (!all) {
+            c.extra = {tr("Keep Theirs")};
+            c.byDefault = 1;
+        }
+        const int choice = ConfirmDialog::choose(this, c);
+        if (choice == 0)
             replace = true;
-        else if (!keep || box.clickedButton() != keep)
+        else if (choice != 1)
             return false;
     }
     const int done = applyCoordinates(targets, at->y(), at->x(), replace, savedRawMode(), title);
@@ -6080,13 +6083,13 @@ void MainWindow::fixRawGeolocation()
         notReady(tr("Fix RAW Photo Locations waits for the scan under way to finish."));
         return;
     }
-    if (QMessageBox::question(
-            this, tr("Fix RAW Photo Locations"),
-            tr("Some RAW photos may have an incorrect GPS location due to a bug that has "
-               "since been fixed (their hemisphere sign was sometimes lost, e.g. a Victoria "
-               "photo ending up near Japan). This re-reads location data from each RAW file "
-               "directly and corrects it in the catalogue. Continue?"))
-        != QMessageBox::Yes)
+    Confirm fix;
+    fix.title = tr("Fix RAW Photo Locations");
+    fix.text = tr("Re-read the location of every RAW photo from its file, and correct it in the catalogue?");
+    fix.detail = tr("Some RAW photos may have an incorrect GPS location due to a bug that has since been fixed "
+                    "(their hemisphere sign was sometimes lost, e.g. a Victoria photo ending up near Japan).");
+    fix.accept = tr("Fix Locations");
+    if (!ConfirmDialog::ask(this, fix))
         return;
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -6648,10 +6651,13 @@ void MainWindow::fillPlacesMenu(QMenu *menu)
         QMenu *remove = menu->addMenu(tr("Delete Place"));
         for (const geo::SavedPlace &p : places) {
             remove->addAction(p.name, this, [this, name = p.name] {
-                if (QMessageBox::question(this, tr("Delete Place"),
-                                          tr("Delete the saved place \u201c%1\u201d? Trips using it go back to "
-                                             "matching place names.").arg(name))
-                    != QMessageBox::Yes)
+                Confirm c;
+                c.title = tr("Delete Place");
+                c.text = tr("Delete the saved place \u201c%1\u201d?").arg(name);
+                c.detail = tr("Trips using it go back to matching place names.");
+                c.accept = tr("Delete");
+                c.risky = true;
+                if (!ConfirmDialog::ask(this, c))
                     return;
                 QList<geo::SavedPlace> kept = savedPlaces();
                 kept.removeIf([&](const geo::SavedPlace &q) { return q.name == name; });
@@ -6681,12 +6687,15 @@ void MainWindow::saveMapAreaAsPlace()
         return;
     const QList<geo::SavedPlace> places = savedPlaces();
     if (const auto existing = geo::findSavedPlace(places, name);
-        existing && existing->name.compare(m_mapAreaName, Qt::CaseInsensitive) != 0
-        && QMessageBox::question(this, tr("Save Area as Place"),
-                                 tr("There's already a place called \u201c%1\u201d. Replace it with this area?")
-                                     .arg(existing->name))
-               != QMessageBox::Yes)
-        return;
+        existing && existing->name.compare(m_mapAreaName, Qt::CaseInsensitive) != 0) {
+        Confirm c;
+        c.title = tr("Save Area as Place");
+        c.text = tr("There's already a place called \u201c%1\u201d. Replace it with this area?").arg(existing->name);
+        c.accept = tr("Replace");
+        c.risky = true;
+        if (!ConfirmDialog::ask(this, c))
+            return;
+    }
     m_app.settings().setSavedPlaces(geo::formatSavedPlaces(geo::withSavedPlace(places, {name, *area})));
     setMapArea(area, name);
     statusBar()->showMessage(tr("Saved \u201c%1\u201d. Search the library for place:%1, or use it as a trip's place.")
@@ -7671,15 +7680,18 @@ void MainWindow::exportReferenceTreePhotos()
     };
     // Photos only online have to come down first.
     if (const QStringList online = onlineOnlyRenditionsOfTree(pid); !online.isEmpty()) {
-        const auto answer = QMessageBox::question(
-            this, tr("Export Photo Collection"),
-            tr("%Ln of this tree's photo files are kept online, not on this computer. Download "
-               "them before exporting?\n\nOtherwise the export leaves them out.",
-               nullptr, int(online.size())),
-            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
-        if (answer == QMessageBox::Cancel)
+        Confirm c;
+        c.title = tr("Export Photo Collection");
+        c.text = tr("%Ln of this tree's photo files are kept online, not on this computer. Download them before "
+                    "exporting?",
+                    nullptr, int(online.size()));
+        c.detail = tr("Otherwise the export leaves them out.");
+        c.accept = tr("Download, Then Export");
+        c.extra = {tr("Export Without Them")};
+        const int answer = ConfirmDialog::choose(this, c);
+        if (answer < 0)
             return;
-        if (answer == QMessageBox::Yes) {
+        if (answer == 0) {
             fetchPhotos(online, start);
             return;
         }
@@ -8062,15 +8074,17 @@ void MainWindow::addFolderToLibrary(const QString &dir, std::function<void()> af
         const QString root = QDir::cleanPath(m_app.settings().libraryRoot());
         bool outside = false;
         sync::PathMapping(root).toServer(clean, &outside);
-        if (outside
-            && QMessageBox::warning(
-                   this, tr("Add Folder to Library"),
-                   tr("\"%1\" isn't inside this catalogue's photo library folder (%2), so your "
-                      "collaborators won't be able to open its photos.\n\nAdd it anyway?")
-                       .arg(QDir::toNativeSeparators(clean), QDir::toNativeSeparators(root)),
-                   QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-                   != QMessageBox::Yes)
-            return;
+        if (outside) {
+            Confirm c;
+            c.title = tr("Add Folder to Library");
+            c.text = tr("\u201c%1\u201d isn't inside this catalogue's photo library folder (%2), so your "
+                        "collaborators won't be able to open its photos. Add it anyway?")
+                         .arg(QDir::toNativeSeparators(clean), QDir::toNativeSeparators(root));
+            c.accept = tr("Add Anyway");
+            c.risky = true;
+            if (!ConfirmDialog::ask(this, c))
+                return;
+        }
     }
     roots.append(clean);
     m_app.settings().setWatchedRoots(roots);
@@ -8430,17 +8444,14 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     // Copying from a card: say so first.
     if (CardImportJob *job = m_organiseView->cardImportJob(); job->isRunning() && !m_closeConfirmed) {
-        QMessageBox box(QMessageBox::Question, tr("Import from Card"),
-                        tr("Photos are still being copied from the card (%L1 of %L2).")
-                            .arg(job->done())
-                            .arg(job->total()),
-                        QMessageBox::NoButton, this);
-        box.setInformativeText(tr("Stop and quit? What's copied so far stays, and importing again carries on "
-                                  "from there."));
-        QPushButton *quit = box.addButton(tr("Stop and Quit"), QMessageBox::DestructiveRole);
-        box.addButton(tr("Keep Importing"), QMessageBox::RejectRole);
-        box.exec();
-        if (box.clickedButton() != quit) {
+        Confirm c;
+        c.title = tr("Import from Card");
+        c.text = tr("Photos are still being copied from the card (%L1 of %L2).").arg(job->done()).arg(job->total());
+        c.detail = tr("Stop and quit? What's copied so far stays, and importing again carries on from there.");
+        c.accept = tr("Stop and Quit");
+        c.cancel = tr("Keep Importing");
+        c.risky = true;
+        if (!ConfirmDialog::ask(this, c)) {
             event->ignore();
             return;
         }
@@ -8453,25 +8464,21 @@ void MainWindow::closeEvent(QCloseEvent *event)
             return;
         }
         const int pending = m_app.syncService().pendingChanges(m_app.database().connectionName());
-        QMessageBox box(QMessageBox::Question, tr("Finish Editing?"),
-                        pending > 0 ? tr("You have %n change(s) not yet sent to the shared "
-                                         "catalogue.", nullptr, pending)
-                                    : tr("You're still editing the shared catalogue, so nobody "
-                                         "else can edit it."),
-                        QMessageBox::NoButton, this);
-        box.setInformativeText(tr("Finish Editing sends your changes and lets others edit."));
-        QPushButton *finish = box.addButton(tr("Finish Editing"), QMessageBox::AcceptRole);
-        QPushButton *keep = box.addButton(tr("Keep Editing Later"), QMessageBox::DestructiveRole);
-        box.addButton(QMessageBox::Cancel);
-        box.setDefaultButton(finish);
-        box.exec();
-        if (box.clickedButton() == finish) {
+        Confirm c;
+        c.title = tr("Finish Editing?");
+        c.text = pending > 0 ? tr("You have %n change(s) not yet sent to the shared catalogue.", nullptr, pending)
+                             : tr("You're still editing the shared catalogue, so nobody else can edit it.");
+        c.detail = tr("Finish Editing sends your changes and lets others edit.");
+        c.accept = tr("Finish Editing");
+        c.extra = {tr("Keep Editing Later")};
+        const int choice = ConfirmDialog::choose(this, c);
+        if (choice == 0) {
             m_closeAfterSync = true;
             runSync(sync::SyncService::Op::FinishEditing, true);
             event->ignore();
             return;
         }
-        if (box.clickedButton() != keep) {
+        if (choice != 1) {
             event->ignore();
             return;
         }
@@ -8725,14 +8732,15 @@ void MainWindow::checkSecretsAtStart()
     // A server catalogue whose password isn't on this computer (a settings
     // file copied from another): ask for it now, before anything connects.
     if (settings.syncEnabled() && settings.activeProfile().pg.pgPassword.isEmpty()) {
-        QMessageBox box(QMessageBox::Information, tr("Server Password"),
-                        tr("The password for the shared catalogue \u201c%1\u201d isn't on this computer yet "
-                           "(passwords are kept in each computer's own keychain). Enter it to connect.")
-                            .arg(settings.activeProfile().name),
-                        QMessageBox::Cancel, this);
-        QPushButton *enter = box.addButton(tr("Enter Password…"), QMessageBox::AcceptRole);
-        box.exec();
-        if (box.clickedButton() == enter)
+        Confirm c;
+        c.title = tr("Server Password");
+        c.text = tr("The password for the shared catalogue \u201c%1\u201d isn't on this computer yet. Enter it "
+                    "to connect.")
+                     .arg(settings.activeProfile().name);
+        c.detail = tr("Passwords are kept in each computer's own keychain.");
+        c.accept = tr("Enter Password…");
+        c.cancel = tr("Not Now");
+        if (ConfirmDialog::ask(this, c))
             editServerSettings();
     }
 }
@@ -8861,24 +8869,22 @@ void MainWindow::switchToCatalogue(const QString &id)
     // Leaving a server catalogue you're editing: offer to finish first.
     if (settings.syncEnabled() && settings.syncEditing()) {
         const int pending = m_app.syncService().pendingChanges(m_app.database().connectionName());
-        QMessageBox box(QMessageBox::Question, tr("Switch Catalogue"),
-                        tr("You're editing \"%1\".").arg(settings.activeProfile().name),
-                        QMessageBox::NoButton, this);
-        box.setInformativeText(
+        Confirm c;
+        c.title = tr("Switch Catalogue");
+        c.text = tr("You're editing \u201c%1\u201d.").arg(settings.activeProfile().name);
+        c.detail = (
             (pending > 0 ? tr("%n change(s) haven't been sent yet. ", nullptr, pending) : QString())
             + tr("Finish Editing sends them and lets others edit; or switch now and carry on "
                  "editing when you come back (others stay read-only meanwhile)."));
-        QPushButton *finish = box.addButton(tr("Finish Editing, Then Switch"), QMessageBox::AcceptRole);
-        QPushButton *keep = box.addButton(tr("Switch, Keep Editing Later"), QMessageBox::DestructiveRole);
-        box.addButton(QMessageBox::Cancel);
-        box.setDefaultButton(finish);
-        box.exec();
-        if (box.clickedButton() == finish) {
+        c.accept = tr("Finish Editing, Then Switch");
+        c.extra = {tr("Switch, Keep Editing Later")};
+        const int choice = ConfirmDialog::choose(this, c);
+        if (choice == 0) {
             m_switchAfterSync = id;
             runSync(sync::SyncService::Op::FinishEditing, true);
             return;
         }
-        if (box.clickedButton() != keep)
+        if (choice != 1)
             return;
     }
     settings.setActiveProfile(id);
@@ -9247,12 +9253,13 @@ void MainWindow::onSyncFinished(const sync::SyncService::Outcome &o)
         }
         if (m_closeAfterSync) {
             m_closeAfterSync = false;
-            const auto reply = QMessageBox::question(
-                this, tr("Finish Editing"),
-                tr("Your changes couldn't be sent:\n\n%1\n\nClose anyway? They stay on this "
-                   "computer, and you keep the edit lock.")
-                    .arg(o.error));
-            if (reply == QMessageBox::Yes) {
+            Confirm c;
+            c.title = tr("Finish Editing");
+            c.text = tr("Your changes couldn't be sent: %1").arg(o.error);
+            c.detail = tr("Close anyway? They stay on this computer, and you keep the edit lock.");
+            c.accept = tr("Close Anyway");
+            c.cancel = tr("Don't Close");
+            if (ConfirmDialog::ask(this, c)) {
                 m_closeConfirmed = true;
                 close();
             }
@@ -9300,7 +9307,12 @@ void MainWindow::onSyncFinished(const sync::SyncService::Outcome &o)
                         + tr("%n change(s) made on this computer while not editing will be "
                              "replaced.",
                              nullptr, v.pending());
-            if (QMessageBox::question(this, tr("Get Latest"), text) == QMessageBox::Yes)
+            Confirm c;
+            c.title = tr("Get Latest");
+            c.text = text;
+            c.accept = tr("Get Latest");
+            c.risky = v.pending() > 0;   // it replaces changes made here
+            if (ConfirmDialog::ask(this, c))
                 runSync(Op::Pull, true);
         }
         break;
@@ -9649,18 +9661,18 @@ void MainWindow::onPhotoSyncFinished(const libsync::PhotoSyncService::Outcome &o
             return;
         }
         const libsync::LibraryPlan &plan = *o.plan;
-        if (!plan.freeable.isEmpty()
-            && QMessageBox::question(
-                   this, tr("Free Up Space"),
-                   tr("%Ln photo file(s) on this computer (%1) aren't in the reference trees you "
-                      "keep, and are safely online. Move these copies out of the library, into "
-                      "%2 in the library folder?\n\nPhotoLife never deletes them: the space is "
-                      "freed once you empty that folder yourself. They stay online, and download "
-                      "again if you open them or tick their trees.",
-                      nullptr, int(plan.freeable.size()))
-                       .arg(QLocale().formattedDataSize(plan.freeableBytes),
-                            QLatin1String(libsync::LibrarySync::kTrashDir)))
-                   == QMessageBox::Yes) {
+        Confirm freeUp;
+        freeUp.title = tr("Free Up Space");
+        freeUp.text = tr("%Ln photo file(s) on this computer (%1) aren't in the reference trees you keep, and are "
+                         "safely online. Move these copies out of the library, into %2 in the library folder?",
+                         nullptr, int(plan.freeable.size()))
+                          .arg(QLocale().formattedDataSize(plan.freeableBytes),
+                               QLatin1String(libsync::LibrarySync::kTrashDir));
+        freeUp.detail = tr("PhotoLife never deletes them: the space is freed once you empty that folder yourself. "
+                           "They stay online, and download again if you open them or tick their trees.");
+        freeUp.accept = tr("Move Them");
+        freeUp.cancel = tr("Keep Them");
+        if (!plan.freeable.isEmpty() && ConfirmDialog::ask(this, freeUp)) {
             m_downloadAfterFreeUp = !plan.toDownload.isEmpty();
             runPhotoSync(Mode::FreeUp, true);
             return;
@@ -9693,13 +9705,13 @@ void MainWindow::onPhotoSyncFinished(const libsync::PhotoSyncService::Outcome &o
             if (!o.ok || v.photosFailed > 0)   // the photos are up: only the removal fell short
                 m_app.notices().error(detail.isEmpty() ? error : detail + QLatin1Char(' ') + error, QStringLiteral("photo-sync"));
         } else if (!o.ok || v.photosFailed > 0) {
-            proceed = QMessageBox::question(
-                          this, syncOpTitle(op),
-                          tr("Some photos couldn't be uploaded, so collaborators can't get them "
-                             "yet — PhotoLife tries again at the next sync.\n\n%1\n\nSend the "
-                             "catalogue anyway?")
-                              .arg(error))
-                      == QMessageBox::Yes;
+            Confirm c;
+            c.title = syncOpTitle(op);
+            c.text = tr("Some photos couldn't be uploaded, so collaborators can't get them yet. Send the "
+                        "catalogue anyway?");
+            c.detail = error + QLatin1Char(' ') + tr("PhotoLife tries the photos again at the next sync.");
+            c.accept = tr("Send Anyway");
+            proceed = ConfirmDialog::ask(this, c);
         }
         if (proceed) {
             m_photosUploadedForOp = true;
@@ -9811,50 +9823,57 @@ bool MainWindow::offerOnlineRemoval(const libsync::LibraryPlan &plan, bool revie
     for (const libsync::RemoteEntry &e : std::as_const(entries))
         rels << e.relPath;
     std::sort(rels.begin(), rels.end());
-    const QString list = rels.mid(0, 500).join(QLatin1Char('\n'))
-                         + (rels.size() > 500 ? tr("\n… and %Ln more", nullptr, int(rels.size() - 500))
-                                              : QString());
     const auto &config = m_app.photoSync().config();
     const QString library = QDir::toNativeSeparators(config.libraryRoot);
 
     if (plan.deletionsLookSuspicious) {
-        QMessageBox box(QMessageBox::Warning, title,
-                        tr("%Ln photo(s) synced to this computer are no longer in the library "
-                           "folder %1 — more than usually get deleted at once.\n\nIf its drive "
-                           "isn't connected, or the folder was moved or renamed, put it back: "
-                           "nothing has been removed online.",
-                           nullptr, int(rels.size()))
-                            .arg(library),
-                        QMessageBox::NoButton, this);
-        box.setDetailedText(list);
-        QPushButton *anyway = nullptr;
-        if (review)
-            anyway = box.addButton(tr("I Deleted Them — Remove Online"), QMessageBox::DestructiveRole);
-        box.addButton(review ? QMessageBox::Cancel : QMessageBox::Ok);
-        box.exec();
-        if (!anyway || box.clickedButton() != anyway)
+        const QString text = tr("%Ln photo(s) synced to this computer are no longer in the library folder %1, "
+                                "more than usually get deleted at once.",
+                                nullptr, int(rels.size()))
+                                 .arg(library);
+        const QString detail = tr("If its drive isn't connected, or the folder was moved or renamed, put it back: "
+                                  "nothing has been removed online.");
+        if (!review) {
+            Notice n;
+            n.text = text + QLatin1Char(' ') + detail;
+            n.tone = QStringLiteral("warn");
+            n.detailsTitle = title;
+            n.details = rels;
+            n.key = QStringLiteral("online-removal");
+            m_app.notices().post(n);
+            return false;
+        }
+        Confirm c;
+        c.title = title;
+        c.text = text;
+        c.detail = detail;
+        c.items = rels;
+        c.accept = tr("I Deleted Them \u2014 Remove Online");
+        c.risky = true;
+        if (!ConfirmDialog::ask(this, c))
             return false;
     } else {
         const bool drive = config.store == QLatin1String(Settings::kPhotoStoreDrive);
-        QMessageBox box(QMessageBox::Question, title,
-                        tr("%Ln photo(s) you deleted from the library folder on this computer are "
-                           "still in the photo storage. Remove them there too?",
-                           nullptr, int(rels.size())),
-                        QMessageBox::NoButton, this);
-        box.setInformativeText(
+        Confirm c;
+        c.title = title;
+        c.text = tr("%Ln photo(s) you deleted from the library folder on this computer are still in the photo "
+                    "storage. Remove them there too?",
+                    nullptr, int(rels.size()));
+        c.detail = (
             (drive ? tr("They go to Google Drive's bin, where they're kept for 30 days.")
                    : tr("They're moved under trash/ in the storage bucket."))
             + QLatin1Char(' ')
             + tr("Collaborators' copies move to %1 in their library folders at their next sync. "
                  "Nothing on this computer is touched.")
                   .arg(QLatin1String(libsync::LibrarySync::kTrashDir)));
-        box.setDetailedText(list);
-        QPushButton *remove = box.addButton(tr("Remove Online"), QMessageBox::DestructiveRole);
-        QPushButton *keep = box.addButton(tr("Keep Online"), QMessageBox::RejectRole);
-        box.addButton(tr("Decide Later"), QMessageBox::NoRole);
-        box.setDefaultButton(keep);
-        box.exec();
-        if (box.clickedButton() == keep) {
+        c.items = rels;
+        c.accept = tr("Remove Online");
+        c.risky = true;
+        c.extra = {tr("Keep Online")};
+        c.cancel = tr("Decide Later");
+        c.byDefault = 1;
+        const int choice = ConfirmDialog::choose(this, c);
+        if (choice == 1) {
             if (m_app.photoSync().keepOnline(rels))
                 statusBar()->showMessage(
                     tr("Kept %Ln deleted photo(s) online; Server ▸ Remove Deleted Photos Online "
@@ -9863,7 +9882,7 @@ bool MainWindow::offerOnlineRemoval(const libsync::LibraryPlan &plan, bool revie
                     10000);
             return false;
         }
-        if (box.clickedButton() != remove)
+        if (choice != 0)
             return false;
     }
 
@@ -9967,25 +9986,23 @@ bool MainWindow::confirmSend(bool finishing)
     m_serverView.changes = summary;
     updateSyncStatus();
 
-    QMessageBox box(QMessageBox::Question, finishing ? tr("Finish Editing") : tr("Sync"),
-                    tr("Send these changes to the shared catalogue?"), QMessageBox::NoButton, this);
-    box.setInformativeText(summary->headline() + QStringLiteral("\n\n")
-                           + (finishing ? tr("Others can edit once they're sent.")
-                                        : tr("You keep editing afterwards.")));
-    QPushButton *send = box.addButton(tr("Send"), QMessageBox::AcceptRole);
-    QPushButton *review = box.addButton(tr("Review…"), QMessageBox::ActionRole);
-    box.addButton(QMessageBox::Cancel);
-    box.setDefaultButton(send);
-    auto *dontAsk = new QCheckBox(tr("Don't ask again"), &box);
-    box.setCheckBox(dontAsk);
-    box.exec();
-    if (box.clickedButton() == review) {
+    Confirm c;
+    c.title = finishing ? tr("Finish Editing") : tr("Sync");
+    c.text = tr("Send these changes to the shared catalogue?");
+    c.detail = summary->headline() + QLatin1Char(' ')
+               + (finishing ? tr("Others can edit once they're sent.") : tr("You keep editing afterwards."));
+    c.accept = tr("Send");
+    c.extra = {tr("Review…")};
+    c.option = tr("Don't ask again");
+    bool dontAsk = false;
+    const int choice = ConfirmDialog::choose(this, c, &dontAsk);
+    if (choice == 1) {
         showReviewChanges();
         return false;
     }
-    if (box.clickedButton() != send)
+    if (choice != 0)
         return false;
-    if (dontAsk->isChecked())
+    if (dontAsk)
         m_app.settings().setSyncConfirmSend(false);
     return true;
 }
@@ -10016,25 +10033,18 @@ void MainWindow::offerBreakLock()
 {
     const QString who = m_serverView.state ? m_serverView.state->lockedBy : tr("Someone");
     const QString since = m_serverView.state ? describeLockTime(m_serverView.state->lockedAt) : QString();
-    QMessageBox box(QMessageBox::Information, tr("Take Over Editing"),
-                    since.isEmpty() ? tr("%1 is editing the shared catalogue.").arg(who)
-                                    : tr("%1 has been editing the shared catalogue since %2.")
-                                          .arg(who, since),
-                    QMessageBox::NoButton, this);
-    box.setInformativeText(
-        tr("Only one person edits at a time. If %1 has finished but forgot to Finish Editing "
-           "(or their computer is off), you can take over — any changes they haven't sent "
-           "yet will then be lost to them.")
-            .arg(who));
-    QPushButton *take = box.addButton(tr("Take Over Editing…"), QMessageBox::DestructiveRole);
-    box.addButton(QMessageBox::Cancel);
-    box.exec();
-    if (box.clickedButton() != take)
-        return;
-    if (QMessageBox::warning(this, tr("Take Over Editing"),
-                             tr("Take over editing from %1?").arg(who),
-                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-        == QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Take Over Editing");
+    c.text = since.isEmpty() ? tr("%1 is editing the shared catalogue. Take over from them?").arg(who)
+                             : tr("%1 has been editing the shared catalogue since %2. Take over from them?")
+                                   .arg(who, since);
+    c.detail = tr("Only one person edits at a time. If %1 has finished but forgot to Finish Editing (or their "
+                  "computer is off), you can take over: any changes they haven't sent yet will then be lost "
+                  "to them.")
+                   .arg(who);
+    c.accept = tr("Take Over Editing");
+    c.risky = true;
+    if (ConfirmDialog::ask(this, c))
         startEditing(true);
 }
 
@@ -10180,26 +10190,22 @@ void MainWindow::discardChanges()
         m_app.notices().muted(tr("There's nothing to discard: this computer matches the last sync."));
         return;
     }
-    QMessageBox box(QMessageBox::Warning, tr("Discard My Changes"),
-                    tr("Discard these changes and go back to the catalogue as it was at your last "
-                       "sync?"),
-                    QMessageBox::NoButton, this);
-    box.setInformativeText(summary->headline() + QStringLiteral("\n\n")
-                           + tr("PhotoLife restarts to finish. The current catalogue is kept as a "
-                                "backup, so this can be undone with Restore a Backup."));
-    QCheckBox *release = nullptr;
-    if (editing && !m_serverView.offline) {
-        release = new QCheckBox(tr("Also stop editing (let others edit)"), &box);
-        box.setCheckBox(release);
-    }
-    QPushButton *discard = box.addButton(tr("Discard Changes"), QMessageBox::DestructiveRole);
-    box.addButton(QMessageBox::Cancel);
-    box.exec();
-    if (box.clickedButton() != discard)
+    Confirm c;
+    c.title = tr("Discard My Changes");
+    c.text = tr("Discard these changes and go back to the catalogue as it was at your last sync?");
+    c.detail = summary->headline() + QLatin1Char(' ')
+               + tr("PhotoLife restarts to finish. The current catalogue is kept as a backup, so this can be "
+                    "undone with Restore a Backup.");
+    if (editing && !m_serverView.offline)
+        c.option = tr("Also stop editing (let others edit)");
+    c.accept = tr("Discard Changes");
+    c.risky = true;
+    bool releaseTicked = false;
+    if (!ConfirmDialog::ask(this, c, &releaseTicked))
         return;
     if (m_reviewDialog)
         m_reviewDialog->close();
-    runSync(release && release->isChecked() ? Op::DiscardAndRelease : Op::Discard, true);
+    runSync(releaseTicked ? Op::DiscardAndRelease : Op::Discard, true);
 }
 
 void MainWindow::restoreBackup()
@@ -10224,14 +10230,17 @@ void MainWindow::restoreBackup()
     if (!ok)
         return;
     const QString path = backups.at(labels.indexOf(chosen));
-    QString text = tr("Restore %1? PhotoLife restarts to finish; the current catalogue is kept as "
-                      "a backup.")
-                       .arg(QFileInfo(path).fileName());
+    Confirm c;
+    c.title = tr("Restore a Backup");
+    c.text = tr("Restore %1?").arg(QFileInfo(path).fileName());
+    c.detail = tr("PhotoLife restarts to finish; the current catalogue is kept as a backup.");
     if (m_app.settings().syncEnabled())
-        text += QStringLiteral("\n\n")
-                + tr("Anything in it that differs from your last sync then shows as your changes "
-                     "(Review Changes). Nothing is sent until you Sync while editing.");
-    if (QMessageBox::question(this, tr("Restore a Backup"), text) != QMessageBox::Yes)
+        c.detail += QLatin1Char(' ')
+                    + tr("Anything in it that differs from your last sync then shows as your changes "
+                         "(Review Changes). Nothing is sent until you Sync while editing.");
+    c.accept = tr("Restore");
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
     if (service.isRunning()) {
         statusBar()->showMessage(tr("The server is busy — try again in a moment."), 6000);
@@ -10293,14 +10302,15 @@ void MainWindow::setUpSharedCatalogue()
 
     const auto check = runAndWait(sync::SyncService::Op::Check);
     if (!check.ok || !check.state) {
-        QMessageBox box(QMessageBox::Warning, tr("Server Catalogue"),
-                        tr("Couldn't reach \"%1\".").arg(serverName), QMessageBox::NoButton, this);
-        box.setInformativeText(check.error);
-        QPushButton *retry = box.addButton(tr("Try Again"), QMessageBox::AcceptRole);
-        box.addButton(tr("Back to Local Catalogue"), QMessageBox::RejectRole);
-        box.exec();
+        Confirm c;
+        c.title = tr("Server Catalogue");
+        c.text = tr("Couldn't reach \u201c%1\u201d.").arg(serverName);
+        c.detail = check.error;
+        c.accept = tr("Try Again");
+        c.cancel = tr("Back to Local Catalogue");
+        const bool retry = ConfirmDialog::ask(this, c);
         m_syncSetupRunning = false;
-        if (box.clickedButton() == retry)
+        if (retry)
             QTimer::singleShot(0, this, &MainWindow::setUpSharedCatalogue);
         else
             backToLocal();
@@ -10309,39 +10319,37 @@ void MainWindow::setUpSharedCatalogue()
 
     const QString localPath = settings.profileDatabasePath(QString::fromLatin1(Settings::kLocalProfileId));
     const QString localSummary = CataloguesPage::describeCatalogueFile(localPath);
-    QMessageBox box(QMessageBox::Question, tr("Server Catalogue: %1").arg(serverName), QString(),
-                    QMessageBox::NoButton, this);
-    QPushButton *download = nullptr, *fromLocal = nullptr, *empty = nullptr;
-    if (check.state->empty) {
-        box.setText(tr("\"%1\" is empty. How do you want to start it?").arg(serverName));
-        box.setInformativeText(
-            tr("From your Local catalogue (%1): a copy is published to the server; your Local "
-               "catalogue itself stays as it is.\n\nOr start empty, and add photos and reference "
-               "trees here.")
-                .arg(localSummary));
-        fromLocal = box.addButton(tr("Copy My Local Catalogue"), QMessageBox::AcceptRole);
-        empty = box.addButton(tr("Start Empty"), QMessageBox::ActionRole);
+    Confirm start;
+    start.title = tr("Server Catalogue: %1").arg(serverName);
+    const bool isEmpty = check.state->empty;
+    if (isEmpty) {
+        start.text = tr("\u201c%1\u201d is empty. How do you want to start it?").arg(serverName);
+        start.detail = tr("From your Local catalogue (%1): a copy is published to the server; your Local "
+                          "catalogue itself stays as it is. Or start empty, and add photos and reference trees "
+                          "here.")
+                           .arg(localSummary);
+        start.accept = tr("Copy My Local Catalogue");
+        start.extra = {tr("Start Empty")};
     } else {
-        box.setText(tr("Get the catalogue from \"%1\"?").arg(serverName));
-        box.setInformativeText(
-            tr("The server has %n reference tree(s)", nullptr, check.state->trees)
-            + tr(" and %1 photos. A working copy is downloaded to this computer, separate from "
-                 "your Local catalogue.")
-                  .arg(QLocale().toString(check.state->photos)));
-        download = box.addButton(tr("Download"), QMessageBox::AcceptRole);
+        start.text = tr("Get the catalogue from \u201c%1\u201d?").arg(serverName);
+        start.detail = tr("The server has %n reference tree(s)", nullptr, check.state->trees)
+                       + tr(" and %1 photos. A working copy is downloaded to this computer, separate from "
+                            "your Local catalogue.")
+                             .arg(QLocale().toString(check.state->photos));
+        start.accept = tr("Download");
     }
-    QPushButton *back = box.addButton(tr("Back to Local Catalogue"), QMessageBox::RejectRole);
-    box.setDefaultButton(back);
-    box.exec();
+    start.cancel = tr("Back to Local Catalogue");
+    start.byDefault = -1;
+    const int choice = ConfirmDialog::choose(this, start);
 
     sync::SyncService::Outcome result;
-    if (download && box.clickedButton() == download) {
+    if (!isEmpty && choice == 0) {
         result = runAndWait(sync::SyncService::Op::Pull);
-    } else if (fromLocal && box.clickedButton() == fromLocal) {
+    } else if (isEmpty && choice == 0) {
         result = runAndWait(sync::SyncService::Op::PublishFromFile, localPath);
         if (result.ok)
             settings.setSyncEditing(true);   // publishing takes the edit lock
-    } else if (empty && box.clickedButton() == empty) {
+    } else if (isEmpty && choice == 1) {
         result = runAndWait(sync::SyncService::Op::Publish);
         if (result.ok)
             settings.setSyncEditing(true);

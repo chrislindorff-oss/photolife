@@ -1,5 +1,7 @@
 #include "ui/LibraryFoldersDialog.h"
 
+#include "ui/ConfirmDialog.h"
+
 #include "app/Application.h"
 #include "db/Database.h"
 #include "scan/CatalogueMaintenance.h"
@@ -17,7 +19,6 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -407,13 +408,13 @@ void LibraryFoldersDialog::removeSelected()
     };
 
     if (exists) {
-        const auto reply = QMessageBox::question(
-            this, tr("Remove Folder"),
-            tr("Stop watching \u201c%1\u201d? Its catalogued photos are kept: this only takes it off the "
-               "library's list of folders.")
-                .arg(QDir::toNativeSeparators(root)),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if (reply != QMessageBox::Yes)
+        Confirm c;
+        c.title = tr("Remove Folder");
+        c.text = tr("Stop watching \u201c%1\u201d?").arg(QDir::toNativeSeparators(root));
+        c.detail = tr("Its catalogued photos are kept: this only takes it off the library's list of folders.");
+        c.accept = tr("Stop Watching");
+        c.byDefault = -1;
+        if (!ConfirmDialog::ask(this, c))
             return;
         stopWatching();
         reload();
@@ -424,20 +425,21 @@ void LibraryFoldersDialog::removeSelected()
     scan::CatalogueMaintenance maint(m_app.database().connectionName());
     const int captureCount = maint.captureCountUnderFolder(root);
 
-    QMessageBox box(QMessageBox::Warning, tr("Remove Folder"),
-                    tr("\u201c%1\u201d isn't there any more: it may have been renamed or deleted, or be on a drive "
-                       "that isn't connected.\n\n%n catalogued photo(s) are still on record from it. Purge "
-                       "them, or keep them in case it comes back?",
-                       nullptr, captureCount)
-                        .arg(QDir::toNativeSeparators(root)),
-                    QMessageBox::NoButton, this);
-    QPushButton *purgeButton = box.addButton(tr("Purge"), QMessageBox::DestructiveRole);
-    QPushButton *retainButton = box.addButton(tr("Keep Records"), QMessageBox::AcceptRole);
-    box.addButton(QMessageBox::Cancel);
-    box.setDefaultButton(retainButton);
-    box.exec();
+    Confirm c;
+    c.title = tr("Remove Folder");
+    c.text = tr("\u201c%1\u201d isn't there any more: it may have been renamed or deleted, or be on a drive that "
+                "isn't connected.")
+                 .arg(QDir::toNativeSeparators(root));
+    c.detail = tr("%n catalogued photo(s) are still on record from it. Purge them, or keep them in case it comes "
+                  "back?",
+                  nullptr, captureCount);
+    c.accept = tr("Purge");
+    c.risky = true;
+    c.extra = {tr("Keep Records")};
+    c.byDefault = 1;
+    const int choice = ConfirmDialog::choose(this, c);
 
-    if (box.clickedButton() == purgeButton) {
+    if (choice == 0) {
         const int removed = maint.purgeFolder(root);
         if (removed < 0) {
             showMessage(tr("Couldn't purge \u201c%1\u201d: %2").arg(folderName(root), maint.error()),
@@ -450,7 +452,7 @@ void LibraryFoldersDialog::removeSelected()
                         .arg(folderName(root))
                         .arg(captureCount),
                     QStringLiteral("ok"));
-    } else if (box.clickedButton() == retainButton) {
+    } else if (choice == 1) {
         stopWatching();
         reload();
         showMessage(tr("No longer watching \u201c%1\u201d; its records are kept.").arg(folderName(root)),

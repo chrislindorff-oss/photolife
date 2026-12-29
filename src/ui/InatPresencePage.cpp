@@ -1,5 +1,7 @@
 #include "ui/InatPresencePage.h"
 
+#include "ui/ConfirmDialog.h"
+
 #include "app/Application.h"
 #include "db/Database.h"
 #include "inat/InatPresence.h"
@@ -21,7 +23,6 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSet>
 #include <QToolButton>
@@ -526,11 +527,14 @@ void InatPresencePage::undoLastCheck()
     const QString run = inat::PresenceStore::lastRun(conn);
     if (run.isEmpty())
         return;
-    if (QMessageBox::question(this, tr("Undo Last Check"),
-                              tr("Forget what the last check decided: the photos it marked on iNaturalist go back to "
-                                 "To upload, and its matches to check are removed. Photos you've decided on since "
-                                 "keep your decision."))
-        != QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Undo Last Check");
+    c.text = tr("Forget what the last check decided?");
+    c.detail = tr("The photos it marked on iNaturalist go back to To upload, and its matches to check are removed. "
+                  "Photos you've decided on since keep your decision.");
+    c.accept = tr("Undo Last Check");
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
     const int undone = inat::PresenceStore::undoRun(conn, run);
     runStrip()->say(tr("Undone: %n photo(s).", nullptr, std::max(0, undone)));

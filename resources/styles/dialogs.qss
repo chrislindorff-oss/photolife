@@ -146,3 +146,55 @@ QProgressBar#storageBar::chunk {
     background: @accent@;
     border-radius: 3px;
 }
+
+/* ---------- Dialog parts and the PhotoLife question (DialogParts, ConfirmDialog) ---------- */
+
+QLabel#dialogSummary {
+    color: @textPrimary@;
+    font-weight: 600;
+}
+
+QLabel#confirmGlyph {
+    color: @accent@;
+    font-size: 22px;
+    font-weight: 600;
+    min-width: 28px;
+}
+
+QLabel#confirmGlyph[risky="true"] {
+    color: @statusWarn@;
+}
+
+QLabel#confirmText {
+    color: @textPrimary@;
+}
+
+QPlainTextEdit#confirmItems {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radiusSmall@px;
+}
+
+/* The button that deletes, overwrites or can't be undone. */
+QPushButton[risk="danger"] {
+    background: @statusErr@;
+    border-color: @statusErr@;
+    color: @accentText@;
+}
+
+QPushButton[risk="danger"]:hover {
+    border-color: @textPrimary@;
+}
+
+QPushButton[risk="danger"]:disabled {
+    background: @surface@;
+    border-color: @borderSubtle@;
+    color: @textMuted@;
+}
+
+/* Cancel as the default (Enter) beside a risky button: marked, not filled. */
+QPushButton[quiet="true"]:default {
+    background: @surface@;
+    border-color: @accent@;
+    color: @textPrimary@;
+}

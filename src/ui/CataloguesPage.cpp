@@ -1,5 +1,7 @@
 #include "ui/CataloguesPage.h"
 
+#include "ui/ConfirmDialog.h"
+
 #include "settings/Settings.h"
 #include "ui/CatalogueSettingsDialog.h"
 #include "ui/RowDelegate.h"
@@ -15,7 +17,6 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QSqlDatabase>
@@ -229,22 +230,21 @@ void CataloguesPage::removeServer()
     const auto p = m_settings.profile(selectedId());
     if (!p || !p->server || p->id == m_settings.activeProfile().id)
         return;
-    QMessageBox box(QMessageBox::Warning, tr("Remove Server Catalogue"),
-                    tr("Remove \"%1\" from this computer?").arg(p->name), QMessageBox::NoButton, this);
-    box.setInformativeText(tr("The shared catalogue on the server isn't affected, and you can add "
-                              "it again later."));
-    auto *deleteCopy = new QCheckBox(tr("Also delete this computer's working copy and its backups"), &box);
-    box.setCheckBox(deleteCopy);
-    QPushButton *remove = box.addButton(tr("Remove"), QMessageBox::DestructiveRole);
-    box.addButton(QMessageBox::Cancel);
-    box.exec();
-    if (box.clickedButton() != remove)
+    Confirm c;
+    c.title = tr("Remove Server Catalogue");
+    c.text = tr("Remove \"%1\" from this computer?").arg(p->name);
+    c.detail = tr("The shared catalogue on the server isn't affected, and you can add it again later.");
+    c.option = tr("Also delete this computer's working copy and its backups");
+    c.accept = tr("Remove");
+    c.risky = true;
+    bool deleteCopy = false;
+    if (!ConfirmDialog::ask(this, c, &deleteCopy))
         return;
     const QString folder = QFileInfo(m_settings.profileDatabasePath(p->id)).absolutePath();
     m_settings.removeServerProfile(p->id);
     // Only ever a server's own folder (data/servers/<id>), never the Local one.
     bool deleted = false;
-    if (deleteCopy->isChecked() && QFileInfo(folder).dir().dirName() == QLatin1String("servers"))
+    if (deleteCopy && QFileInfo(folder).dir().dirName() == QLatin1String("servers"))
         deleted = QDir(folder).removeRecursively();
     reload();
     showMessage(deleted ? tr("Removed \u201c%1\u201d and this computer's working copy.").arg(p->name)

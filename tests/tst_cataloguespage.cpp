@@ -33,13 +33,13 @@ QPushButton *button(QWidget *in, const QString &text)
     return nullptr;
 }
 
-// Answers the next message box with the button whose text is `text`.
+// Answers the next question (a ConfirmDialog) with the button whose text is `text`.
 void answerNextBox(const QString &text)
 {
     QTimer::singleShot(0, [text] {
         for (QWidget *w : QApplication::topLevelWidgets())
-            if (auto *box = qobject_cast<QMessageBox *>(w); box && box->isVisible())
-                for (QAbstractButton *b : box->buttons())
+            if (auto *box = qobject_cast<QDialog *>(w); box && box->isVisible())
+                for (QAbstractButton *b : box->findChildren<QAbstractButton *>())
                     if (b->text() == text) {
                         b->click();
                         return;
@@ -132,7 +132,7 @@ private slots:
         QVERIFY(bars.at(3)->value() > 0);   // the street map's tiles
 
         // Clearing asks, then says what went, on the panel.
-        answerNextBox(QStringLiteral("&Yes"));
+        answerNextBox(QStringLiteral("Clear"));
         QList<QPushButton *> clears;
         for (QPushButton *b : storage->findChildren<QPushButton *>())
             if (b->text() == QStringLiteral("Clear…"))

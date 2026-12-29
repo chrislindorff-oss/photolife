@@ -1,6 +1,8 @@
 #include "ui/ReviewPane.h"
 
 #include "app/NoticeCenter.h"
+#include "ui/ConfirmDialog.h"
+
 
 #include "db/Database.h"
 #include "model/ReviewQueueFilterProxy.h"
@@ -42,7 +44,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QProgressBar>
 #include <QPointer>
 #include <QPushButton>
@@ -1614,16 +1615,16 @@ void ReviewPane::applyToFolder()
     const QString folder = idx.data(ReviewQueueModel::FolderPathRole).toString();
     const int pending = recursive ? m_queue->pendingUnderFolder(folder)
                                   : m_queue->pendingInFolder(folderId);
-    const QString question = recursive
-        ? tr("Apply the selected taxon to %1 pending photo(s) in \"%2\" and its subfolders? "
-             "This can't be undone.")
-              .arg(pending)
-              .arg(folder)
-        : tr("Apply the selected taxon to %1 pending photo(s) in \"%2\"? This can't be undone.")
-              .arg(pending)
-              .arg(folder);
-    if (QMessageBox::question(this, tr("Apply to Folder"), question)
-        != QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Apply to Folder");
+    c.text = recursive ? tr("Apply the selected taxon to %1 pending photo(s) in \"%2\" and its subfolders?")
+                             .arg(pending)
+                             .arg(folder)
+                       : tr("Apply the selected taxon to %1 pending photo(s) in \"%2\"?").arg(pending).arg(folder);
+    c.detail = tr("This can't be undone.");
+    c.accept = tr("Apply to %1 Photo(s)").arg(pending);
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
 
     const int changed = m_reviewer.applyTaxonToFolder(folderId, taxon, recursive, true);
@@ -1649,12 +1650,13 @@ void ReviewPane::ignoreFolder()
     const QModelIndex idx = m_queueView->currentIndex();
     const QString folder = idx.data(ReviewQueueModel::FolderPathRole).toString();
     const int pending = m_queue->pendingUnderFolder(folder);
-    const QString question =
-        tr("Mark \"%1\" and its subfolders as not-a-taxon? %2 pending photo(s) will leave "
-           "the review queue.")
-            .arg(folder)
-            .arg(pending);
-    if (QMessageBox::question(this, tr("Ignore Folder"), question) != QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Ignore Folder");
+    c.text = tr("Mark \"%1\" and its subfolders as not-a-taxon?").arg(folder);
+    c.detail = tr("%1 pending photo(s) will leave the review queue. This can't be undone.").arg(pending);
+    c.accept = tr("Ignore Folder");
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
 
     const int ignored = m_reviewer.ignoreFolderTree(folderId);

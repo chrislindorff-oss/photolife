@@ -1,5 +1,7 @@
 #include "ui/InatUploadPage.h"
 
+#include "ui/ConfirmDialog.h"
+
 #include "ui/AnnotationsDialog.h"
 
 #include "app/Application.h"
@@ -41,7 +43,6 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPointer>
 #include <QPainter>
 #include <QPushButton>
@@ -1424,13 +1425,16 @@ void InatUploadPage::notOnInatAnyMore()
             captures << p.captureId;
         if (!out.ok()) {
             self->say(tr("Couldn't reach iNaturalist: %1").arg(out.error));
-            if (QMessageBox::warning(self.data(), title,
-                                     tr("Couldn't ask iNaturalist what's still there (%1).\n\nMark these %2 as not "
-                                        "on iNaturalist anyway? Upload then sends them as a new observation; any "
-                                        "still there would be on iNaturalist twice.")
-                                         .arg(out.error, plural(int(photos.size()), tr("1 photo"), tr("%1 photos"))),
-                                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
-                == QMessageBox::Yes)
+            Confirm c;
+            c.title = title;
+            c.text = tr("Couldn't ask iNaturalist what's still there (%1). Mark these %2 as not on iNaturalist "
+                        "anyway?")
+                         .arg(out.error, plural(int(photos.size()), tr("1 photo"), tr("%1 photos")));
+            c.detail = tr("Upload then sends them as a new observation; any still there would be on iNaturalist "
+                          "twice.");
+            c.accept = tr("Mark as Not on iNaturalist");
+            c.risky = true;
+            if (ConfirmDialog::ask(self.data(), c))
                 self->forgetAndReload({}, {}, captures, captures);
             return;
         }
@@ -1445,21 +1449,23 @@ void InatUploadPage::notOnInatAnyMore()
         QList<int> photosGone = plan.photosGone;
         if (!plan.stillThere.isEmpty()) {
             const bool others = !plan.goneObservations.isEmpty() || !plan.photosGone.isEmpty();
-            QMessageBox box(QMessageBox::Question, title,
-                            plural(int(plan.stillThere.size()),
-                                   tr("1 of these photos is still on iNaturalist, in its observation."),
-                                   tr("%1 of these photos are still on iNaturalist, in their observations."))
-                                + tr("\n\nSend them again anyway? They'd be added to that observation a second "
-                                     "time."),
-                            QMessageBox::Cancel, self);
-            QPushButton *keep = others ? box.addButton(tr("Only the Others"), QMessageBox::AcceptRole) : nullptr;
-            QPushButton *all = box.addButton(others ? tr("All of Them") : tr("Send Again Anyway"),
-                                             QMessageBox::DestructiveRole);
-            box.setDefaultButton(keep ? keep : static_cast<QPushButton *>(box.button(QMessageBox::Cancel)));
-            box.exec();
-            if (box.clickedButton() == all)
+            Confirm c;
+            c.title = title;
+            c.text = plural(int(plan.stillThere.size()),
+                            tr("1 of these photos is still on iNaturalist, in its observation."),
+                            tr("%1 of these photos are still on iNaturalist, in their observations."));
+            c.detail = tr("Send them again anyway? They'd be added to that observation a second time.");
+            if (others) {
+                c.accept = tr("Only the Others");
+                c.extra = {tr("All of Them")};
+            } else {
+                c.accept = tr("Send Again Anyway");
+                c.risky = true;
+            }
+            const int choice = ConfirmDialog::choose(self.data(), c);
+            if (choice == (others ? 1 : 0)) {
                 photosGone += plan.stillThere;
-            else if (!keep || box.clickedButton() != keep) {
+            } else if (!(others && choice == 0)) {
                 self->say({});
                 return;
             }
@@ -1638,15 +1644,15 @@ void InatUploadPage::upload()
         return;
     }
     if (soon) {
-        QMessageBox box(QMessageBox::Information, tr("Upload to iNaturalist"),
-                        tr("Your token runs out in a few minutes. Get a fresh one first?"), QMessageBox::Cancel, this);
-        QPushButton *get = box.addButton(tr("Get Token…"), QMessageBox::AcceptRole);
-        QPushButton *anyway = box.addButton(tr("Upload Anyway"), QMessageBox::DestructiveRole);
-        box.setDefaultButton(get);
-        box.exec();
-        if (box.clickedButton() == get)
+        Confirm c;
+        c.title = tr("Upload to iNaturalist");
+        c.text = tr("Your token runs out in a few minutes. Get a fresh one first?");
+        c.accept = tr("Get Token…");
+        c.extra = {tr("Upload Anyway")};
+        const int choice = ConfirmDialog::choose(this, c);
+        if (choice == 0)
             InatTokenGetter::start(m_app);
-        if (box.clickedButton() != anyway)
+        if (choice != 1)
             return;
     }
     m_app.inat().setAccessToken(token);
@@ -1726,12 +1732,14 @@ void InatUploadPage::checkFinished(bool ok, const QString &error, int status,
                            + (held > 0 ? QLatin1Char(' ') + heldText + tr(" in your library.") : QString()));
         if (!m_uploadAfterCheck || ready == 0)
             return;
-        if (QMessageBox::warning(this, title,
-                                 tr("Couldn't look for these among your iNaturalist observations, so some may be "
-                                    "there already: %1\n\nUpload without checking?")
-                                     .arg(why),
-                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-            == QMessageBox::Yes)
+        Confirm c;
+        c.title = title;
+        c.text = tr("Couldn't look for these among your iNaturalist observations, so some may be there already: %1")
+                     .arg(why);
+        c.detail = tr("Upload without checking? Any already there would be on iNaturalist twice.");
+        c.accept = tr("Upload Without Checking");
+        c.risky = true;
+        if (ConfirmDialog::ask(this, c))
             sendReady();
         return;
     }
@@ -1753,12 +1761,13 @@ void InatUploadPage::checkFinished(bool ok, const QString &error, int status,
             + tr(", so nothing was sent: double-click its Status to compare them and decide."));
         return;
     }
-    if (QMessageBox::question(this, title,
-                              heldText + tr(" and %1 held for you to review.\n\nUpload the other %2 now?")
-                                             .arg(held == 1 ? tr("is") : tr("are"))
-                                             .arg(ready),
-                              QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes)
-        == QMessageBox::Yes)
+    Confirm c;
+    c.title = title;
+    c.text = heldText + tr(" and %1 held for you to review.").arg(held == 1 ? tr("is") : tr("are"));
+    c.detail = tr("Upload the other %1 now? The held ones wait until you've compared them.").arg(ready);
+    c.accept = tr("Upload the Other %1").arg(ready);
+    c.cancel = tr("Not Now");
+    if (ConfirmDialog::ask(this, c))
         sendReady();
 }
 
@@ -1804,13 +1813,14 @@ void InatUploadPage::sendReady()
         return;
 
     const QString privacy = m_geoprivacy->currentText().toLower();
-    if (QMessageBox::question(this, tr("Upload to iNaturalist"),
-                              tr("Send %1 to your iNaturalist account, with %2?\n\n"
-                                 "They're public as soon as they arrive, with geoprivacy “%3”.")
-                                  .arg(plural(int(jobs.size()), tr("1 observation"), tr("%1 observations")),
-                                       plural(photos, tr("1 photo"), tr("%1 photos")), privacy),
-                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes)
-        != QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Upload to iNaturalist");
+    c.text = tr("Send %1 to your iNaturalist account, with %2?")
+                 .arg(plural(int(jobs.size()), tr("1 observation"), tr("%1 observations")),
+                      plural(photos, tr("1 photo"), tr("%1 photos")));
+    c.detail = tr("They're public as soon as they arrive, with geoprivacy \u201c%1\u201d.").arg(privacy);
+    c.accept = tr("Upload");
+    if (!ConfirmDialog::ask(this, c))
         return;
 
     m_sentThisRun.clear();

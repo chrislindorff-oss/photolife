@@ -1,5 +1,7 @@
 #include "ui/OrganiseView.h"
 
+#include "ui/ConfirmDialog.h"
+
 
 #include "app/Application.h"
 #include "db/Database.h"
@@ -41,7 +43,6 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMetaMethod>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
@@ -2014,18 +2015,17 @@ void OrganiseView::geotagRows(QList<int> rows, const QString &title)
     }
     bool replace = true;
     if (located > 0) {
-        QMessageBox box(QMessageBox::Question, title,
-                        tr("%n of the selected photos already have a location.", nullptr, located),
-                        QMessageBox::NoButton, this);
-        box.setInformativeText(tr("Replace it with the position from the track, or keep theirs and set only the others?"));
-        QPushButton *replaceButton = box.addButton(tr("Replace"), QMessageBox::AcceptRole);
-        QPushButton *keepButton = box.addButton(tr("Keep Theirs"), QMessageBox::NoRole);
-        box.addButton(QMessageBox::Cancel);
-        box.setDefaultButton(keepButton);
-        box.exec();
-        if (box.clickedButton() != replaceButton && box.clickedButton() != keepButton)
+        Confirm c;
+        c.title = title;
+        c.text = tr("%n of the selected photos already have a location.", nullptr, located);
+        c.detail = tr("Replace it with the position from the track, or keep theirs and set only the others?");
+        c.accept = tr("Replace");
+        c.extra = {tr("Keep Theirs")};
+        c.byDefault = 1;
+        const int choice = ConfirmDialog::choose(this, c);
+        if (choice < 0)
             return;
-        replace = box.clickedButton() == replaceButton;
+        replace = choice == 0;
     }
     const auto rawMode = geo::GeotagWriter::rawMode(m_app.settings().geotagWriteIntoRaw(),
                                                     m_app.settings().geotagRawSidecar());
@@ -2071,16 +2071,15 @@ void OrganiseView::removeLocation()
     std::sort(rows.begin(), rows.end());
     if (rows.isEmpty())
         return;
-    QMessageBox box(QMessageBox::Question, tr("Remove Location"),
-                    tr("Remove the location from %n photo(s)?", nullptr, int(rows.size())), QMessageBox::NoButton, this);
-    box.setInformativeText(tr("The GPS position is taken out of the files (a JPEG's own data, and a RAW's "
-                              ".xmp sidecar). It can't be undone here: a location the camera or phone "
-                              "recorded is gone for good, though one you set can be set again."));
-    QPushButton *removeButton = box.addButton(tr("Remove Location"), QMessageBox::DestructiveRole);
-    box.addButton(QMessageBox::Cancel);
-    box.setDefaultButton(QMessageBox::Cancel);
-    box.exec();
-    if (box.clickedButton() != removeButton)
+    Confirm c;
+    c.title = tr("Remove Location");
+    c.text = tr("Remove the location from %n photo(s)?", nullptr, int(rows.size()));
+    c.detail = tr("The GPS position is taken out of the files (a JPEG's own data, and a RAW's .xmp sidecar). It "
+                  "can't be undone here: a location the camera or phone recorded is gone for good, though one you "
+                  "set can be set again.");
+    c.accept = tr("Remove Location");
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
     const bool intoRaw = m_app.settings().geotagWriteIntoRaw();
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -2932,20 +2931,18 @@ void OrganiseView::commit()
     // Names marked not sure: into "cf." folders, or as they are?
     bool markUnsure = false;
     if (m_session.unsureCount() > 0) {
-        QMessageBox ask(QMessageBox::Question, tr("Organise into Folders"),
-                        tr("%n name(s) are marked not sure.", nullptr, m_session.unsureCount()), QMessageBox::NoButton,
-                        this);
-        ask.setInformativeText(tr("Put their photos in \u201ccf.\u201d folders (\u201cPterostylis cf. nana\u201d, "
-                                  "\u201ccf. Scarlet Robin\u201d), apart from any you're sure of? Or in the "
-                                  "folders of the names as given?"));
-        QPushButton *cf = ask.addButton(tr("Use cf. Folders"), QMessageBox::AcceptRole);
-        QPushButton *asGiven = ask.addButton(tr("Use the Names as Given"), QMessageBox::NoRole);
-        ask.addButton(QMessageBox::Cancel);
-        ask.setDefaultButton(cf);
-        ask.exec();
-        if (ask.clickedButton() != cf && ask.clickedButton() != asGiven)
+        Confirm c;
+        c.title = tr("Organise into Folders");
+        c.text = tr("%n name(s) are marked not sure.", nullptr, m_session.unsureCount());
+        c.detail = tr("Put their photos in \u201ccf.\u201d folders (\u201cPterostylis cf. nana\u201d, "
+                      "\u201ccf. Scarlet Robin\u201d), apart from any you're sure of? Or in the folders of the "
+                      "names as given?");
+        c.accept = tr("Use cf. Folders");
+        c.extra = {tr("Use the Names as Given")};
+        const int choice = ConfirmDialog::choose(this, c);
+        if (choice < 0)
             return;
-        markUnsure = ask.clickedButton() == cf;
+        markUnsure = choice == 0;
     }
     const organise::OrganisePlan plan = m_session.plan(markUnsure);
     if (plan.folders.isEmpty() && plan.rejects.isEmpty())
@@ -3320,13 +3317,12 @@ void OrganiseView::undoLast()
     if (preview.earlier > 0)
         text += tr("<p>An earlier organise (%Ln in all) can be undone after this one.</p>", nullptr,
                    preview.earlier);
-    QMessageBox box(QMessageBox::Question, tr("Undo Organise"), text, QMessageBox::NoButton, this);
-    box.setTextFormat(Qt::RichText);
-    QPushButton *go = box.addButton(tr("Put Them All Back"), QMessageBox::AcceptRole);
-    box.addButton(QMessageBox::Cancel);
-    box.setDefaultButton(QMessageBox::Cancel);
-    box.exec();
-    if (box.clickedButton() != go)
+    Confirm c;
+    c.title = tr("Undo Organise");
+    c.text = text;   // rich text: the folders it made
+    c.accept = tr("Put Them All Back");
+    c.byDefault = -1;   // it moves files: Enter backs out
+    if (!ConfirmDialog::ask(this, c))
         return;
     if (m_beforeFileChange)
         m_beforeFileChange();

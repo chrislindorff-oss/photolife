@@ -1,5 +1,7 @@
 #include "ui/StoragePanel.h"
 
+#include "ui/ConfirmDialog.h"
+
 #include "app/Application.h"
 #include "app/StorageStats.h"
 #include "db/CatalogueDescriptor.h"
@@ -17,7 +19,6 @@
 #include <QStyle>
 #include <QLabel>
 #include <QLocale>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QtConcurrent>
@@ -173,12 +174,13 @@ void StoragePanel::measure()
 void StoragePanel::clearCache(int row)
 {
     const Row &r = m_rows.at(row);
-    if (QMessageBox::question(this, tr("Clear %1").arg(r.name),
-                              tr("Remove everything in “%1” from this computer?\n\nIt is downloaded "
-                                 "again as it's needed, which takes a connection and a little time.")
-                                  .arg(r.name),
-                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
-        != QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Clear %1").arg(r.name);
+    c.text = tr("Remove everything in \u201c%1\u201d from this computer?").arg(r.name);
+    c.detail = tr("It is downloaded again as it's needed, which takes a connection and a little time.");
+    c.accept = tr("Clear");
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
     setBusy(true);
     r.size->setText(tr("clearing…"));
@@ -207,13 +209,15 @@ void StoragePanel::removeUnusedThumbnails()
     }
     if (catalogues.isEmpty())
         return;
-    if (QMessageBox::question(this, tr("Remove Unused Thumbnails"),
-                              tr("Remove the thumbnails of photos that are no longer in any catalogue on this "
-                                 "computer?\n\nThumbnails of photos still in a catalogue are kept, including "
-                                 "ones whose photo is online only. Thumbnails made for folders opened in "
-                                 "Organise go too, and are made again when you open the folder."),
-                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
-        != QMessageBox::Yes)
+    Confirm c;
+    c.title = tr("Remove Unused Thumbnails");
+    c.text = tr("Remove the thumbnails of photos that are no longer in any catalogue on this computer?");
+    c.detail = tr("Thumbnails of photos still in a catalogue are kept, including ones whose photo is online only. "
+                  "Thumbnails made for folders opened in Organise go too, and are made again when you open the "
+                  "folder.");
+    c.accept = tr("Remove");
+    c.risky = true;
+    if (!ConfirmDialog::ask(this, c))
         return;
     setBusy(true);
     m_rows[ThumbnailRow].size->setText(tr("checking…"));

@@ -182,6 +182,8 @@ qt_add_library(photolife_core STATIC
     ui/ExportResultDialog.h ui/ExportResultDialog.cpp
     ui/NoticeBar.h          ui/NoticeBar.cpp
     ui/ActionGate.h         ui/ActionGate.cpp
+    ui/DialogParts.h        ui/DialogParts.cpp
+    ui/ConfirmDialog.h      ui/ConfirmDialog.cpp
     ui/NoticeDetailsDialog.h ui/NoticeDetailsDialog.cpp
     ui/MapView.h            ui/MapView.cpp
     ui/RegionMap.h          ui/RegionMap.cpp
