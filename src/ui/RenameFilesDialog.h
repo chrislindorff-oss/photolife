@@ -7,6 +7,8 @@
 #include <QList>
 #include <QString>
 
+#include <utility>
+
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -37,6 +39,10 @@ public:
     // The folder to rename too, and to what: 0 when it isn't.
     int folderId() const;
     QString folderName() const;
+
+    // How much of `willBe` is the same as `now` at its start and its end, in
+    // whole words: what's between is the part that changes, drawn in bold.
+    static std::pair<int, int> unchangedEnds(const QString &now, const QString &willBe);
 
 private:
     void setUpFolder(const QString &connectionName, const QStringList &roots);

@@ -4,6 +4,7 @@
 #include "ui/FileNamingDialog.h"
 #include "ui/Theme.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -14,8 +15,10 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QStyledItemDelegate>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSqlDatabase>
@@ -23,11 +26,74 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace pl {
 
 using scan::LibraryRenamer;
 
 namespace {
+
+// A "Will be" cell drawn in parts: QStringList{unchanged start, the
+// change (bold), unchanged end, the clash number or empty}.
+constexpr int kPartsRole = Qt::UserRole + 1;
+
+class WillBeDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const QStringList parts = index.data(kPartsRole).toStringList();
+        if (parts.size() != 4) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        opt.text.clear();
+        QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+
+        const ThemeColors &t = currentThemeColors();
+        const bool selected = opt.state & QStyle::State_Selected;
+        const QColor text = selected ? opt.palette.color(QPalette::HighlightedText) : t.textPrimary;
+        QFont bold = opt.font;
+        bold.setBold(true);
+        const QFontMetrics fm(opt.font), bfm(bold);
+        const QRect r = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget).adjusted(2, 0, -2, 0);
+        painter->save();
+        painter->setClipRect(r);
+        painter->setPen(text);
+        int x = r.left();
+        const auto draw = [&](const QString &s, const QFont &font, const QFontMetrics &m) {
+            painter->setFont(font);
+            painter->drawText(QRect(x, r.top(), r.right() - x, r.height()), Qt::AlignLeft | Qt::AlignVCenter, s);
+            x += m.horizontalAdvance(s);
+        };
+        draw(parts.at(0), opt.font, fm);
+        draw(parts.at(1), bold, bfm);
+        draw(parts.at(2), opt.font, fm);
+        if (!parts.at(3).isEmpty()) {
+            // The clash's number, as a chip.
+            painter->setRenderHint(QPainter::Antialiasing);
+            const QString chip = QStringLiteral("(%1)").arg(parts.at(3));
+            const int w = fm.horizontalAdvance(chip) + 12;
+            const QRect chipRect(x + 6, r.center().y() - fm.height() / 2 - 1, w, fm.height() + 2);
+            QColor fill = t.statusWarn;
+            fill.setAlpha(40);
+            painter->setPen(QPen(t.statusWarn, 1));
+            painter->setBrush(fill);
+            painter->drawRoundedRect(QRectF(chipRect).adjusted(0.5, 0.5, -0.5, -0.5), chipRect.height() / 2.0,
+                                     chipRect.height() / 2.0);
+            painter->setFont(opt.font);
+            painter->setPen(selected ? text : t.statusWarn);
+            painter->drawText(chipRect, Qt::AlignCenter, chip);
+        }
+        painter->restore();
+    }
+};
 
 // "Petroica phoenicea", "Caladenia": named the scientific way.
 bool looksScientific(const QString &name)
@@ -48,15 +114,15 @@ RenameFilesDialog::RenameFilesDialog(const QString &connectionName, const QList<
     if (m_pattern.isEmpty())
         m_pattern = FileNamingDialog::defaultPattern();
 
-    const ThemeColors &colors = themeColors(currentThemeVariant());
     auto *warning = new QLabel(
         tr("<b>This renames the actual files on your drive.</b> A photo's RAW, JPEG and editing sidecars "
            "(.xmp…) are renamed together, and nothing is ever overwritten: a name already taken gets the "
            "next “(2)”. Programs that remember the old names, such as a Lightroom catalogue, "
            "won't follow."),
         this);
+    warning->setObjectName(QStringLiteral("dialogMessage"));
+    warning->setProperty("tone", QStringLiteral("warn"));
     warning->setWordWrap(true);
-    warning->setStyleSheet(QStringLiteral("QLabel { color: %1; }").arg(colors.warning.name()));
 
     // Whether the photos share one species.
     QSet<QString> species;
@@ -94,6 +160,7 @@ RenameFilesDialog::RenameFilesDialog(const QString &connectionName, const QList<
     m_byParts->setToolTip(tr("As Export Reference Tree names its files: scientific name, date, place, "
                              "sequence number…"));
     m_parts = new QLabel(this);
+    m_parts->setObjectName(QStringLiteral("settingsNote"));
     m_parts->setWordWrap(true);
     m_chooseParts = new QPushButton(tr("Choose Parts…"), this);
     m_chooseParts->setAutoDefault(false);
@@ -104,7 +171,7 @@ RenameFilesDialog::RenameFilesDialog(const QString &connectionName, const QList<
     m_folderName->setClearButtonEnabled(true);
     m_folderNote = new QLabel(this);
     m_folderNote->setWordWrap(true);
-    m_folderNote->setObjectName(QStringLiteral("muted"));
+    m_folderNote->setObjectName(QStringLiteral("settingsNote"));
 
     m_preview = new QTreeWidget(this);
     m_preview->setHeaderLabels({tr("Now"), tr("Will be")});
@@ -112,7 +179,10 @@ RenameFilesDialog::RenameFilesDialog(const QString &connectionName, const QList<
     m_preview->setUniformRowHeights(true);
     m_preview->setTextElideMode(Qt::ElideMiddle);   // the place, date and number stay in sight
     m_preview->header()->setSectionResizeMode(QHeaderView::Stretch);
+    m_preview->setItemDelegateForColumn(1, new WillBeDelegate(m_preview));
+    m_preview->setObjectName(QStringLiteral("renamePreview"));
     m_summary = new QLabel(this);
+    m_summary->setObjectName(QStringLiteral("renameSummary"));
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
     m_ok = buttons->addButton(tr("Rename"), QDialogButtonBox::AcceptRole);
@@ -263,6 +333,28 @@ void RenameFilesDialog::nameFormChosen()
     }
 }
 
+std::pair<int, int> RenameFilesDialog::unchangedEnds(const QString &now, const QString &willBe)
+{
+    const auto separator = [](QChar c) {
+        return c.isSpace() || c == QLatin1Char('_') || c == QLatin1Char('-') || c == QLatin1Char('.')
+               || c == QLatin1Char('(') || c == QLatin1Char(')') || c == QLatin1Char(',');
+    };
+    const int shorter = int(std::min(now.size(), willBe.size()));
+    int start = 0;
+    while (start < shorter && now.at(start) == willBe.at(start))
+        ++start;
+    if (start < willBe.size() || start < now.size()) {
+        while (start > 0 && !separator(willBe.at(start - 1)))
+            --start;   // whole words
+    }
+    int end = 0;
+    while (end < shorter - start && now.at(now.size() - 1 - end) == willBe.at(willBe.size() - 1 - end))
+        ++end;
+    while (end > 0 && !separator(willBe.at(willBe.size() - end)))
+        --end;
+    return {start, end};
+}
+
 int RenameFilesDialog::folderId() const
 {
     return m_folder->isChecked() && !folderName().isEmpty() && folderName() != m_folderNow ? m_folderId : 0;
@@ -303,7 +395,7 @@ void RenameFilesDialog::update()
                          m_name->text(), m_pattern, m_settings.exportAuthorName(), nameForm());
     m_folderName->setEnabled(m_folderId > 0);
 
-    const QColor muted = themeColors(currentThemeVariant()).mutedText;
+    const QColor muted = currentThemeColors().textMuted;
     m_preview->clear();
     if (folderId() > 0) {
         auto *item = new QTreeWidgetItem(m_preview, {tr("Folder: %1").arg(m_folderNow),
@@ -313,7 +405,7 @@ void RenameFilesDialog::update()
         item->setFont(0, bold);
         item->setFont(1, bold);
     }
-    int renamed = 0, online = 0;
+    int renamed = 0, online = 0, same = 0, clashes = 0;
     for (const auto &p : std::as_const(m_photos)) {
         const QString suffix = p.suffix.isEmpty() ? QString() : QLatin1Char('.') + p.suffix;
         auto *item = new QTreeWidgetItem(m_preview, {p.oldStem + suffix, p.newStem + suffix});
@@ -322,24 +414,45 @@ void RenameFilesDialog::update()
         if (!p.onDisk) {
             ++online;
             item->setText(1, tr("not renamed: kept online only"));
+            item->setForeground(0, muted);
             item->setForeground(1, muted);
         } else if (p.newStem == p.oldStem) {
-            item->setText(1, tr("no change"));
+            ++same;
+            item->setText(1, tr("keeps its name"));
+            item->setForeground(0, muted);
             item->setForeground(1, muted);
         } else {
             ++renamed;
+            // Without the clash's " (n)": that's drawn as a chip.
+            const QString clashTail = p.clash > 0 ? QStringLiteral(" (%1)").arg(p.clash) : QString();
+            const QString stem = p.clash > 0 && p.newStem.endsWith(clashTail) ? p.newStem.chopped(clashTail.size())
+                                                                               : p.newStem;
+            const auto [start, end] = unchangedEnds(p.oldStem, stem);
+            item->setData(1, kPartsRole,
+                          QStringList{stem.left(start), stem.mid(start, stem.size() - start - end),
+                                      stem.right(end) + suffix, p.clash > 0 ? QString::number(p.clash) : QString()});
+            if (p.clash > 0) {
+                ++clashes;
+                item->setToolTip(1, tr("%1\nAnother file in the folder already has this name, so it gets “(%2)”.")
+                                        .arg(p.newStem + suffix)
+                                        .arg(p.clash));
+            }
         }
     }
 
     const bool folder = folderId() > 0;
-    QString summary = renamed == 0   ? tr("No photo is renamed")
-                      : renamed == 1 ? tr("1 photo is renamed")
-                                     : tr("%1 photos are renamed").arg(renamed);
+    QStringList counts;
+    counts << (renamed == 1 ? tr("1 photo renamed") : tr("%1 photos renamed").arg(renamed));
     if (folder)
-        summary += tr(", and the folder");
+        counts << tr("the folder too");
+    if (same > 0)
+        counts << (same == 1 ? tr("1 keeps its name") : tr("%1 keep their names").arg(same));
+    if (clashes > 0)
+        counts << (clashes == 1 ? tr("1 gets a number (its name is taken)")
+                                : tr("%1 get a number (their names are taken)").arg(clashes));
     if (online > 0)
-        summary += tr(" · %1 kept online only, left as they are").arg(online);
-    m_summary->setText(summary + QLatin1Char('.'));
+        counts << tr("%1 kept online only, left as they are").arg(online);
+    m_summary->setText(counts.join(QStringLiteral(" \u00B7 ")));
     m_ok->setEnabled(renamed > 0 || folder);
     m_ok->setText(renamed == 1 ? tr("Rename 1 Photo on Drive")
                   : renamed > 1 ? tr("Rename %1 Photos on Drive").arg(renamed)

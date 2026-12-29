@@ -136,6 +136,7 @@ void LibraryRenamer::plan(QList<Photo> &photos, Mode mode, const QString &name, 
 
     for (Photo &p : photos) {
         p.newStem = p.oldStem;
+        p.clash = 0;
         if (!p.onDisk)
             continue;
         QString stem;
@@ -188,6 +189,7 @@ void LibraryRenamer::plan(QList<Photo> &photos, Mode mode, const QString &name, 
             while (taken(root + QStringLiteral(" (%1)").arg(n)))
                 ++n;
             stem = root + QStringLiteral(" (%1)").arg(n);
+            p.clash = n;
         }
         p.newStem = stem;
         freed[p.folder] << p.oldStem;

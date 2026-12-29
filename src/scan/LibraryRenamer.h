@@ -41,6 +41,7 @@ public:
         QString oldStem;        // its base name now
         QString nameText;       // the name part, as the scanner read it
         QString newStem;        // after plan(): what it will be called
+        int clash = 0;          // after plan(): the n of the " (n)" added because the name was taken
         bool onDisk = true;     // all its files are on this computer
         QString suffix;         // its preview file's extension, for showing
         QString scientificName; // of its identified species, if any
