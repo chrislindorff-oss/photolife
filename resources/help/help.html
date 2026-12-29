@@ -50,7 +50,9 @@ photo file are when you explicitly ask it to (see
 <h2 id="workflow">The workflow at a glance</h2>
 <p><b>New to PhotoLife?</b> The <b>Getting Started</b> guide takes you through these
 steps one at a time, with a picture of each and a button that opens the right part of
-PhotoLife; each step ticks itself off as you finish it. It opens by itself until you
+PhotoLife; each step ticks itself off as you finish it. The next step to do is open and
+outlined, with its number filled in; a done one folds to a line saying what you did, with
+a tick, and the bar at the top counts the basics done. It opens by itself until you
 have a photo library and a reference tree, and any time from <b>File</b> or
 <b>Help &rarr; Getting Started&hellip;</b> (or the button on the empty library screen).
 Click a picture in it to see it larger.</p>
@@ -377,9 +379,15 @@ never re-read, and <b>Stop Scan</b> cancels one in progress. A file you rename o
 keeps its matches and thumbnail &mdash; PhotoLife recognises it by its contents.
 Rename or move one in your file manager and every grid takes the new name a moment later;
 open it before then and PhotoLife looks for it first, then opens it.</p>
-<p><b>Library &rarr; Manage Library Folders&hellip;</b> lists the folders being watched,
-flags any that have gone missing, and lets you stop watching one (its catalogued photos
-are kept). <b>Library &rarr; Remove Photos With Missing Files&hellip;</b> finds
+<p><b>Library &rarr; Manage Library Folders&hellip;</b> lists the folders PhotoLife reads
+your photos from: each with its path, how many photos are catalogued from it, and whether
+it's <b>OK</b>, <b>Missing</b> (renamed, deleted, or on a drive that isn't connected) or
+being scanned, with its <a href="#unsorted">Unsorted</a> folders under it.
+<b>Add Folder&hellip;</b> adds another and <b>Rescan</b> reads the chosen one again;
+<b>Remove&hellip;</b> stops watching a folder (its catalogued photos are kept) or, for a
+missing one, purges its records or keeps them in case it comes back. What happened shows
+at the foot of the dialog. While a scan is running the folder being scanned says so, and
+the buttons wait until it's done. <b>Library &rarr; Remove Photos With Missing Files&hellip;</b> finds
 catalogued photos whose file has since vanished (moved or deleted outside PhotoLife)
 and lets you drop them from the catalogue.</p>
 <p>Your folder names matter: a <i>Family / Genus / Species</i> tree with scientific
@@ -392,12 +400,16 @@ file names don't name the species. It needs a reference tree to exist first. You
 Lightroom catalog is only read, never changed.</p>
 
 <h2 id="trees">2. Build a reference tree</h2>
-<p><b>Reference Tree &rarr; New Reference Tree&hellip;</b> Give it a name, a root taxon
-(<i>Orchidaceae</i>), an optional rank, and a region (<i>Victoria, AU</i> &mdash;
-leave blank for worldwide). PhotoLife looks up the place and taxon on iNaturalist and
-asks you to confirm the exact match for each before building &mdash; useful when a
-name is ambiguous. Once confirmed, it pulls the region&rsquo;s species list and fills
-in the intermediate ranks so the tree is connected from kingdom down to species. A
+<p><b>Reference Tree &rarr; New Reference Tree&hellip;</b> Type a <b>group</b>
+&mdash; <i>orchids</i>, <i>Caladenia</i>, <i>birds</i> &mdash; and iNaturalist's matches
+appear as you type, each with its rank; pick one (click it, or Down and Enter) and the
+tree is for exactly that taxon. Then, if you like, a <b>region</b> the same way
+(<i>Victoria</i>); leave it empty for worldwide. A region you've typed must be picked from
+the list (or cleared) before you can build, so nothing is guessed. The <b>name</b> is filled
+in from them &mdash; <i>Orchids of Victoria</i> &mdash; until you type your own, and the
+dialog shows how many species iNaturalist has recorded there, so you know how big the tree
+will be. <b>Build</b> then pulls the region&rsquo;s species list and fills in the
+intermediate ranks so the tree is connected from kingdom down to species. A
 very large tree pauses every few thousand species to ask whether to keep going.</p>
 <p>You can keep several trees. The tree on show is named at the top of the
 <b>Reference Trees</b> panel: click its name (or right-click it) for a menu of your trees,
@@ -1744,7 +1756,7 @@ password (see <a href="#files">Where PhotoLife keeps things</a>).</p>
 <p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
 <p>Folders of runs of shots you haven't culled yet can make up much of a library, though most of
 those shots will be deleted. Mark such a folder <b>Unsorted</b> (<b>Library &rarr; Manage
-Library Folders&hellip; &rarr; Mark a Folder Unsorted&hellip;</b>, or, while organising it,
+Library Folders&hellip; &rarr; Mark Unsorted&hellip;</b>, or, while organising it,
 <b>Organise &rarr; Mark This Folder Unsorted</b>; its subfolders count too) and PhotoLife keeps
 one photo of each run in the catalogue &mdash; the middle shot of each burst of the same
 subject, shots up to 10 seconds apart &mdash; and only remembers the others. A kept photo shows
