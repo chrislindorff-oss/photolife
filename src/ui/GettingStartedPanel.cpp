@@ -1,8 +1,5 @@
 #include "ui/GettingStartedPanel.h"
 
-#include "ui/Theme.h"
-#include "ui/ThemeManager.h"
-
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -11,10 +8,12 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -106,15 +105,21 @@ GettingStartedPanel::GettingStartedPanel(QWidget *parent) : QWidget(parent)
     m_flow->setAlignment(Qt::AlignCenter);
     m_flow->setProperty("guideTitle", tr("How PhotoLife works"));
     makeEnlargeable(m_flow);
+    m_flow->setObjectName(QStringLiteral("guidePicture"));
     m_progress = new QLabel(content);
-    QFont pf = m_progress->font();
-    pf.setBold(true);
-    m_progress->setFont(pf);
+    m_progress->setObjectName(QStringLiteral("guideProgressText"));
+    m_progressBar = new QProgressBar(content);
+    m_progressBar->setObjectName(QStringLiteral("guideProgress"));   // views.qss: thin, like the coverage line's
+    m_progressBar->setRange(0, kBasics);
+    m_progressBar->setTextVisible(false);
+    m_progressBar->setFixedHeight(6);
     m_serverNote = new QLabel(content);
+    m_serverNote->setObjectName(QStringLiteral("guideServerNote"));
     m_serverNote->setWordWrap(true);
     m_serverNote->hide();
 
     m_modeLine = new QLabel(content);
+    m_modeLine->setObjectName(QStringLiteral("guideModeLine"));
     m_modeLine->setWordWrap(true);
     connect(m_modeLine, &QLabel::linkActivated, this, [this] { emit featureModeRequested(!m_advanced); });
 
@@ -123,14 +128,13 @@ GettingStartedPanel::GettingStartedPanel(QWidget *parent) : QWidget(parent)
     layout->addWidget(intro);
     layout->addWidget(m_flow);
     layout->addWidget(m_progress);
+    layout->addWidget(m_progressBar);
     layout->addWidget(m_serverNote);
 
     for (int s = 0; s < StepCount; ++s) {
         if (s == Inat) {
             m_extrasHeading = new QLabel(tr("When you're ready"), content);
-            QFont hf = m_extrasHeading->font();
-            hf.setBold(true);
-            m_extrasHeading->setFont(hf);
+            m_extrasHeading->setObjectName(QStringLiteral("guideExtrasHeading"));
             layout->addSpacing(6);
             layout->addWidget(m_extrasHeading);
         }
@@ -153,6 +157,7 @@ GettingStartedPanel::GettingStartedPanel(QWidget *parent) : QWidget(parent)
     layout->addLayout(footer);
     auto *reopen = new QLabel(tr("You can open this guide again from File or Help ▸ Getting Started."),
                               content);
+    reopen->setObjectName(QStringLiteral("guideReopen"));
     reopen->setWordWrap(true);
     layout->addWidget(reopen);
     layout->addStretch(1);
@@ -167,7 +172,6 @@ GettingStartedPanel::GettingStartedPanel(QWidget *parent) : QWidget(parent)
     outer->addWidget(scroll);
     setMinimumWidth(300);
 
-    followTheme(this, [this] { updateCards(); });   // the cards' colours are set in code
 }
 
 void GettingStartedPanel::buildCard(Step step, QVBoxLayout *into)
@@ -175,13 +179,18 @@ void GettingStartedPanel::buildCard(Step step, QVBoxLayout *into)
     const StepText &t = kSteps[step];
     Card c;
     auto *frame = new QFrame;
-    frame->setObjectName(QStringLiteral("guideCard"));   // styled by name: not its child labels
-    frame->setFrameShape(QFrame::StyledPanel);
+    frame->setObjectName(QStringLiteral("guideCard"));   // views.qss, by its [state]: not its child labels
+    frame->setProperty("state", QStringLiteral("todo"));
     auto *v = new QVBoxLayout(frame);
-    v->setContentsMargins(8, 6, 8, 8);
+    v->setContentsMargins(10, 8, 10, 10);
     v->setSpacing(6);
 
+    c.badge = new QLabel(frame);
+    c.badge->setObjectName(QStringLiteral("guideBadge"));
+    c.badge->setAlignment(Qt::AlignCenter);
+    c.badge->setFixedSize(22, 22);   // a circle: views.qss rounds it by 11 px
     c.header = new QPushButton(frame);
+    c.header->setObjectName(QStringLiteral("guideHeader"));
     c.header->setFlat(true);
     c.header->setCursor(Qt::PointingHandCursor);
     c.header->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -194,6 +203,7 @@ void GettingStartedPanel::buildCard(Step step, QVBoxLayout *into)
         setExpanded(step, !m_cards[step].expanded);
     });
     c.summary = new QLabel(frame);
+    c.summary->setObjectName(QStringLiteral("guideSummary"));
     c.summary->setWordWrap(true);
 
     c.body = new QWidget(frame);
@@ -202,6 +212,7 @@ void GettingStartedPanel::buildCard(Step step, QVBoxLayout *into)
     b->setSpacing(6);
     c.picture = QPixmap(QLatin1String(t.image));
     c.image = new QLabel(c.body);
+    c.image->setObjectName(QStringLiteral("guidePicture"));
     c.image->setAlignment(Qt::AlignCenter);
     c.image->setProperty("guideStep", int(step));
     c.image->setProperty("guideTitle", tr(t.title));
@@ -210,8 +221,11 @@ void GettingStartedPanel::buildCard(Step step, QVBoxLayout *into)
     c.text->setWordWrap(true);
     c.text->setTextFormat(Qt::RichText);
     c.note = new QLabel(c.body);
+    c.note->setObjectName(QStringLiteral("guideNote"));
     c.note->setWordWrap(true);
     c.primary = new QPushButton(tr(t.primary), c.body);
+    c.primary->setDefault(true);   // the accent button: the step's own action
+    c.primary->setAutoDefault(false);
     connect(c.primary, &QPushButton::clicked, this, [this, step] { emit actionRequested(step, 0); });
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(c.primary);
@@ -231,7 +245,11 @@ void GettingStartedPanel::buildCard(Step step, QVBoxLayout *into)
     b->addLayout(buttons);
     b->addWidget(help);
 
-    v->addWidget(c.header);
+    auto *head = new QHBoxLayout;
+    head->setSpacing(8);
+    head->addWidget(c.badge, 0, Qt::AlignTop);
+    head->addWidget(c.header, 1);
+    v->addLayout(head);
     v->addWidget(c.summary);
     v->addWidget(c.body);
     c.frame = frame;
@@ -303,7 +321,6 @@ int GettingStartedPanel::basicsDone() const
 void GettingStartedPanel::updateCards()
 {
     const GuideState &s = m_state;
-    const ThemeColors &t = themeColors(currentThemeVariant());
     const QLocale loc;
 
     // What's done, and what each says about it.
@@ -356,30 +373,25 @@ void GettingStartedPanel::updateCards()
         if (c.secondary)   // Import a Tree File: an advanced one
             c.secondary->setVisible(m_advanced);
         const bool next = i == m_next && i < kBasics;
-        const QString badge = c.done ? QStringLiteral("✓") : next ? QStringLiteral("➜") : QStringLiteral("○");
-        const QString number = i < kBasics ? QStringLiteral("%1. ").arg(i + 1) : QString();
-        c.header->setText(badge + QStringLiteral("  ") + number + tr(kSteps[i].title));
+        // The basics are numbered; the extras get a dot until done.
+        c.badge->setText(c.done ? QStringLiteral("✓") : i < kBasics ? QString::number(i + 1) : QStringLiteral("•"));
+        c.header->setText(tr(kSteps[i].title));
         c.header->setToolTip(c.expanded ? tr("Click to fold away") : tr("Click to open"));
-        c.header->setStyleSheet(QStringLiteral("QPushButton { text-align: left; padding: 3px 2px; "
-                                               "border: none; color: %1; }")
-                                    .arg((c.done ? t.statusAuto : next ? t.primaryAccent : t.text).name()));
+        const QString state = c.done ? QStringLiteral("done") : next ? QStringLiteral("next") : QStringLiteral("todo");
+        for (QWidget *w : {c.frame, static_cast<QWidget *>(c.badge), static_cast<QWidget *>(c.header)}) {
+            if (w->property("state").toString() != state) {
+                w->setProperty("state", state);
+                w->style()->unpolish(w);
+                w->style()->polish(w);
+            }
+        }
         c.summary->setText(status[i].summary);
         c.summary->setVisible(!status[i].summary.isEmpty());
-        QPalette sp = c.summary->palette();
-        sp.setColor(QPalette::WindowText, t.mutedText);
-        c.summary->setPalette(sp);
-        c.frame->setStyleSheet(next ? QStringLiteral("#guideCard { border: 2px solid %1; border-radius: %2px; }")
-                                          .arg(t.primaryAccent.name())
-                                          .arg(t.radius)
-                                    : QString());
         c.primary->setEnabled(status[i].blockedNote.isEmpty());
         if (c.secondary)
             c.secondary->setEnabled(status[i].blockedNote.isEmpty());
         c.note->setText(status[i].blockedNote);
         c.note->setVisible(!status[i].blockedNote.isEmpty());
-        QPalette np = c.note->palette();
-        np.setColor(QPalette::WindowText, t.warning);
-        c.note->setPalette(np);
         // The next basic step is open; done ones fold away. Left alone once
         // opened or closed by hand.
         if (!c.userToggled)
@@ -398,6 +410,7 @@ void GettingStartedPanel::updateCards()
                             : tr("Showing the basic features. <a href=\"#\">Show Advanced Features…</a>"));
     m_modeLine->setToolTip(tr("Advanced features add the iNaturalist tools, server catalogues and more tools for "
                               "reference trees. Switch any time from View ▸ Advanced Features; nothing is lost."));
+    m_progressBar->setValue(basicsDone());
     m_progress->setText(basicsDone() == kBasics
                             ? tr("✓ All set up — the extras below are there when you want them.")
                             : tr("%1 of %2 basics done").arg(basicsDone()).arg(kBasics));

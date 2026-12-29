@@ -654,3 +654,96 @@ QLabel[compareCaption="true"] {
     border-radius: 9px;
     padding: 2px 9px;
 }
+
+/* ---------- Getting Started guide (GettingStartedPanel) ---------- */
+
+QLabel#guideModeLine, QLabel#guideReopen, QLabel#guideSummary {
+    color: @textMuted@;
+}
+
+QLabel#guideProgressText, QLabel#guideExtrasHeading {
+    font-weight: 600;
+}
+
+QProgressBar#guideProgress {
+    border: none;
+    border-radius: 3px;
+    background: @borderSubtle@;
+}
+
+QProgressBar#guideProgress::chunk {
+    border-radius: 3px;
+    background: @accent@;
+}
+
+QLabel#guideServerNote, QLabel#guideNote {
+    color: @statusWarn@;
+}
+
+QLabel#guideServerNote {
+    border: 1px solid @statusWarn@;
+    border-radius: @radiusSmall@px;
+    padding: 6px 8px;
+}
+
+/* The pictures: on a card of their own. */
+QLabel#guidePicture {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radius@px;
+    padding: 6px;
+}
+
+/* Each step: the next one tinted and outlined, done ones quiet. */
+QFrame#guideCard {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radiusLarge@px;
+}
+
+QFrame#guideCard[state="next"] {
+    background: @selectedRow@;
+    border: 1px solid @accent@;
+}
+
+QFrame#guideCard[state="next"] QLabel#guidePicture {
+    background: @surface@;
+}
+
+QPushButton#guideHeader {
+    text-align: left;
+    padding: 2px 0;
+    border: none;
+    background: transparent;
+    font-weight: 600;
+    color: @textPrimary@;
+}
+
+QPushButton#guideHeader:hover {
+    color: @accent@;
+}
+
+QPushButton#guideHeader[state="done"] {
+    color: @textMuted@;
+}
+
+/* The step's number in a circle; filled for the next one, a tick when done. */
+QLabel#guideBadge {
+    border: 1px solid @borderSubtle@;
+    border-radius: 11px;
+    color: @textMuted@;
+    background: @canvas@;
+    font-weight: 600;
+}
+
+QLabel#guideBadge[state="next"] {
+    border: 1px solid @accent@;
+    background: @accent@;
+    color: @accentText@;
+}
+
+QLabel#guideBadge[state="done"] {
+    border: 1px solid @statusOk@;
+    background: transparent;
+    color: @statusOk@;
+}

@@ -1,6 +1,8 @@
 #include <QtTest>
 
+#include <QFrame>
 #include <QLabel>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSignalSpy>
 
@@ -21,6 +23,7 @@ private slots:
     void openingAtStartup();
     void picturesAreBundled();
     void basicFeaturesHideTheInatStep();
+    void cardsShowWhereThingsStand();
 
 private:
     static QPushButton *button(GettingStartedPanel &p, const QString &text)
@@ -164,6 +167,38 @@ void TestGettingStartedPanel::basicFeaturesHideTheInatStep()
     QVERIFY(p.isStepShown(GettingStartedPanel::Inat));
     QCOMPARE(p.nextStep(), int(GettingStartedPanel::Inat));
     QVERIFY(!importTree->isHidden());
+}
+
+// Each card is marked done, next or to do (views.qss styles them by it), its
+// badge says the step's number or a tick, and the bar counts the basics.
+void TestGettingStartedPanel::cardsShowWhereThingsStand()
+{
+    GettingStartedPanel p;
+    GuideState s;
+    s.folders = 1;
+    s.photos = 1200;
+    p.setState(s);
+    const QList<QFrame *> cards = p.findChildren<QFrame *>(QStringLiteral("guideCard"));
+    const QList<QLabel *> badges = p.findChildren<QLabel *>(QStringLiteral("guideBadge"));
+    QCOMPARE(cards.size(), int(GettingStartedPanel::StepCount));
+    QCOMPARE(badges.size(), int(GettingStartedPanel::StepCount));
+    QCOMPARE(cards.at(GettingStartedPanel::Library)->property("state").toString(), QStringLiteral("done"));
+    QCOMPARE(cards.at(GettingStartedPanel::Tree)->property("state").toString(), QStringLiteral("next"));
+    QCOMPARE(cards.at(GettingStartedPanel::Match)->property("state").toString(), QStringLiteral("todo"));
+    QCOMPARE(badges.at(GettingStartedPanel::Library)->text(), QStringLiteral("✓"));
+    QCOMPARE(badges.at(GettingStartedPanel::Tree)->text(), QStringLiteral("2"));
+    QCOMPARE(badges.at(GettingStartedPanel::Organise)->text(), QStringLiteral("•"));
+    auto *bar = p.findChild<QProgressBar *>(QStringLiteral("guideProgress"));
+    QVERIFY(bar);
+    QCOMPARE(bar->maximum(), GettingStartedPanel::kBasics);
+    QCOMPARE(bar->value(), 1);
+
+    s.trees = 1;
+    s.treeNames = {QStringLiteral("Orchids of Victoria")};
+    p.setState(s);
+    QCOMPARE(cards.at(GettingStartedPanel::Tree)->property("state").toString(), QStringLiteral("done"));
+    QCOMPARE(cards.at(GettingStartedPanel::Match)->property("state").toString(), QStringLiteral("next"));
+    QCOMPARE(bar->value(), 2);
 }
 
 QTEST_MAIN(TestGettingStartedPanel)

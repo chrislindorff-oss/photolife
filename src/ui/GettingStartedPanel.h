@@ -8,6 +8,7 @@
 
 class QCheckBox;
 class QLabel;
+class QProgressBar;
 class QPushButton;
 class QVBoxLayout;
 
@@ -86,8 +87,9 @@ protected:
 private:
     struct Card
     {
-        QWidget *frame = nullptr;
-        QPushButton *header = nullptr;   // badge + title; click to open/close
+        QWidget *frame = nullptr;        // #guideCard, [state] done / next / todo
+        QLabel *badge = nullptr;         // #guideBadge: the step's number, or ✓
+        QPushButton *header = nullptr;   // the title; click to open/close
         QLabel *summary = nullptr;       // what's been done (or what's waiting)
         QWidget *body = nullptr;
         QLabel *image = nullptr;
@@ -112,6 +114,7 @@ private:
     QList<Card> m_cards;
     int m_next = Library;
     QLabel *m_progress = nullptr;
+    QProgressBar *m_progressBar = nullptr;
     QLabel *m_flow = nullptr;
     QPixmap m_flowPicture;
     QLabel *m_serverNote = nullptr;
