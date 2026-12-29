@@ -22,9 +22,9 @@ class Settings;
 //   Reference Trees: the ranks the trees show by default;
 //   Organise & Naming: where card imports and GPS tracks go, how RAW
 //     locations are saved, the map layer, the naming patterns;
-//   iNaturalist (Advanced) and Catalogues (with what's kept on this
-//     computer): added by MainWindow (addPage), since they need the
-//     Application.
+//   Learned Names (Advanced), iNaturalist (Advanced) and Catalogues (with
+//     what's kept on this computer): added by MainWindow (addPage), since
+//     they need the Application.
 // Every change is saved at once (and shows at once); Close just closes.
 // Settings kept elsewhere too (the guide's start-up box, the tree's Ranks
 // chip) are read again by sync().
@@ -33,7 +33,7 @@ class SettingsDialog : public QDialog
     Q_OBJECT
 
 public:
-    enum class Page { General, Appearance, ReferenceTrees, OrganiseNaming, Inaturalist, Catalogues };
+    enum class Page { General, Appearance, ReferenceTrees, OrganiseNaming, LearnedNames, Inaturalist, Catalogues };
 
     explicit SettingsDialog(Settings &settings, bool advancedFeatures, QWidget *parent = nullptr);
 
@@ -46,7 +46,7 @@ public:
     void reveal(QWidget *widget);
 
     // The controls, from the settings (and the feature mode MainWindow has).
-    // iNaturalist is listed only in Advanced.
+    // Learned Names and iNaturalist are listed only in Advanced.
     void sync(bool advancedFeatures);
 
     // The ranks on the Reference Trees page: a band per main rank, the main

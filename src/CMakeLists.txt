@@ -138,7 +138,7 @@ qt_add_library(photolife_core STATIC
     thumb/ThumbnailCache.h  thumb/ThumbnailCache.cpp
     treefile/TreeFile.h     treefile/TreeFile.cpp
     treefile/TreeImporter.h treefile/TreeImporter.cpp
-    ui/AliasEditorDialog.h  ui/AliasEditorDialog.cpp
+    ui/LearnedNamesPage.h   ui/LearnedNamesPage.cpp
     ui/CatalogueConnectDialog.h ui/CatalogueConnectDialog.cpp
     ui/CatalogueSettingsDialog.h ui/CatalogueSettingsDialog.cpp
     ui/AnnotationsDialog.h  ui/AnnotationsDialog.cpp

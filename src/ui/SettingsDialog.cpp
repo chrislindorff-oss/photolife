@@ -560,11 +560,11 @@ SettingsDialog::Page SettingsDialog::currentPage() const
 void SettingsDialog::sync(bool advancedFeatures)
 {
     m_advanced = advancedFeatures;
-    // The pages that apply: iNaturalist only in Advanced.
+    // The pages that apply: Learned Names and iNaturalist only in Advanced.
     for (int row = 0; row < m_pages->count(); ++row) {
         QListWidgetItem *item = m_pages->item(row);
         const auto page = Page(item->data(Qt::UserRole).toInt());
-        const bool shown = page != Page::Inaturalist || advancedFeatures;
+        const bool shown = (page != Page::Inaturalist && page != Page::LearnedNames) || advancedFeatures;
         item->setHidden(!shown);
         if (!shown && item == m_pages->currentItem())
             m_pages->setCurrentRow(0);

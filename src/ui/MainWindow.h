@@ -62,6 +62,7 @@ class ActivityLogDialog;
 class NavRail;
 class SettingsDialog;
 class CataloguesPage;
+class LearnedNamesPage;
 class KeysDialog;
 class CaptureGridPage;
 class TaxonListPage;
@@ -697,6 +698,7 @@ private:
     QPointer<ServerStatusDialog> m_statusDialog;
     QPointer<SettingsDialog> m_settingsDialog;       // File > Settings, while open
     QPointer<CataloguesPage> m_cataloguesPage;       // its Catalogues page
+    QPointer<LearnedNamesPage> m_learnedNamesPage;   // its Learned Names page
     QPointer<KeysDialog> m_keysDialog;               // Help > Keyboard Shortcuts, while open
     QPointer<ReviewChangesDialog> m_reviewDialog;
     QPointer<ActivityLogDialog> m_activityDialog;

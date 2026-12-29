@@ -3,6 +3,7 @@
 #include "app/AppHome.h"
 #include "ui/ConfirmDialog.h"
 #include "ui/DateRangeDialog.h"
+#include "ui/LearnedNamesPage.h"
 #include "ui/MissingPhotosDialog.h"
 
 #include "app/Application.h"
@@ -59,7 +60,6 @@
 #include "treefile/TreeFile.h"
 #include "treefile/TreeImporter.h"
 #include "util/PathSanitize.h"
-#include "ui/AliasEditorDialog.h"
 #include "ui/CatalogueConnectDialog.h"
 #include "ui/FeatureMode.h"
 #include "ui/CardImportJob.h"
@@ -1461,16 +1461,9 @@ void MainWindow::buildMatchingMenu(QMenu *matchingMenu)
     // Same QAction as View's radio group -- Qt keeps both menus' copies in
     // sync (checked state, QActionGroup exclusivity) since they're one object.
     matchingMenu->addAction(m_viewReviewAction);
-    QAction *learned = matchingMenu->addAction(tr("&Learned Names…"), this, [this] {
-        if (!ensureCanEdit())
-            return;
-        AliasEditorDialog dialog(m_app.database(), this);
-        connect(&dialog, &AliasEditorDialog::aliasesChanged, this, [this] {
-            statusBar()->showMessage(
-                tr("Forgotten names take effect on the next Match Library run."), 6000);
-        });
-        dialog.exec();
-    });
+    QAction *learned = matchingMenu->addAction(tr("&Learned Names…"), this,
+                                               [this] { showSettings(int(SettingsDialog::Page::LearnedNames)); });
+    learned->setToolTip(tr("Opens Settings at Learned Names: the corrections PhotoLife has learned in Review."));
     advanced(learned);
 }
 
@@ -2921,6 +2914,12 @@ void MainWindow::showSettings(int page)
             // After the window has closed.
             QTimer::singleShot(0, this, [this, id] { switchToCatalogue(id); });
         });
+        m_learnedNamesPage = new LearnedNamesPage(m_app.database());
+        m_learnedNamesPage->setCanEdit([this] { return ensureCanEdit(); });
+        connect(m_learnedNamesPage, &LearnedNamesPage::aliasesChanged, this, [this] {
+            m_app.notices().muted(tr("Forgotten names take effect on the next Match Library."));
+        });
+        m_settingsDialog->addPage(SettingsDialog::Page::LearnedNames, tr("Learned Names"), m_learnedNamesPage);
         auto *inat = new InatSettingsPage(m_app);
         m_settingsDialog->addPage(SettingsDialog::Page::Inaturalist, tr("iNaturalist"), inat);
         if (m_inatView) {   // the account chip's bar and this one keep in step
@@ -2937,6 +2936,8 @@ void MainWindow::showSettings(int page)
         m_settingsDialog->sync(m_advancedFeatures);   // changed elsewhere meanwhile
         if (m_cataloguesPage)
             m_cataloguesPage->reload();
+        if (m_learnedNamesPage)
+            m_learnedNamesPage->reload();
     }
     if (page >= 0)
         m_settingsDialog->showPage(SettingsDialog::Page(page));
