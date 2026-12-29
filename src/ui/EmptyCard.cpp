@@ -37,6 +37,7 @@ EmptyCard::EmptyCard(QWidget *parent) : QWidget(parent)
     m_buttons->addStretch(1);
 
     auto *inner = new QVBoxLayout(card);
+    m_inner = inner;
     inner->setContentsMargins(24, 20, 24, 20);
     inner->setSpacing(10);
     inner->addWidget(m_title);
@@ -44,13 +45,26 @@ EmptyCard::EmptyCard(QWidget *parent) : QWidget(parent)
     inner->addLayout(m_buttons);
 
     auto *row = new QHBoxLayout;
+    m_row = row;
     row->addStretch(1);
     row->addWidget(card, 3);
     row->addStretch(1);
     auto *layout = new QVBoxLayout(this);
+    m_outer = layout;
+    m_outerMargins = layout->contentsMargins();
     layout->addStretch(1);
     layout->addLayout(row);
     layout->addStretch(2);
+}
+
+void EmptyCard::setCompact(bool compact)
+{
+    m_frame->setProperty("compact", compact);   // less padding (views.qss)
+    m_inner->setContentsMargins(compact ? QMargins(8, 12, 8, 12) : QMargins(24, 20, 24, 20));
+    m_outer->setContentsMargins(compact ? QMargins(0, 6, 0, 6) : m_outerMargins);
+    m_row->setStretch(0, compact ? 0 : 1);
+    m_row->setStretch(2, compact ? 0 : 1);
+    m_buttons->setDirection(compact ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
 }
 
 QPushButton *EmptyCard::addButton(const QString &text)

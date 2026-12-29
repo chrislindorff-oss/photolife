@@ -669,6 +669,10 @@ private:
     coverage::ProjectCoverage m_coverage;
     qint64 m_selectedTaxon = 0;
     TaxonListPage *m_mapTab = nullptr;   // the map, its header and the tree selection's panel
+    EmptyCard *m_treePanelCard = nullptr;   // the Reference Trees panel with no tree chosen
+    QPushButton *m_treePanelChooseTree = nullptr;
+    QPushButton *m_treePanelNewTree = nullptr;
+    QStackedWidget *m_treePanelBody = nullptr;   // the tree, or the card
     qint64 m_lastSelectedTaxon = 0;   // last taxon the user chose; survives a filter toggle
     bool m_restoringTreeState = false;
     bool m_coverageRefreshQueued = false;
@@ -759,6 +763,7 @@ private:
     // "Showing only: introduced species — Show all", while a filter narrows the tree.
     QLabel *m_treeFilterBanner = nullptr;
     void updateTreeFilterBanner();
+    void updateTreePanelCard();
     void clearTreeFilters();
     // Taken and Where: only the photos taken then and there count -- in the
     // tree's counts, its photo grids, the Life List and Statistics.

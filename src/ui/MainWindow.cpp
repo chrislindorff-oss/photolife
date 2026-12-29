@@ -2169,8 +2169,26 @@ void MainWindow::buildReferenceTreeDock()
         modeRow->addWidget(b);
     }
     m_treePanelHeader->addTrailing(modeSwitch);
-    layout->addWidget(treeBox, 1);
+    // With no tree chosen: a card saying how to get one, in place of an
+    // empty box, a search and filters with nothing to search or filter.
+    m_treePanelCard = new EmptyCard(panel);
+    m_treePanelCard->setObjectName(QStringLiteral("treePanelCard"));
+    m_treePanelCard->setCompact(true);
+    m_treePanelChooseTree = m_treePanelCard->addButton(m_chooseTreeAction);
+    m_treePanelNewTree = m_treePanelCard->addButton(m_newTreeAction);
+    m_treePanelBody = new QStackedWidget(panel);
+    m_treePanelBody->addWidget(treeBox);
+    m_treePanelBody->addWidget(m_treePanelCard);
+    layout->addWidget(m_treePanelBody, 1);
     layout->addWidget(m_coverageFooter);
+    connect(m_treeModel, &QAbstractItemModel::modelReset, this, &MainWindow::updateTreePanelCard);
+    connect(m_projectCombo->model(), &QAbstractItemModel::rowsInserted, this, &MainWindow::updateTreePanelCard);
+    connect(m_projectCombo->model(), &QAbstractItemModel::rowsRemoved, this, &MainWindow::updateTreePanelCard);
+    // The Reference tab's card says "Choose" or "Make" by the trees there are.
+    connect(m_projectCombo->model(), &QAbstractItemModel::rowsInserted, this, &MainWindow::updateReferencePhotoStatus);
+    connect(m_projectCombo->model(), &QAbstractItemModel::rowsRemoved, this, &MainWindow::updateReferencePhotoStatus);
+    updateTreePanelCard();
+    updateReferencePhotoStatus();
     dock->setWidget(panel);
     addDockWidget(Qt::LeftDockWidgetArea, dock);
     resizeDocks({dock}, {360}, Qt::Horizontal);
@@ -2194,6 +2212,32 @@ void MainWindow::buildReferenceTreeDock()
             return;
         m_app.settings().setTreePanelShown(currentViewKey(), !m_treeDock->isHidden());
     });
+}
+
+void MainWindow::updateTreePanelCard()
+{
+    if (!m_treePanelCard)
+        return;
+    const bool noTree = currentProjectId() <= 0;
+    if (noTree) {
+        const bool any = m_projectCombo->count() > 0;
+        m_treePanelCard->setMessage(
+            any ? tr("Choose a reference tree") : tr("Make a reference tree"),
+            any ? tr("Pick one of your trees above, or make a new one.")
+                : tr("A reference tree is the list of species you want to photograph, such as the orchids of "
+                     "Victoria or the birds of the world. PhotoLife gets it from iNaturalist and hangs your "
+                     "photos on it."),
+            any ? QList<QPushButton *>{m_treePanelChooseTree, m_treePanelNewTree}
+                : QList<QPushButton *>{m_treePanelNewTree});
+    } else {
+        m_treePanelCard->clear();
+    }
+    m_treePanelBody->setCurrentWidget(noTree ? static_cast<QWidget *>(m_treePanelCard)
+                                             : m_treePanelBody->widget(0));
+    m_treeSearch->setVisible(!noTree);
+    m_treeFilterBar->setVisible(!noTree);
+    m_coverageFooter->setVisible(!noTree);
+    m_treeModeButton->parentWidget()->setVisible(!noTree);   // Tree | Columns
 }
 
 void MainWindow::updateTreeFilterBanner()

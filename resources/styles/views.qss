@@ -451,6 +451,11 @@ QFrame#organiseWelcome, QFrame#reviewEmpty, QFrame#libraryEmpty, QFrame#emptyCar
     padding: 18px;
 }
 
+/* In the narrow Reference Trees panel. */
+QFrame#emptyCard[compact="true"] {
+    padding: 4px;
+}
+
 QPushButton[recentFolder="true"] {
     text-align: left;
     padding: 6px 10px;

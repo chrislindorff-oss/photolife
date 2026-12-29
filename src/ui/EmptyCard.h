@@ -2,10 +2,12 @@
 
 #include <QHash>
 #include <QList>
+#include <QMargins>
 #include <QWidget>
 
 class QAction;
 class QHBoxLayout;
+class QVBoxLayout;
 class QLabel;
 class QPushButton;
 
@@ -22,6 +24,10 @@ class EmptyCard : public QWidget
 
 public:
     explicit EmptyCard(QWidget *parent = nullptr);
+
+    // For a narrow place (the Reference Trees panel): the card fills the
+    // width, with less padding, and its buttons one above the other.
+    void setCompact(bool compact);
 
     QPushButton *addButton(const QString &text);
     // A button that is `action`: its text, its enabled state, and triggering
@@ -52,6 +58,10 @@ private:
     QLabel *m_title = nullptr;
     QLabel *m_text = nullptr;
     QHBoxLayout *m_buttons = nullptr;
+    QVBoxLayout *m_inner = nullptr;
+    QHBoxLayout *m_row = nullptr;
+    QVBoxLayout *m_outer = nullptr;
+    QMargins m_outerMargins;   // the usual, for setCompact(false)
     QList<QPushButton *> m_all;
     QList<QPushButton *> m_listed;              // the last message's buttons
     QHash<QPushButton *, QAction *> m_actions;  // the buttons that are an action
