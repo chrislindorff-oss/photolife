@@ -32,6 +32,10 @@ public:
 
     // A list whose current row is the taxon: its iNat id in `role` of `column`.
     void addList(QAbstractItemView *view, int role, int column = 0);
+    // Something else whose taxon the panel shows (the Map: the tree's
+    // selection), the single keys working on `keysOn`. Call refreshPanel()
+    // when `current` changes.
+    void addSource(QWidget *keysOn, std::function<qint64()> current);
     // The panel's details for a taxon (the window gathers them).
     void setInfoSource(std::function<TaxonPanel::Info(qint64 inatId)> source) { m_infoFor = std::move(source); }
 
@@ -57,9 +61,11 @@ protected:
 private:
     struct List
     {
-        QAbstractItemView *view = nullptr;
+        QWidget *widget = nullptr;          // the view, or addSource()'s widget
+        QAbstractItemView *view = nullptr;  // null for a source
         int role = 0;
         int column = 0;
+        std::function<qint64()> current;    // a source's taxon
     };
     bool listKey(QKeyEvent *event);
     void updatePanelVisibility();

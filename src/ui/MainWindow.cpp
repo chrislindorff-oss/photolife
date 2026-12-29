@@ -1599,9 +1599,12 @@ void MainWindow::refreshKeyboardShortcuts()
         || (view == QLatin1String("tree") && m_tabs && m_tabs->currentWidget()
             && m_tabs->currentWidget()->findChild<CaptureGridPage *>()))
         sections.append(CaptureGridPage::keySection(m_advancedFeatures));
-    // A species list on show: Missing, Life List, Targets, Not in Any Tree.
-    if (view == QLatin1String("tree") && m_tabs
-        && qobject_cast<TaxonListPage *>(m_tabs->currentWidget()))
+    // The map, or a species list on show: Missing, Life List, Targets, Not in
+    // Any Tree, Reference.
+    if (view == QLatin1String("tree") && m_tabs && m_mapTab && m_tabs->currentWidget() == m_mapTab)
+        sections.append(MapView::keySection());
+    else if (view == QLatin1String("tree") && m_tabs
+             && qobject_cast<TaxonListPage *>(m_tabs->currentWidget()))
         sections.append(TaxonListPage::keySection());
     // An iNaturalist tool: its list's keys.
     if (view == QLatin1String("inat") && m_inatView) {
@@ -2865,6 +2868,8 @@ void MainWindow::onTreeSelectionChanged()
                 ? idx.data(model::TaxonomyTreeModel::NameRole).toString()
                 : QString());
     }
+    if (m_mapTab)
+        m_mapTab->refreshPanel();
 
     if (useStatusScope) {
         m_taxonInfo->setText(
@@ -6444,7 +6449,21 @@ QWidget *MainWindow::buildMapPage()
     });
     connect(m_mapView, &MapView::areaCleared, this, [this] { setMapArea(std::nullopt, QString()); });
     m_mapView->setPlacesMenu([this](QMenu *menu) { fillPlacesMenu(menu); });
-    return m_mapView;
+
+    // The header above the map, and the tree selection's panel beside it.
+    auto *content = new QWidget(this);
+    auto *layout = new QVBoxLayout(content);
+    layout->addWidget(m_mapView->header());
+    layout->addWidget(m_mapView, 1);
+    m_mapTab = wrapTaxonList(content, m_mapView->header(), true);
+    m_mapTab->addSource(m_mapView, [this] { return m_selectedTaxon; });
+    m_mapTab->panel()->setEmptyText(tr("Select a taxon in the tree"));
+    m_mapTab->panel()->setFilterKey(false);
+    // The panel's photo count follows the photos.
+    connect(m_taxonModel, &QAbstractItemModel::modelReset, m_mapTab, [this] {
+        QTimer::singleShot(0, m_mapTab, &TaxonListPage::refreshPanel);
+    });
+    return m_mapTab;
 }
 
 QList<geo::SavedPlace> MainWindow::savedPlaces() const

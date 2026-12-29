@@ -662,6 +662,7 @@ private:
     HelpWindow *m_helpWindow = nullptr;
     coverage::ProjectCoverage m_coverage;
     qint64 m_selectedTaxon = 0;
+    TaxonListPage *m_mapTab = nullptr;   // the map, its header and the tree selection's panel
     qint64 m_lastSelectedTaxon = 0;   // last taxon the user chose; survives a filter toggle
     bool m_restoringTreeState = false;
     bool m_coverageRefreshQueued = false;

@@ -47,6 +47,11 @@ public:
 
     void setInfo(const Info &info);
     void clear();   // "Select a species"
+    // What it says with nothing to show ("Select a species").
+    void setEmptyText(const QString &text);
+    QString emptyText() const { return m_emptyText; }
+    // Whether the key chips list "/ filter" (not on the Map: it has none).
+    void setFilterKey(bool shown);
     qint64 inatId() const { return m_info.inatId; }
 
     QPushButton *button(Action action) const { return m_buttons.value(action); }
@@ -68,6 +73,7 @@ private:
     QPixmap m_pixmap;
     QMap<Action, QPushButton *> m_buttons;
     QList<KeyChips *> m_chips;
+    QString m_emptyText;
 };
 
 } // namespace pl

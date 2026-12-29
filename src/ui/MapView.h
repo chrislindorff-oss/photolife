@@ -3,6 +3,7 @@
 #include "geo/GeoBox.h"
 #include "geo/GeoShape.h"
 #include "geo/PinClusterer.h"
+#include "ui/KeysDialog.h"
 
 #include <QList>
 #include <QModelIndex>
@@ -33,6 +34,7 @@ class TileCache;
 namespace pl {
 
 class MapLayerSwitch;
+class TabHeader;
 
 // A slippy map (drag-to-pan, wheel-to-zoom) over a street map or aerial photos, showing
 // one clustered pin per geotagged-photo location currently in `model`. This
@@ -51,7 +53,7 @@ public:
     // The active reference tree's locality: its extent and, once fetched,
     // its outline -- nullopt for either the tree's Place doesn't have. The
     // outline is drawn (see setShowLocality()) and, when known, is what
-    // "Restrict to Active Reference Tree Locality" tests pins against; the
+    // the Tree locality chip tests pins against; the
     // box stands in without it. Enables/disables that button accordingly,
     // un-toggling it if it was on and the locality just disappeared.
     void setActiveLocality(std::optional<geo::GeoBox> box, std::optional<geo::GeoShape> shape);
@@ -74,6 +76,13 @@ public:
     // Fills the Places button's menu each time it opens (saved places, Save
     // Area as Place…); the window owns the saved places.
     void setPlacesMenu(std::function<void(QMenu *)> fill) { m_fillPlaces = std::move(fill); }
+
+    // The tab's header (the count, Tree locality, Fit to Photos, GPS
+    // Track…, Places): the window lays it out above the map.
+    TabHeader *header() const { return m_header; }
+    // Zooms to show every pin (Fit to Photos, F).
+    void fitToPhotos();
+    static KeySection keySection();
 
     // Aerial photos rather than the street map.
     bool satellite() const { return m_satellite; }
@@ -147,12 +156,13 @@ private:
     QPoint m_selectFrom;
     QPoint m_selectTo;
     std::optional<geo::GeoBox> m_area;
-    QPushButton *m_placesButton = nullptr;
+    TabHeader *m_header = nullptr;
+    QToolButton *m_placesButton = nullptr;
     std::function<void(QMenu *)> m_fillPlaces;
 
-    QPushButton *m_fitButton;
-    QPushButton *m_localityButton;
-    QPushButton *m_trackButton = nullptr;
+    QToolButton *m_fitButton = nullptr;
+    QToolButton *m_localityButton = nullptr;
+    QToolButton *m_trackButton = nullptr;
     QList<QPolygonF> m_track;     // x = longitude, y = latitude
     QString m_trackName;
     QLabel *m_attribution;

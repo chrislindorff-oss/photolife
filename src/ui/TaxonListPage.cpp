@@ -54,13 +54,13 @@ TaxonListPage::TaxonListPage(QWidget *content, TabHeader *header, TaxonPanel *pa
 
 void TaxonListPage::addList(QAbstractItemView *view, int role, int column)
 {
-    m_lists.append({view, role, column});
+    m_lists.append({view, view, role, column, {}});
     view->installEventFilter(this);
     if (m_header) {
         m_header->setReturnFocus([this] {
             for (const List &l : std::as_const(m_lists)) {
-                if (l.view->isVisibleTo(this)) {
-                    l.view->setFocus(Qt::ShortcutFocusReason);
+                if (l.widget->isVisibleTo(this)) {
+                    l.widget->setFocus(Qt::ShortcutFocusReason);
                     return;
                 }
             }
@@ -76,11 +76,19 @@ void TaxonListPage::addList(QAbstractItemView *view, int role, int column)
     }
 }
 
+void TaxonListPage::addSource(QWidget *keysOn, std::function<qint64()> current)
+{
+    m_lists.append({keysOn, nullptr, 0, 0, std::move(current)});
+    keysOn->installEventFilter(this);
+}
+
 qint64 TaxonListPage::currentTaxon() const
 {
     for (const List &l : m_lists) {
-        if (!l.view->isVisibleTo(this) && m_lists.size() > 1)
+        if (!l.widget->isVisibleTo(this) && m_lists.size() > 1)
             continue;   // Missing: the list or the grid, whichever is on show
+        if (l.current)
+            return l.current();
         const QModelIndex i = l.view->currentIndex();
         if (!i.isValid())
             return 0;
@@ -190,7 +198,7 @@ bool TaxonListPage::eventFilter(QObject *watched, QEvent *event)
     }
     if (event->type() == QEvent::KeyPress) {
         for (const List &l : std::as_const(m_lists)) {
-            if (watched == l.view && listKey(static_cast<QKeyEvent *>(event)))
+            if (watched == l.widget && listKey(static_cast<QKeyEvent *>(event)))
                 return true;
         }
     }

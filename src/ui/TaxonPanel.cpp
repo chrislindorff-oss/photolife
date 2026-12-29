@@ -75,7 +75,25 @@ TaxonPanel::TaxonPanel(net::PhotoCache *photos, QWidget *parent) : PhotoPanel(pa
         });
     }
     followTheme(this, [this] { refresh(); });   // the muted "none yet"
+    m_emptyText = tr("Select a species");
     clear();
+}
+
+void TaxonPanel::setEmptyText(const QString &text)
+{
+    m_emptyText = text;
+    refresh();
+}
+
+void TaxonPanel::setFilterKey(bool shown)
+{
+    if (m_chips.isEmpty())
+        return;
+    QList<KeyHint> keys;
+    if (shown)
+        keys << KeyHint{QStringLiteral("/"), tr("filter")};
+    keys << KeyHint{QStringLiteral("P"), tr("panel")};
+    m_chips.last()->setKeys(keys);
 }
 
 void TaxonPanel::setInfo(const Info &info)
@@ -102,7 +120,7 @@ void TaxonPanel::refresh()
     for (QPushButton *b : std::as_const(m_buttons))
         b->setEnabled(any);
     if (!any) {
-        showEmpty(tr("Select a species"));
+        showEmpty(m_emptyText);
         return;
     }
     m_buttons.value(Action::ShowPhotos)->setEnabled(m_info.photoCount > 0);

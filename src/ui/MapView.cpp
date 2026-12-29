@@ -3,6 +3,7 @@
 #include "geo/GpxTrack.h"
 
 #include "ui/MapTiles.h"
+#include "ui/TabHeader.h"
 
 #include "geo/WebMercator.h"
 #include "model/CaptureListModel.h"
@@ -25,6 +26,7 @@
 #include <QFileInfo>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QStringList>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -68,22 +70,41 @@ MapView::MapView(model::CaptureListModel &model, net::TileCache &streetTiles,
     for (net::TileCache *t : {&m_streetTiles, &m_satelliteTiles})
         connect(t, &net::TileCache::ready, this, [this](int, int, int) { update(); });
 
-    m_fitButton = new QPushButton(tr("Fit to Photos"), this);
-    connect(m_fitButton, &QPushButton::clicked, this, [this] {
-        fitToPins();
-        update();
-    });
+    // The tab's header, above the map (the window lays it out): the count,
+    // the locality chip, then Fit, the track and the places.
+    m_header = new TabHeader(QString(), this);
+    m_header->setCount(tr("No photos on the map"));
+    const auto tool = [this](const QString &text, const QString &tip) {
+        auto *b = new QToolButton(this);
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setFocusPolicy(Qt::TabFocus);   // a click leaves the keys with the map
+        return b;
+    };
 
-    m_trackButton = new QPushButton(tr("GPS Track…"), this);
-    m_trackButton->setToolTip(tr("Show a GPS track (a .gpx file) on the map with the photos — where you walked "
-                                 "that day."));
-    connect(m_trackButton, &QPushButton::clicked, this, &MapView::chooseTrack);
+    m_localityButton = m_header->addToggle(
+        tr("Tree locality"),
+        tr("Hide map pins outside the active reference tree's locality, even if their matched species also "
+           "occurs elsewhere (L)."),
+        false);
+    m_localityButton->setEnabled(false);   // enabled once setActiveLocality() has a box
+    connect(m_localityButton, &QToolButton::toggled, this, [this] { rebuildPins(); });
+
+    m_fitButton = tool(tr("Fit to Photos"), tr("Zoom the map to show every photo (F)"));
+    connect(m_fitButton, &QToolButton::clicked, this, &MapView::fitToPhotos);
+    m_header->addWidget(m_fitButton);
+
+    m_trackButton = tool(tr("GPS Track…"), tr("Show a GPS track (a .gpx file) on the map with the photos — "
+                                              "where you walked that day."));
+    connect(m_trackButton, &QToolButton::clicked, this, &MapView::chooseTrack);
+    m_header->addWidget(m_trackButton);
 
     // Areas: Shift-drag one out; Places saves and reopens them.
-    setFocusPolicy(Qt::ClickFocus);   // for Esc
-    m_placesButton = new QPushButton(tr("Places"), this);
-    m_placesButton->setToolTip(tr("Shift-drag on the map to show only the photos in an area; save it as a "
-                                  "place to search for it (place:Name), use it in a trip, or in Targets."));
+    setFocusPolicy(Qt::ClickFocus);   // for the keys
+    m_placesButton = tool(tr("Places"), tr("Shift-drag on the map to show only the photos in an area; save it "
+                                           "as a place to search for it (place:Name), use it in a trip, or in "
+                                           "Targets."));
+    m_placesButton->setPopupMode(QToolButton::InstantPopup);
     {
         auto *menu = new QMenu(m_placesButton);
         connect(menu, &QMenu::aboutToShow, this, [this, menu] {
@@ -95,14 +116,7 @@ MapView::MapView(model::CaptureListModel &model, net::TileCache &streetTiles,
         });
         m_placesButton->setMenu(menu);
     }
-
-    m_localityButton = new QPushButton(tr("Restrict to Active Reference Tree Locality"), this);
-    m_localityButton->setCheckable(true);
-    m_localityButton->setEnabled(false);   // enabled once setActiveLocality() has a box
-    m_localityButton->setToolTip(
-        tr("Hide map pins outside the active reference tree's locality, even if their "
-           "matched species also occurs elsewhere."));
-    connect(m_localityButton, &QPushButton::toggled, this, [this] { rebuildPins(); });
+    m_header->addWidget(m_placesButton);
 
     m_attribution = new QLabel(this);
     m_attribution->setTextFormat(Qt::RichText);
@@ -213,6 +227,19 @@ void MapView::rebuildPins()
         m_pins = candidates;
     }
 
+    const int shown = int(m_pins.size());
+    const int noPlace = m_model.rowCount() - int(candidates.size());
+    const int outside = int(candidates.size()) - shown;
+    QStringList muted;
+    if (noPlace > 0)
+        muted << (noPlace == 1 ? tr("1 without a location") : tr("%1 without a location").arg(noPlace));
+    if (outside > 0)
+        muted << (outside == 1 ? tr("1 outside the locality") : tr("%1 outside the locality").arg(outside));
+    m_header->setCount(shown == 0   ? tr("No photos on the map")
+                       : shown == 1 ? tr("1 photo on the map")
+                                    : tr("%1 photos on the map").arg(shown),
+                       muted.isEmpty() ? QString() : QStringLiteral("· ") + muted.join(QStringLiteral(" · ")));
+
     if (m_pins.isEmpty()) {
         m_clusters.clear();
         m_emptyOverlay->setText(restrict && !candidates.isEmpty()
@@ -274,6 +301,7 @@ void MapView::setTrack(const QList<QPolygonF> &segments, const QString &name)
     m_track = segments;
     m_trackName = name;
     m_trackButton->setText(m_track.isEmpty() ? tr("GPS Track…") : tr("Track: %1 ▾").arg(name));
+    m_header->updateGeometry();
     layoutOverlays();
     update();
 }
@@ -394,27 +422,11 @@ void MapView::fitToPins()
 
 void MapView::layoutOverlays()
 {
-    m_fitButton->adjustSize();
-    m_fitButton->move(8, 8);
-    m_trackButton->adjustSize();
-    m_trackButton->move(m_fitButton->geometry().right() + 8, 8);
-    m_placesButton->adjustSize();
-    m_placesButton->move(m_trackButton->geometry().right() + 8, 8);
-    m_localityButton->adjustSize();
-    m_localityButton->move(8, m_fitButton->geometry().bottom() + 8);
     m_attribution->adjustSize();
     m_attribution->move(width() - m_attribution->width() - 8,
                         height() - m_attribution->height() - 8);
     m_layers->move(width() - m_layers->width() - 8, 8);
     m_emptyOverlay->setGeometry(rect());
-    // The empty-state label covers the whole widget and would otherwise sit
-    // above these buttons in sibling stacking order -- if toggling the
-    // locality restriction itself empties the pin set, the user must still be
-    // able to reach the button to turn it back off.
-    m_fitButton->raise();
-    m_trackButton->raise();
-    m_placesButton->raise();
-    m_localityButton->raise();
     m_layers->raise();
     m_attribution->raise();
     if (m_panel->isVisible()) {
@@ -800,8 +812,39 @@ void MapView::closePanel()
     setFocus();
 }
 
+void MapView::fitToPhotos()
+{
+    fitToPins();
+    update();
+}
+
+KeySection MapView::keySection()
+{
+    return {tr("On the map"),
+            {
+                {QStringLiteral("F"), tr("Fit the map to the photos.")},
+                {QStringLiteral("L"), tr("Only the photos within the tree's locality, or all of them again.")},
+                {tr("Shift-drag"), tr("Show only the photos in an area (Esc shows them all again).")},
+                {tr("Enter"), tr("Show the tree's selected taxon in the tree.")},
+                {QStringLiteral("S"), tr("Show your photos of it.")},
+                {tr("Space"), tr("Its iNaturalist reference photo, larger.")},
+                {QStringLiteral("O"), tr("Open its page on iNaturalist.")},
+                {QStringLiteral("P"), tr("Show or hide the taxon panel.")},
+            }};
+}
+
 void MapView::keyPressEvent(QKeyEvent *event)
 {
+    if ((event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) {
+        if (event->key() == Qt::Key_F) {
+            fitToPhotos();
+            return;
+        }
+        if (event->key() == Qt::Key_L && m_localityButton->isEnabled()) {
+            m_localityButton->toggle();
+            return;
+        }
+    }
     if (event->key() == Qt::Key_Escape && m_panel->isVisible()) {
         closePanel();
         return;

@@ -163,6 +163,60 @@ private slots:
         QCOMPARE(asked.first().at(1).toLongLong(), qint64(900022));
     }
 
+    // The Map: no list, but the tree's selection -- the panel shows it, and
+    // the keys on the map act on it.
+    void aSourceThatIsntAList()
+    {
+        auto *content = new QWidget;
+        auto *layout = new QVBoxLayout(content);
+        auto *header = new TabHeader(QString(), content);   // no filter
+        auto *map = new QWidget(content);
+        map->setFocusPolicy(Qt::ClickFocus);
+        layout->addWidget(header);
+        layout->addWidget(map, 1);
+        auto *panel = new TaxonPanel(nullptr);
+        TaxonListPage page(content, header, panel);
+        qint64 selected = 0;
+        page.addSource(map, [&selected] { return selected; });
+        page.setInfoSource([](qint64) {
+            TaxonPanel::Info info;
+            info.name = QStringLiteral("Caladenia");
+            info.rank = QStringLiteral("genus");
+            return info;
+        });
+        panel->setEmptyText(QStringLiteral("Select a taxon in the tree"));
+        panel->setFilterKey(false);
+        page.resize(900, 500);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+
+        QVERIFY(panel->isEmptyShown());
+        QCOMPARE(panel->emptyText(), QStringLiteral("Select a taxon in the tree"));
+        // No "/ filter" chip: the map has no filter.
+        QStringList chipKeys;
+        for (const KeyChips *chips : panel->findChildren<KeyChips *>())
+            for (const KeyHint &k : chips->keys())
+                chipKeys << k.key;
+        QVERIFY(!chipKeys.contains(QStringLiteral("/")));
+        QVERIFY(chipKeys.contains(QStringLiteral("P")));
+
+        selected = 47605;
+        page.refreshPanel();   // the window calls it when the tree's selection changes
+        QCOMPARE(page.currentTaxon(), qint64(47605));
+        QCOMPARE(panel->title(), QStringLiteral("Caladenia"));
+
+        QSignalSpy asked(&page, &TaxonListPage::actionRequested);
+        press(map, Qt::Key_S);
+        press(map, Qt::Key_O);
+        QCOMPARE(asked.count(), 2);
+        QCOMPARE(asked.at(0).at(0).value<Action>(), Action::ShowPhotos);
+        QCOMPARE(asked.at(1).at(1).toLongLong(), qint64(47605));
+        press(map, Qt::Key_Slash);   // no filter: not the page's
+        QCOMPARE(asked.count(), 2);
+        press(map, Qt::Key_P);
+        QVERIFY(!page.panelButton()->isChecked());
+    }
+
     void theKeysWindowSection()
     {
         const KeySection s = TaxonListPage::keySection();
