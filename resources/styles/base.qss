@@ -216,3 +216,48 @@ QToolTip {
     border: 1px solid @borderSubtle@;
     padding: 4px 6px;
 }
+
+/* ---------- The notice strip (NoticeBar): results and problems instead of message boxes ---------- */
+/* Its tinted fill and coloured edge are painted by the widget, in the tone. */
+
+QFrame#noticeBar {
+    background: transparent;
+    border: none;
+}
+
+QFrame#noticeBar QLabel#noticeText {
+    color: @textPrimary@;
+}
+
+QFrame#noticeBar QLabel#noticeGlyph {
+    font-weight: bold;
+    min-width: 16px;
+}
+
+QFrame#noticeBar[tone="ok"] QLabel#noticeGlyph { color: @statusOk@; }
+QFrame#noticeBar[tone="warn"] QLabel#noticeGlyph { color: @statusWarn@; }
+QFrame#noticeBar[tone="error"] QLabel#noticeGlyph { color: @statusErr@; }
+QFrame#noticeBar[tone="muted"] QLabel#noticeGlyph { color: @textMuted@; }
+
+QFrame#noticeBar QToolButton#noticeClose,
+QFrame#noticeBar QToolButton#noticeMore {
+    background: transparent;
+    border: none;
+    color: @textMuted@;
+    padding: 2px 6px;
+}
+
+QFrame#noticeBar QToolButton#noticeMore {
+    border: 1px solid @borderSubtle@;
+    border-radius: 8px;
+}
+
+QFrame#noticeBar QToolButton#noticeClose:hover,
+QFrame#noticeBar QToolButton#noticeMore:hover {
+    color: @textPrimary@;
+}
+
+QFrame#noticeBar QPushButton#noticeAction {
+    padding: 2px 10px;
+    min-height: 0px;
+}

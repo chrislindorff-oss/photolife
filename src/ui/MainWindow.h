@@ -577,6 +577,7 @@ private:
     TodoFilterBar *m_treeTodo = nullptr;   // over Photos of Tree Selection
     QString m_mapAreaName;
     QPushButton *m_unmatchedHint = nullptr;                 // the saved place the map's area is, if any
+    class NoticeBar *m_noticeBar = nullptr;
     QStackedWidget *m_centralStack = nullptr;
     QMenu *m_viewMenu = nullptr;
     QActionGroup *m_viewModeGroup = nullptr;

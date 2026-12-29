@@ -70,6 +70,7 @@
 #include "ui/CoveragePanel.h"
 #include "ui/ExportDialog.h"
 #include "ui/ExportResultDialog.h"
+#include "ui/NoticeBar.h"
 #include "ui/GettingStartedPanel.h"
 #include "ui/HelpWindow.h"
 #include "ui/IdentifyPanel.h"
@@ -6395,7 +6396,16 @@ void MainWindow::buildCentralWidget()
     sizeStackToCurrentPage(m_centralStack);
     sizeStackToCurrentPage(m_tabs);
     sizeStackToCurrentPage(m_photoStack);
-    setCentralWidget(m_centralStack);
+    // Results and problems show in a strip above the views, not in message boxes.
+    auto *central = new QWidget(this);
+    auto *centralLayout = new QVBoxLayout(central);
+    centralLayout->setContentsMargins(0, 0, 0, 0);
+    centralLayout->setSpacing(0);
+    m_noticeBar = new NoticeBar(central);
+    centralLayout->addWidget(m_noticeBar);
+    centralLayout->addWidget(m_centralStack, 1);
+    connect(&m_app.notices(), &NoticeCenter::posted, m_noticeBar, &NoticeBar::show);
+    setCentralWidget(central);
 
     const auto showView = [this](QAction *action, QWidget *page) {
         connect(action, &QAction::toggled, this, [this, page](bool on) {

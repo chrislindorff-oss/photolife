@@ -1,6 +1,7 @@
 # Core library — everything except the entry point, so tests can link it.
 qt_add_library(photolife_core STATIC
     app/Application.h        app/Application.cpp
+    app/NoticeCenter.h       app/NoticeCenter.cpp
     app/DesktopIntegration.h app/DesktopIntegration.cpp
     app/Logging.h           app/Logging.cpp
     app/StorageStats.h      app/StorageStats.cpp
@@ -178,6 +179,8 @@ qt_add_library(photolife_core STATIC
     ui/CataloguesPage.h     ui/CataloguesPage.cpp
     ui/RowDelegate.h        ui/RowDelegate.cpp
     ui/ExportResultDialog.h ui/ExportResultDialog.cpp
+    ui/NoticeBar.h          ui/NoticeBar.cpp
+    ui/NoticeDetailsDialog.h ui/NoticeDetailsDialog.cpp
     ui/MapView.h            ui/MapView.cpp
     ui/RegionMap.h          ui/RegionMap.cpp
     ui/MapTiles.h           ui/MapTiles.cpp

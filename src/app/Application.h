@@ -2,6 +2,7 @@
 
 #include "db/CatalogueDescriptor.h"
 #include "db/Database.h"
+#include "app/NoticeCenter.h"
 
 #include <QObject>
 
@@ -113,6 +114,8 @@ public:
     net::HttpClient &http();
     net::GeocodeClient &geocoder();
     net::HttpClient &geocodeHttp();   // the geocoder's own (one request a second)
+    // Results and problems for the main window's notice strip.
+    NoticeCenter &notices() { return m_notices; }
     net::PhotoCache &photoCache();
     net::TileCache &tileCache();            // the street map (OpenStreetMap)
     net::TileCache &satelliteTileCache();   // aerial photos (Esri World Imagery)
@@ -158,6 +161,7 @@ private:
     std::unique_ptr<net::GeocodeClient> m_geocoder;
     std::unique_ptr<net::PhotoCache> m_photoCache;
     std::unique_ptr<net::TileCache> m_tileCache;
+    NoticeCenter m_notices;
     std::unique_ptr<net::TileCache> m_satelliteTileCache;
     std::unique_ptr<inat::PhotoIdentifier> m_photoIdentifier;
     std::unique_ptr<net::UpdateChecker> m_updateChecker;
