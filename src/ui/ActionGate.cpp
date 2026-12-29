@@ -24,7 +24,10 @@ ActionGate::State &ActionGate::stateFor(QAction *action)
     auto it = m_states.find(action);
     if (it == m_states.end()) {
         State s;
-        s.tip = action->toolTip();
+        // No tooltip of its own (Qt shows the action's text): the reason alone
+        // then, rather than the name again before it.
+        const QAction plain(action->text());
+        s.tip = action->toolTip() == plain.toolTip() ? QString() : action->toolTip();
         s.statusTip = action->statusTip();
         it = m_states.insert(action, s);
     }
@@ -61,7 +64,7 @@ void ActionGate::apply(QAction *action, const State &s)
         action->setToolTip(s.tip);
         action->setStatusTip(s.statusTip);
     } else {
-        action->setToolTip(s.tip + QStringLiteral(" \u2014 ") + s.why);
+        action->setToolTip(s.tip.isEmpty() ? s.why : s.tip + QStringLiteral(" \u2014 ") + s.why);
         action->setStatusTip(s.why);
     }
 }

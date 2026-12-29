@@ -17,6 +17,7 @@ private slots:
     void rules();
     void blockedThenAllowed();
     void busyAndBlockedApart();
+    void noTooltipOfItsOwn();
 };
 
 void TstActionAvailability::rules()
@@ -78,6 +79,19 @@ void TstActionAvailability::busyAndBlockedApart()
     gate.setBusy(&action, true);
     gate.setBusy(&action, false);
     QVERIFY(!action.isEnabled());
+}
+
+void TstActionAvailability::noTooltipOfItsOwn()
+{
+    // Qt shows the text as the tooltip: blocked, just the reason; allowed, the text again.
+    QAction action(QStringLiteral("&Delete Reference Tree…"));
+    const QString plain = action.toolTip();
+    ActionGate gate;
+    const QString why = whyNot(Needs::Tree, {});
+    gate.require(&action, why);
+    QCOMPARE(action.toolTip(), why);
+    gate.require(&action, QString());
+    QCOMPARE(action.toolTip(), plain);
 }
 
 QTEST_MAIN(TstActionAvailability)

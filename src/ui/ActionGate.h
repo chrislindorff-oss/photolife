@@ -42,7 +42,7 @@ private:
     {
         bool busy = false;
         QString why;
-        QString tip;         // the action's own tooltip and status tip, to put back
+        QString tip;         // the action's own tooltip (empty: none) and status tip, to put back
         QString statusTip;
     };
     State &stateFor(QAction *action);

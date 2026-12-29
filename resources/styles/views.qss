@@ -402,6 +402,12 @@ QMenu::item:selected {
     color: @textPrimary@;
 }
 
+/* Greyed out: QMenu's own colour would otherwise make it look ready to use
+   (rest the pointer on it for why it isn't). */
+QMenu::item:disabled {
+    color: @textMuted@;
+}
+
 QMenu::separator {
     height: 1px;
     background: @borderSubtle@;
