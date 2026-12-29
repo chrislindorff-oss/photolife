@@ -403,12 +403,18 @@ Lightroom catalog is only read, never changed.</p>
 <p><b>Reference Tree &rarr; New Reference Tree&hellip;</b> Type a <b>group</b>
 &mdash; <i>orchids</i>, <i>Caladenia</i>, <i>birds</i> &mdash; and iNaturalist's matches
 appear as you type, each with its rank; pick one (click it, or Down and Enter) and the
-tree is for exactly that taxon. Then, if you like, a <b>region</b> the same way
-(<i>Victoria</i>); leave it empty for worldwide. A region you've typed must be picked from
-the list (or cleared) before you can build, so nothing is guessed. The <b>name</b> is filled
-in from them &mdash; <i>Orchids of Victoria</i> &mdash; until you type your own, and the
-dialog shows how many species iNaturalist has recorded there, so you know how big the tree
-will be. <b>Build</b> then pulls the region&rsquo;s species list and fills in the
+tree is for exactly that taxon. Then, if you like, one or more <b>regions</b> the same way
+(<i>Victoria</i>); leave them out for worldwide. Each region you pick joins the list below the
+field, which clears for another (<i>South Australia</i>); each row shows its species, or for
+a later one how many <b>new</b> species it adds (<i>+129 new</i>), and its &#x2715; removes it
+(as does Backspace in the empty field). A region you've typed must be picked from the list
+(or cleared) before you can build, so nothing is guessed. The small <b>map</b> beside the
+fields outlines the regions you've picked, with the highlighted suggestion dashed, so you
+can see which <i>Victoria</i> is which before picking it. The <b>name</b> is filled
+in from them &mdash; <i>Orchids of Victoria</i>, <i>Orchids of Victoria and South
+Australia</i> &mdash; until you type your own, and the dialog shows how many species
+iNaturalist has recorded there, each counted once however many regions it's in, so you know
+how big the tree will be. <b>Build</b> then pulls the regions&rsquo; species list and fills in the
 intermediate ranks so the tree is connected from kingdom down to species. A
 very large tree pauses every few thousand species to ask whether to keep going.</p>
 <p>You can keep several trees. The tree on show is named at the top of the
@@ -419,7 +425,7 @@ very large tree pauses every few thousand species to ask whether to keep going.<
 Tree</b> menu:</p>
 <ul>
   <li><b>Refresh Reference Tree</b> re-pulls the current one from iNaturalist: species
-      newly recorded in the place are added, and taxa you've pruned stay out.
+      newly recorded in its regions are added, and taxa you've pruned stay out.
       (Between refreshes, iNaturalist sometimes adds a level &mdash; a complex or a
       section, say <i>Hedera helix</i> (complex) between <i>Hedera</i> and the species.
       When a tree is shown, PhotoLife fetches any such missing level by itself, in a
@@ -1070,7 +1076,7 @@ Place&hellip;</b> names the box (e.g. <i>Anakie Gorge</i>); a saved place is the
       far as its corners.</li>
 </ul>
 <p><b>Places &rarr; Delete Place</b> removes one. Saved places are kept on this computer.
-The active tree's region is outlined and lightly shaded, using the boundary
+The active tree's region (or each of its regions) is outlined and lightly shaded, using the boundary
 iNaturalist has for that place (fetched once, in the background); turn this off with
 <b>View &rarr; Show Tree Locality on Map</b>.
 The <b>Tree locality</b> chip (or <b>L</b>) hides photos taken outside that
