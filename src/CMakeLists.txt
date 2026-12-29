@@ -182,7 +182,6 @@ qt_add_library(photolife_core STATIC
     ui/GpxGeotagDialog.h    ui/GpxGeotagDialog.cpp
     ui/NewProjectDialog.h   ui/NewProjectDialog.cpp
     ui/PhotosOnComputerDialog.h ui/PhotosOnComputerDialog.cpp
-    ui/PlaceConfirmDialog.h ui/PlaceConfirmDialog.cpp
     ui/ReferencePhotoDelegate.h ui/ReferencePhotoDelegate.cpp
     ui/ReferencePhotoDialog.h ui/ReferencePhotoDialog.cpp
     ui/ReviewPane.h         ui/ReviewPane.cpp

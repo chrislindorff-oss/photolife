@@ -99,7 +99,6 @@
 #include "ui/ManageCataloguesDialog.h"
 #include "ui/MapView.h"
 #include "ui/NewProjectDialog.h"
-#include "ui/PlaceConfirmDialog.h"
 #include "ui/ContactSheetDialog.h"
 #include "ui/ReferencePhotoDelegate.h"
 #include "ui/ReferencePhotoDialog.h"
@@ -4363,23 +4362,12 @@ void MainWindow::newReferenceTree()
     if (!ensureCatalogueReachable())
         return;
 
-    NewProjectDialog dialog(this);
+    // The group and region are picked from iNaturalist's own matches in the
+    // dialog, so they arrive confirmed: nothing more to ask.
+    NewProjectDialog dialog(m_app.inat(), this);
     if (dialog.exec() != QDialog::Accepted)
         return;
-
-    taxonomy::ProjectBuilder::Request request = dialog.request();
-
-    if (!request.placeQuery.trimmed().isEmpty()) {
-        PlaceConfirmDialog placeDialog(m_app.inat(), request.placeQuery, this);
-        if (placeDialog.exec() != QDialog::Accepted)
-            return;
-        request.confirmedPlace = placeDialog.chosenPlace();
-    }
-
-    TaxonConfirmDialog taxonDialog(m_app.inat(), request.taxonQuery, request.rank, this);
-    if (taxonDialog.exec() != QDialog::Accepted)
-        return;
-    request.confirmedTaxon = taxonDialog.chosenTaxon();
+    const taxonomy::ProjectBuilder::Request request = dialog.request();
 
     m_newTreeAction->setEnabled(false);
     m_builderIsNewTree = true;
