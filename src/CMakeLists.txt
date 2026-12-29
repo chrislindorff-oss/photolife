@@ -176,6 +176,7 @@ qt_add_library(photolife_core STATIC
     ui/OrganiseView.h       ui/OrganiseView.cpp
     ui/GettingStartedPanel.h ui/GettingStartedPanel.cpp
     ui/CataloguesPage.h     ui/CataloguesPage.cpp
+    ui/RowDelegate.h        ui/RowDelegate.cpp
     ui/MapView.h            ui/MapView.cpp
     ui/RegionMap.h          ui/RegionMap.cpp
     ui/MapTiles.h           ui/MapTiles.cpp

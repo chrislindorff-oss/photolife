@@ -2,6 +2,8 @@
 
 #include "settings/Settings.h"
 
+#include "ui/RowDelegate.h"
+
 #include <QWidget>
 
 class QLabel;
@@ -38,7 +40,9 @@ public:
     // (the catalogues and Add Server are Advanced).
     void setCataloguesShown(bool shown);
 
-    enum Role { IdRole = Qt::UserRole + 1, ChipsRole, DetailRole, CountRole };
+    // The rows are drawn by RowDelegate.
+    enum Role { IdRole = Qt::UserRole + 1, ChipsRole = RowDelegate::ChipsRole, DetailRole = RowDelegate::DetailRole,
+                CountRole = RowDelegate::CountRole };
 
 signals:
     void openRequested(const QString &profileId);
