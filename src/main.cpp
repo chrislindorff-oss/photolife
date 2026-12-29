@@ -516,8 +516,9 @@ int main(int argc, char *argv[])
             //   7 iNaturalist (Download My Observations), 8 Not in Any Tree,
             //   9 Photographic Life List, 10 Organise New Photos (the last folder
             //   opened, its fifth photo selected).
-            // Values are indices within the Reference Tree mode's QTabWidget.
-            static const int kTreeTabIndex[] = {0, -1, -1, 3, 6, 2, 1, -1, 5, 4};
+            // Values are indices within the Reference Tree mode's QTabWidget (Photos, Map,
+            // Best, Missing, Life List, Stats, Targets, Not in Any Tree, Reference).
+            static const int kTreeTabIndex[] = {0, -1, -1, 3, 8, 2, 1, -1, 7, 4};
             for (QWidget *w : QApplication::topLevelWidgets()) {
                 auto *treeAction = w->findChild<QAction *>(QStringLiteral("viewTreeAction"));
                 auto *libraryAction = w->findChild<QAction *>(QStringLiteral("viewLibraryAction"));
