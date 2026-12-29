@@ -4,16 +4,20 @@
 #include "libsync/GoogleDriveStore.h"
 #include "libsync/PhotoSyncService.h"
 #include "libsync/S3Store.h"
+#include "settings/SecretStore.h"
 
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
+#include <QStyle>
+#include <QUrl>
+#include <QUrlQuery>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QSqlDatabase>
@@ -174,40 +178,91 @@ CatalogueSettingsDialog::CatalogueSettingsDialog(const Settings::CatalogueProfil
     connect(m_photoStore, &QComboBox::currentIndexChanged, this,
             &CatalogueSettingsDialog::updatePhotoStoreFields);
 
-    auto *form = new QFormLayout;
-    form->addRow(tr("&Name:"), m_name);
-    form->addRow(tr("&Host:"), m_pgHost);
-    form->addRow(tr("&Port:"), m_pgPort);
-    form->addRow(tr("&Database:"), m_pgDbName);
-    form->addRow(tr("&User:"), m_pgUser);
-    form->addRow(tr("Pass&word:"), m_pgPassword);
-    form->addRow(tr("&SSL mode:"), m_pgSslMode);
-    form->addRow(tr("Your na&me:"), m_userName);
-    form->addRow(tr("Photo &library:"), rootRow);
-    form->addRow(tr("Photo s&torage:"), m_photoStore);
-    form->addRow(m_s3Fields);
-    form->addRow(m_driveFields);
-    form->addRow(tr("Photos deleted &here:"), m_whenDeletedHere);
+    // The catalogue.
+    auto *catalogue = new QGroupBox(tr("Catalogue"), this);
+    auto *catalogueForm = new QFormLayout(catalogue);
+    catalogueForm->addRow(tr("&Name:"), m_name);
+    auto *intro = new QLabel(tr("A server catalogue is separate from your Local catalogue: it has its own "
+                                "reference trees and photos, and a working copy on this computer that you sync "
+                                "with the server."),
+                             catalogue);
+    intro->setObjectName(QStringLiteral("settingsNote"));
+    intro->setWordWrap(true);
+    catalogueForm->addRow(intro);
 
-    auto *test = new QPushButton(tr("Test Connection"), this);
+    // The connection.
+    auto *connection = new QGroupBox(tr("Connection"), this);
+    m_connectionString = new QLineEdit(connection);
+    m_connectionString->setObjectName(QStringLiteral("connectionString"));
+    m_connectionString->setPlaceholderText(tr("Paste a connection string: postgres://user:password@host/database"));
+    m_connectionString->setToolTip(tr("The connection string your database host gives you (Neon: Connect \u2192 "
+                                      "Connection string). It fills in the fields below."));
+    m_connectionString->setClearButtonEnabled(true);
+    connect(m_connectionString, &QLineEdit::textChanged, this, [this](const QString &text) {
+        if (text.trimmed().isEmpty())
+            return;
+        if (applyConnectionString(text))
+            showMessage(tr("Filled in from the connection string. Test Connection checks it."),
+                        QStringLiteral("ok"));
+        else
+            showMessage(tr("That isn't a connection string: it starts postgres:// or postgresql://."),
+                        QStringLiteral("error"));
+    });
+    auto *test = new QPushButton(tr("Test Connection"), connection);
+    test->setAutoDefault(false);
     connect(test, &QPushButton::clicked, this, &CatalogueSettingsDialog::testConnection);
-    auto *note = new QLabel(
-        tr("A server catalogue is separate from your Local catalogue: it has its own reference "
-           "trees and photos, and a working copy on this computer that you sync with the server. "
-           "The passwords and keys are stored in your OS settings, not encrypted."),
-        this);
+    auto *hostRow = new QHBoxLayout;
+    hostRow->addWidget(m_pgHost, 1);
+    hostRow->addWidget(new QLabel(tr("&Port:"), connection));
+    hostRow->addWidget(m_pgPort);
+    static_cast<QLabel *>(hostRow->itemAt(1)->widget())->setBuddy(m_pgPort);
+    auto *connectionForm = new QFormLayout(connection);
+    connectionForm->addRow(m_connectionString);
+    auto *hostLabel = new QLabel(tr("&Host:"), connection);
+    hostLabel->setBuddy(m_pgHost);
+    connectionForm->addRow(hostLabel, hostRow);
+    connectionForm->addRow(tr("&Database:"), m_pgDbName);
+    connectionForm->addRow(tr("&User:"), m_pgUser);
+    connectionForm->addRow(tr("Pass&word:"), m_pgPassword);
+    connectionForm->addRow(tr("&SSL mode:"), m_pgSslMode);
+    auto *testRow = new QHBoxLayout;
+    testRow->addWidget(test);
+    testRow->addStretch(1);
+    connectionForm->addRow(QString(), testRow);
+
+    // You and your photos.
+    auto *you = new QGroupBox(tr("You and your photos"), this);
+    auto *youForm = new QFormLayout(you);
+    youForm->addRow(tr("Your na&me:"), m_userName);
+    auto *libraryLabel = new QLabel(tr("Photo &library:"), you);
+    libraryLabel->setBuddy(m_libraryRoot);
+    youForm->addRow(libraryLabel, rootRow);
+    youForm->addRow(tr("Photo s&torage:"), m_photoStore);
+    youForm->addRow(m_s3Fields);
+    youForm->addRow(m_driveFields);
+    youForm->addRow(tr("Photos deleted &here:"), m_whenDeletedHere);
+
+    m_message = new QLabel(this);
+    m_message->setObjectName(QStringLiteral("dialogMessage"));
+    m_message->setWordWrap(true);
+    m_message->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_message->hide();
+    auto *note = new QLabel(secretsNote(), this);
+    note->setObjectName(QStringLiteral("settingsNote"));
     note->setWordWrap(true);
-    note->setEnabled(false);
 
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(m_buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(m_buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     auto *layout = new QVBoxLayout(this);
-    layout->addLayout(form);
-    layout->addWidget(test);
+    layout->addWidget(catalogue);
+    layout->addWidget(connection);
+    layout->addWidget(you);
+    layout->addWidget(m_message);
     layout->addWidget(note);
     layout->addWidget(m_buttons);
+    m_pgHost->setMinimumWidth(fontMetrics().averageCharWidth() * 44);
 
     for (QLineEdit *e : {m_name, m_pgHost, m_pgDbName, m_pgUser, m_userName, m_libraryRoot,
                          m_s3Endpoint, m_s3Bucket, m_s3AccessKey, m_s3Secret,
@@ -265,8 +320,7 @@ void CatalogueSettingsDialog::signInWithGoogle()
 {
     const libsync::DriveConfig config = driveConfig();
     if (!config.canSignIn()) {
-        QMessageBox::information(this, tr("Sign In with Google"),
-                                 tr("Enter the OAuth client ID (and secret) first."));
+        showMessage(tr("Enter the OAuth client ID (and secret) first, then sign in."), QStringLiteral("error"));
         return;
     }
     if (!m_auth) {
@@ -276,16 +330,16 @@ void CatalogueSettingsDialog::signInWithGoogle()
                     if (result.ok) {
                         m_driveRefreshToken = result.refreshToken;
                         m_driveAccount = result.account;
+                        showMessage(QString(), QString());
                     } else {
-                        QMessageBox::warning(this, tr("Sign In with Google"),
-                                             tr("Not signed in: %1").arg(result.error));
+                        showMessage(tr("Not signed in to Google: %1").arg(result.error), QStringLiteral("error"));
                     }
                     updateDriveAccount();
                 });
     }
     if (!m_auth->start(config)) {
-        QMessageBox::warning(this, tr("Sign In with Google"),
-                             tr("Couldn't start signing in (no browser, or no local port)."));
+        showMessage(tr("Couldn't start signing in to Google (no browser, or no local port)."),
+                    QStringLiteral("error"));
         return;
     }
     m_driveSignIn->setEnabled(false);
@@ -300,18 +354,17 @@ void CatalogueSettingsDialog::testPhotoStore()
         store = std::make_unique<libsync::GoogleDriveStore>(driveConfig());
     else
         store = std::make_unique<libsync::S3Store>(s3Config());
+    showMessage(drive ? tr("Opening the Drive folder…") : tr("Connecting to the bucket…"), QStringLiteral("muted"));
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const bool ok = store->testConnection();
     QApplication::restoreOverrideCursor();
     if (ok)
-        QMessageBox::information(this, tr("Test Photo Storage"),
-                                 drive ? tr("Opened the shared Drive folder successfully.")
-                                       : tr("Connected to the bucket successfully."));
+        showMessage(drive ? tr("\u2714 Opened the shared Drive folder.") : tr("\u2714 Connected to the bucket."),
+                    QStringLiteral("ok"));
     else
-        QMessageBox::warning(this, tr("Test Photo Storage"),
-                             (drive ? tr("Could not use the Drive folder:\n%1")
-                                    : tr("Could not use the bucket:\n%1"))
-                                 .arg(store->error()));
+        showMessage((drive ? tr("Couldn't use the Drive folder: %1") : tr("Couldn't use the bucket: %1"))
+                        .arg(store->error()),
+                    QStringLiteral("error"));
 }
 
 void CatalogueSettingsDialog::browseForLibraryRoot()
@@ -347,15 +400,60 @@ void CatalogueSettingsDialog::testConnection()
         db.setUserName(m_pgUser->text().trimmed());
         db.setPassword(m_pgPassword->text());
         db.setConnectOptions(QStringLiteral("sslmode=%1;connect_timeout=15").arg(m_pgSslMode->currentText()));
-        if (db.open()) {
+        showMessage(tr("Connecting to %1…").arg(m_pgHost->text().trimmed()), QStringLiteral("muted"));
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool ok = db.open();
+        QApplication::restoreOverrideCursor();
+        if (ok) {
             db.close();
-            QMessageBox::information(this, tr("Test Connection"), tr("Connected successfully."));
+            showMessage(tr("\u2714 Connected to %1 on %2.").arg(m_pgDbName->text().trimmed(), m_pgHost->text().trimmed()),
+                        QStringLiteral("ok"));
         } else {
-            QMessageBox::warning(this, tr("Test Connection"),
-                                 tr("Could not connect:\n%1").arg(db.lastError().text()));
+            showMessage(tr("Couldn't connect: %1").arg(db.lastError().text().trimmed()), QStringLiteral("error"));
         }
     }
     QSqlDatabase::removeDatabase(connectionName);
+}
+
+void CatalogueSettingsDialog::showMessage(const QString &text, const QString &tone)
+{
+    m_message->setProperty("tone", tone);
+    m_message->style()->unpolish(m_message);
+    m_message->style()->polish(m_message);
+    m_message->setText(text);
+    m_message->setVisible(!text.isEmpty());
+}
+
+bool CatalogueSettingsDialog::applyConnectionString(const QString &text)
+{
+    const QUrl url(text.trimmed());
+    if (!url.isValid() || (url.scheme() != QLatin1String("postgres") && url.scheme() != QLatin1String("postgresql"))
+        || url.host().isEmpty())
+        return false;
+    m_pgHost->setText(url.host());
+    m_pgPort->setValue(url.port(5432));
+    const QString db = url.path().mid(1);
+    if (!db.isEmpty())
+        m_pgDbName->setText(QUrl::fromPercentEncoding(db.toUtf8()));
+    if (!url.userName().isEmpty())
+        m_pgUser->setText(url.userName());
+    if (!url.password().isEmpty())
+        m_pgPassword->setText(url.password());
+    const QString ssl = QUrlQuery(url).queryItemValue(QStringLiteral("sslmode"));
+    if (const int at = m_pgSslMode->findText(ssl); at >= 0)
+        m_pgSslMode->setCurrentIndex(at);
+    if (m_name->text().trimmed().isEmpty() && !db.isEmpty())
+        m_name->setText(db);
+    return true;
+}
+
+QString CatalogueSettingsDialog::secretsNote()
+{
+    SecretStore *store = Settings::secretStore();
+    return store && store->available()
+               ? tr("The password and keys are kept in the system keychain, not in PhotoLife's settings file.")
+               : tr("The password and keys are kept in PhotoLife's settings file, which only you can read "
+                    "(there's no system keychain to keep them in).");
 }
 
 Settings::CatalogueProfile CatalogueSettingsDialog::profile() const

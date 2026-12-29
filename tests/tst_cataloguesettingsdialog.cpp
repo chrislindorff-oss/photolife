@@ -5,7 +5,11 @@
 #include <QLineEdit>
 #include <QPushButton>
 
+#include "settings/SecretStore.h"
 #include "ui/CatalogueSettingsDialog.h"
+
+#include <QLabel>
+#include <QSpinBox>
 
 using namespace pl;
 
@@ -51,6 +55,65 @@ private slots:
         QTest::keyClick(client, Qt::Key_X);
         QVERIFY(dialog.profile().drive.refreshToken.isEmpty());
         QVERIFY(!ok->isEnabled());
+    }
+
+    // A pasted connection string fills in the connection.
+    void connectionStringFillsTheFields()
+    {
+        CatalogueSettingsDialog dialog(Settings::CatalogueProfile{});
+        dialog.findChild<QLineEdit *>(QStringLiteral("connectionString"))
+            ->setText(QStringLiteral("postgresql://club_owner:s3cret@ep-cool-lab-12345.ap-southeast-2.aws.neon.tech:6543/"
+                                     "naturedb?sslmode=require&channel_binding=require"));
+        const Settings::CatalogueProfile p = dialog.profile();
+        QCOMPARE(p.pg.pgHost, QStringLiteral("ep-cool-lab-12345.ap-southeast-2.aws.neon.tech"));
+        QCOMPARE(p.pg.pgPort, 6543);
+        QCOMPARE(p.pg.pgDbName, QStringLiteral("naturedb"));
+        QCOMPARE(p.pg.pgUser, QStringLiteral("club_owner"));
+        QCOMPARE(p.pg.pgPassword, QStringLiteral("s3cret"));
+        QCOMPARE(p.pg.pgSslMode, QStringLiteral("require"));
+        QCOMPARE(p.name, QStringLiteral("naturedb"));   // until named
+        auto *message = dialog.findChild<QLabel *>(QStringLiteral("dialogMessage"));
+        QCOMPARE(message->property("tone").toString(), QStringLiteral("ok"));
+
+        QVERIFY(!dialog.applyConnectionString(QStringLiteral("https://example.org/db")));
+        dialog.findChild<QLineEdit *>(QStringLiteral("connectionString"))->setText(QStringLiteral("not one"));
+        QCOMPARE(message->property("tone").toString(), QStringLiteral("error"));
+        QCOMPARE(dialog.profile().pg.pgHost, p.pg.pgHost);   // left as it was
+    }
+
+    // Test Connection says how it went in the dialog, not in a message box.
+    void testConnectionReportsInline()
+    {
+        Settings::CatalogueProfile p;
+        p.pg.pgHost = QStringLiteral("127.0.0.1");
+        p.pg.pgPort = 1;   // nothing listens there
+        p.pg.pgDbName = QStringLiteral("db");
+        p.pg.pgUser = QStringLiteral("u");
+        CatalogueSettingsDialog dialog(p);
+        QPushButton *test = nullptr;
+        for (QPushButton *b : dialog.findChildren<QPushButton *>())
+            if (b->text() == QStringLiteral("Test Connection"))
+                test = b;
+        QVERIFY(test);
+        test->click();   // returns at once: refused (or no Postgres driver)
+        auto *message = dialog.findChild<QLabel *>(QStringLiteral("dialogMessage"));
+        QCOMPARE(message->property("tone").toString(), QStringLiteral("error"));
+        QVERIFY(message->text().startsWith(QStringLiteral("Couldn't connect")));
+        QVERIFY(!message->isHidden());
+    }
+
+    // The note says where the password really goes.
+    void notesWhereSecretsAreKept()
+    {
+        Settings::setSecretStore(nullptr);
+        QVERIFY(CatalogueSettingsDialog::secretsNote().contains(QStringLiteral("settings file")));
+        MemorySecretStore keychain;
+        Settings::setSecretStore(&keychain);
+        QVERIFY(CatalogueSettingsDialog::secretsNote().contains(QStringLiteral("system keychain")));
+        MemorySecretStore none(false);
+        Settings::setSecretStore(&none);
+        QVERIFY(CatalogueSettingsDialog::secretsNote().contains(QStringLiteral("settings file")));
+        Settings::setSecretStore(nullptr);
     }
 
     void plainProfileNeedsNoStorage()

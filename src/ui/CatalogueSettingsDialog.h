@@ -30,6 +30,12 @@ public:
                                      QWidget *parent = nullptr);
     Settings::CatalogueProfile profile() const;
 
+    // Fills in the connection from a "postgres://user:password@host:port/db
+    // ?sslmode=require" URL (as Neon and others give it). False if it isn't one.
+    bool applyConnectionString(const QString &url);
+    // Where the passwords and keys are kept, for the note at the foot.
+    static QString secretsNote();
+
 private:
     void updateOkState();
     void testConnection();
@@ -40,6 +46,8 @@ private:
     libsync::DriveConfig driveConfig() const;
     void signInWithGoogle();
     void updateDriveAccount();
+    // A result or problem, shown in the dialog: tone muted / ok / error.
+    void showMessage(const QString &text, const QString &tone);
 
     Settings::CatalogueProfile m_profile;
     QLineEdit *m_name;
@@ -70,6 +78,8 @@ private:
     QString m_driveAccount;
     libsync::GoogleAuth *m_auth = nullptr;
     QDialogButtonBox *m_buttons = nullptr;
+    QLineEdit *m_connectionString = nullptr;
+    QLabel *m_message = nullptr;
 };
 
 } // namespace pl
