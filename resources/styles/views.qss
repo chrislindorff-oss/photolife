@@ -505,7 +505,7 @@ QToolButton#inatAccountChip[needsSetup="true"] {
 
 /* The frame round the photo: the canvas lifted a shade, its text light on it
    (or dark, on a light mat), whatever the app's theme. */
-QDialog#imageViewer, QDialog#compareViewer, QDialog#referencePhoto, QDialog#photoOfTheDay {
+QDialog#imageViewer, QDialog#compareViewer, QDialog#referencePhoto, QDialog#photoOfTheDay, QDialog#guideLarge {
     background: @viewerCanvas@;
 }
 

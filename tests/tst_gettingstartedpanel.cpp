@@ -1,6 +1,8 @@
 #include <QtTest>
 
+#include <QDialog>
 #include <QFrame>
+#include <QTimer>
 #include <QLabel>
 #include <QProgressBar>
 #include <QPushButton>
@@ -24,6 +26,7 @@ private slots:
     void picturesAreBundled();
     void basicFeaturesHideTheInatStep();
     void cardsShowWhereThingsStand();
+    void pictureEnlargesInTheViewerFrame();
 
 private:
     static QPushButton *button(GettingStartedPanel &p, const QString &text)
@@ -199,6 +202,37 @@ void TestGettingStartedPanel::cardsShowWhereThingsStand()
     QCOMPARE(cards.at(GettingStartedPanel::Tree)->property("state").toString(), QStringLiteral("done"));
     QCOMPARE(cards.at(GettingStartedPanel::Match)->property("state").toString(), QStringLiteral("next"));
     QCOMPARE(bar->value(), 2);
+}
+
+// A click on the overview picture shows it large, in the viewer's frame,
+// fitted to the window; Esc closes it.
+void TestGettingStartedPanel::pictureEnlargesInTheViewerFrame()
+{
+    GettingStartedPanel p;
+    auto *picture = p.findChild<QLabel *>(QStringLiteral("guidePicture"));
+    QVERIFY(picture);
+    QString name, title;
+    QSize pixmap;
+    bool closedByEsc = false;
+    QTimer::singleShot(0, [&] {
+        auto *large = p.findChild<QDialog *>(QStringLiteral("guideLarge"));
+        if (!large)
+            return;
+        name = large->objectName();
+        title = large->findChild<QLabel *>(QStringLiteral("viewerTitle"))->text();
+        auto *image = large->findChild<QLabel *>(QStringLiteral("guideLargeImage"));
+        pixmap = image->pixmap().deviceIndependentSize().toSize();
+        QVERIFY(pixmap.width() <= image->width() && pixmap.height() <= image->height());
+        if (const QString out = qEnvironmentVariable("SHOT_OUT"); !out.isEmpty())
+            large->grab().save(out + QStringLiteral("/guidelarge.png"));
+        QTest::keyClick(large, Qt::Key_Escape);
+        closedByEsc = !large->isVisible();
+    });
+    QTest::mouseClick(picture, Qt::LeftButton);
+    QCOMPARE(name, QStringLiteral("guideLarge"));
+    QVERIFY(!title.isEmpty());
+    QVERIFY(!pixmap.isEmpty());
+    QVERIFY(closedByEsc);
 }
 
 QTEST_MAIN(TestGettingStartedPanel)

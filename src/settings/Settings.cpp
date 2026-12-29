@@ -761,6 +761,16 @@ void Settings::setGridPanelShown(bool shown)
     m_settings.setValue(QStringLiteral("ui/gridPanel"), shown);
 }
 
+QByteArray Settings::helpGeometry() const
+{
+    return m_settings.value(QStringLiteral("ui/helpGeometry")).toByteArray();
+}
+
+void Settings::setHelpGeometry(const QByteArray &geometry)
+{
+    m_settings.setValue(QStringLiteral("ui/helpGeometry"), geometry);
+}
+
 QByteArray Settings::viewerGeometry() const
 {
     return m_settings.value(QStringLiteral("ui/viewerGeometry")).toByteArray();

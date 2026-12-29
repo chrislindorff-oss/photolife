@@ -248,6 +248,9 @@ public:
     // The full-size viewer's window (and whether it was full screen), its
     // strip of thumbnails, and Compare's window.
     QByteArray viewerGeometry() const;
+    // The Help window's size and place.
+    QByteArray helpGeometry() const;
+    void setHelpGeometry(const QByteArray &geometry);
     void setViewerGeometry(const QByteArray &geometry);
     bool viewerFullScreen() const;
     void setViewerFullScreen(bool on);

@@ -2,7 +2,9 @@
 
 #include <QCheckBox>
 #include <QDialog>
-#include <QDialogButtonBox>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QToolButton>
 #include <QMouseEvent>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -452,19 +454,80 @@ bool GettingStartedPanel::eventFilter(QObject *watched, QEvent *event)
     return QWidget::eventFilter(watched, event);
 }
 
+namespace {
+
+// A guide picture enlarged, in the viewer's frame: fitted to the window
+// (never past the size it was drawn at), its title in the bar under it.
+class LargePicture : public QDialog
+{
+public:
+    LargePicture(const QPixmap &picture, const QString &title, QWidget *parent)
+        : QDialog(parent), m_picture(picture)
+    {
+        setObjectName(QStringLiteral("guideLarge"));
+        setWindowTitle(title);
+        m_image = new QLabel(this);
+        m_image->setObjectName(QStringLiteral("guideLargeImage"));
+        m_image->setAlignment(Qt::AlignCenter);
+        m_image->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+        m_image->setMinimumSize(200, 150);
+
+        auto *bar = new QFrame(this);
+        bar->setObjectName(QStringLiteral("viewerBar"));
+        auto *name = new QLabel(title, bar);
+        name->setObjectName(QStringLiteral("viewerTitle"));
+        auto *hint = new QLabel(tr("Esc closes"), bar);
+        hint->setProperty("viewerMuted", true);
+        auto *close = new QToolButton(bar);
+        close->setText(tr("Close"));
+        close->setProperty("viewerButton", true);
+        connect(close, &QToolButton::clicked, this, &QDialog::accept);
+        auto *barLayout = new QHBoxLayout(bar);
+        barLayout->setContentsMargins(12, 8, 12, 8);
+        barLayout->setSpacing(10);
+        barLayout->addWidget(name);
+        barLayout->addStretch(1);
+        barLayout->addWidget(hint);
+        barLayout->addWidget(close);
+
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
+        layout->addWidget(m_image, 1);
+        layout->addWidget(bar);
+
+        // Its own size (drawn at twice it) plus the bar, within the screen.
+        QSize want = picture.size() / 2 + QSize(48, 48 + bar->sizeHint().height());
+        if (QScreen *screen = parent ? parent->screen() : QGuiApplication::primaryScreen())
+            want = want.boundedTo(screen->availableSize() * 9 / 10);
+        resize(want);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QDialog::resizeEvent(event);
+        if (m_picture.isNull())
+            return;
+        const qreal dpr = devicePixelRatioF();
+        const QSize room = (m_image->size() - QSize(32, 32)) * dpr;
+        QSize size = m_picture.size().scaled(room, Qt::KeepAspectRatio);
+        size = size.boundedTo(m_picture.size() / 2 * dpr);   // never past its own size
+        QPixmap shown = m_picture.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        shown.setDevicePixelRatio(dpr);
+        m_image->setPixmap(shown);
+    }
+
+private:
+    QPixmap m_picture;
+    QLabel *m_image = nullptr;
+};
+
+} // namespace
+
 void GettingStartedPanel::showLarge(const QPixmap &picture, const QString &title)
 {
-    QDialog dialog(this);
-    dialog.setWindowTitle(title);
-    auto *image = new QLabel(&dialog);
-    QPixmap shown = picture;
-    shown.setDevicePixelRatio(2.0);   // drawn at twice its size: shown at its own
-    image->setPixmap(shown);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    auto *layout = new QVBoxLayout(&dialog);
-    layout->addWidget(image);
-    layout->addWidget(buttons);
+    LargePicture dialog(picture, title, this);
     dialog.exec();
 }
 
