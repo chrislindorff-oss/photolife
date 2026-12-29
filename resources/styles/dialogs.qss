@@ -115,3 +115,21 @@ QListWidget#libraryFolders {
     border: 1px solid @borderSubtle@;
     border-radius: @radiusSmall@px;
 }
+
+/* ---------- Settings (SettingsDialog) ---------- */
+
+QListWidget#settingsPages {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radiusSmall@px;
+    padding: 4px;
+}
+
+QListWidget#settingsPages::item {
+    padding: 6px 8px;
+    border-radius: @radiusSmall@px;
+}
+
+QLabel#settingsNote {
+    color: @textMuted@;
+}

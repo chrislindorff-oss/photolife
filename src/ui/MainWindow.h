@@ -59,7 +59,7 @@ class TargetsPage;
 
 class ActivityLogDialog;
 class NavRail;
-class AppearanceDialog;
+class SettingsDialog;
 class KeysDialog;
 class CaptureGridPage;
 class TaxonListPage;
@@ -421,6 +421,13 @@ private:
     // panel's introduced summary); replaces any threatened filter.
     void applyIntroducedFilter(bool on);
     void rebuildRankFilterMenu();
+    // The tree's Ranks: show all but `hidden` (the chip's boxes follow).
+    void applyHiddenRanks(const QSet<QString> &hidden);
+    // The default ones (Settings > Reference Trees).
+    QSet<QString> defaultHiddenRanks() const;
+    void updateRanksChip();
+    // File > Settings, at `page` (an int SettingsDialog::Page; -1: as it was).
+    void showSettings(int page = -1);
     void updateMissingList();
     void showMissingListContextMenu(const QPoint &pos);
     // Photographic Life List (its own page): re-read from the catalogue
@@ -681,7 +688,7 @@ private:
     ServerBar *m_serverBar = nullptr;
     ServerView m_serverView;
     QPointer<ServerStatusDialog> m_statusDialog;
-    QPointer<AppearanceDialog> m_appearanceDialog;   // View > Appearance, while open
+    QPointer<SettingsDialog> m_settingsDialog;       // File > Settings, while open
     QPointer<KeysDialog> m_keysDialog;               // Help > Keyboard Shortcuts, while open
     QPointer<ReviewChangesDialog> m_reviewDialog;
     QPointer<ActivityLogDialog> m_activityDialog;

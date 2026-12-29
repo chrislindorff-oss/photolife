@@ -60,6 +60,7 @@
 #include "ui/CardImportJob.h"
 #include "ui/StatusTaskWidget.h"
 #include "ui/CatalogueSettingsDialog.h"
+#include "ui/SettingsDialog.h"
 #include "ui/CaptureDelegate.h"
 #include "ui/DuplicatesDialog.h"
 #include "ui/PhotoOfTheDayDialog.h"
@@ -126,7 +127,7 @@
 #include "ui/TaxonConfirmDialog.h"
 #include "ui/TaxonPickerDialog.h"
 #include "ui/TreeChangesDialog.h"
-#include "ui/AppearanceDialog.h"
+#include "ui/AppearancePage.h"
 #include "ui/Icons.h"
 #include "ui/NavRail.h"
 #include "ui/Theme.h"
@@ -273,6 +274,8 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
 
     m_model = new model::CaptureListModel(m_app.database(), m_app.thumbnails(), this);
     m_treeModel = new model::TaxonomyTreeModel(m_app.database(), this);
+    m_hiddenRanks = defaultHiddenRanks();   // Settings > Reference Trees
+    m_treeModel->setHiddenRanks(m_hiddenRanks);
     m_builder = new taxonomy::ProjectBuilder(m_app.inat(), m_app.taxonomyStore(), this);
     m_treeChanges = new taxonomy::TreeChangeFinder(m_app.inat(), m_app.taxonomyStore(), this);
     m_treeGaps = new taxonomy::TreeGapFiller(m_app.inat(), m_app.taxonomyStore(), this);
@@ -1147,6 +1150,12 @@ void MainWindow::buildFileMenu(QMenu *fileMenu)
     fileMenu->addSeparator();
     fileMenu->addAction(tr("&Getting Started…"), this, [this] { showGuide(); })
         ->setToolTip(tr("A step-by-step guide to setting up PhotoLife"));
+    QAction *settings = fileMenu->addAction(tr("&Settings…"), this, [this] { showSettings(); });
+    settings->setObjectName(QStringLiteral("settingsAction"));
+    settings->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
+    settings->setMenuRole(QAction::PreferencesRole);
+    settings->setToolTip(tr("Basic or Advanced features, what opens at start-up, the appearance, and "
+                            "the ranks the trees show"));
 
 
     fileMenu->addSeparator();
@@ -1394,7 +1403,7 @@ void MainWindow::buildViewMenu()
         connect(action, &QAction::triggered, this, [this, mode = mode] {
             AppearancePrefs p = ThemeManager::instance().prefs();
             p.themeMode = mode;
-            AppearanceDialog::commit(m_app.settings(), p);
+            AppearancePage::commit(m_app.settings(), p);
         });
     }
     const auto checkThemeMode = [themeModes] {
@@ -1408,15 +1417,8 @@ void MainWindow::buildViewMenu()
     QAction *appearance = m_viewMenu->addAction(tr("&Appearance…"));
     appearance->setObjectName(QStringLiteral("appearanceAction"));
     appearance->setToolTip(tr("Theme, accent colour, spacing, text size and the photo background"));
-    connect(appearance, &QAction::triggered, this, [this] {
-        if (!m_appearanceDialog) {
-            m_appearanceDialog = new AppearanceDialog(m_app.settings(), this);
-            m_appearanceDialog->setAttribute(Qt::WA_DeleteOnClose);
-        }
-        m_appearanceDialog->show();
-        m_appearanceDialog->raise();
-        m_appearanceDialog->activateWindow();
-    });
+    connect(appearance, &QAction::triggered, this,
+            [this] { showSettings(int(SettingsDialog::Page::Appearance)); });
 
     m_viewMenu->addSeparator();
     m_advancedFeaturesAction = m_viewMenu->addAction(tr("Ad&vanced Features"));
@@ -1925,6 +1927,19 @@ void MainWindow::buildReferenceTreeDock()
     });
     m_rankFilterMenu = new QMenu(panel);
     connect(m_treeModel, &QAbstractItemModel::modelReset, this, &MainWindow::rebuildRankFilterMenu);
+    connect(m_rankFilterMenu, &QMenu::aboutToShow, this, [this] {
+        // Only what would change something.
+        const QSet<QString> present(m_rankFilterOrder.cbegin(), m_rankFilterOrder.cend());
+        const QSet<QString> hiddenHere = m_hiddenRanks & present;
+        const bool atDefault = hiddenHere == (defaultHiddenRanks() & present);
+        for (QAction *a : m_rankFilterMenu->actions()) {
+            const QString key = a->objectName();
+            if (key == QLatin1String("ranksShowAll"))
+                a->setEnabled(!hiddenHere.isEmpty());
+            else if (key == QLatin1String("ranksDefault") || key == QLatin1String("ranksMakeDefault"))
+                a->setEnabled(!atDefault);
+        }
+    });
 
     m_treeFilterBar->addToggle(m_photographedOnly);
     m_treeFilterBar->addToggle(m_showSeen, false);
@@ -1951,13 +1966,11 @@ void MainWindow::buildReferenceTreeDock()
                                            tr("Choose which taxonomic ranks to show in the tree"));
     m_treeFilterBar->setValue(m_coverageChip, m_coverageFilterCombo->itemText(0), false);
     m_treeFilterBar->setValue(m_whereChip, tr("Anywhere"), false);
-    m_treeFilterBar->setValue(m_ranksChip, tr("All ranks"), false);
+    updateRanksChip();
     connect(m_treeFilterBar, &TreeFilterBar::clearRequested, this, [this] {
         clearTreeFilters();
-        if (!m_hiddenRanks.isEmpty()) {
-            for (QCheckBox *box : std::as_const(m_rankCheckboxes))
-                box->setChecked(true);
-        }
+        if (m_hiddenRanks != defaultHiddenRanks())
+            applyHiddenRanks(defaultHiddenRanks());   // Clear: back to the default ranks
     });
     fillTakenCombo();
 
@@ -2836,25 +2849,107 @@ void MainWindow::rebuildRankFilterMenu()
     m_rankFilterMenu->clear();
     m_rankCheckboxes.clear();
 
+    QAction *all = m_rankFilterMenu->addAction(tr("Show All Ranks"), this, [this] { applyHiddenRanks({}); });
+    all->setObjectName(QStringLiteral("ranksShowAll"));
+    QAction *back = m_rankFilterMenu->addAction(tr("Back to the Default Ranks"), this,
+                                                [this] { applyHiddenRanks(defaultHiddenRanks()); });
+    back->setObjectName(QStringLiteral("ranksDefault"));
+    QAction *keep = m_rankFilterMenu->addAction(tr("Make These the Default"), this, [this] {
+        // The ranks of this tree as they are now; the others as they were.
+        const QSet<QString> present(m_rankFilterOrder.cbegin(), m_rankFilterOrder.cend());
+        const QSet<QString> defaults = (defaultHiddenRanks() - present) | (m_hiddenRanks & present);
+        m_app.settings().setTreeHiddenRanks(QStringList(defaults.cbegin(), defaults.cend()));
+        updateRanksChip();
+        if (m_settingsDialog)
+            m_settingsDialog->sync(m_advancedFeatures);
+        statusBar()->showMessage(tr("These ranks are now the default: the trees start with them each time "
+                                    "PhotoLife opens."),
+                                 6000);
+    });
+    keep->setObjectName(QStringLiteral("ranksMakeDefault"));
+    keep->setToolTip(tr("Show these ranks each time PhotoLife opens (Settings → Reference Trees)"));
+    m_rankFilterMenu->addSeparator();
+
     for (const QString &rank : ranks) {
         auto *box = new QCheckBox(rank, m_rankFilterMenu);
         box->setChecked(!m_hiddenRanks.contains(rank));
         connect(box, &QCheckBox::toggled, this, [this, rank](bool on) {
+            QSet<QString> hidden = m_hiddenRanks;
             if (on)
-                m_hiddenRanks.remove(rank);
+                hidden.remove(rank);
             else
-                m_hiddenRanks.insert(rank);
-            mutateTreePreservingState([this] { m_treeModel->setHiddenRanks(m_hiddenRanks); });
-            m_treeFilterBar->setValue(m_ranksChip,
-                                      m_hiddenRanks.isEmpty() ? tr("All ranks")
-                                                              : tr("Ranks (%n hidden)", nullptr, int(m_hiddenRanks.size())),
-                                      !m_hiddenRanks.isEmpty());
+                hidden.insert(rank);
+            applyHiddenRanks(hidden);
         });
         auto *action = new QWidgetAction(m_rankFilterMenu);
         action->setDefaultWidget(box);
         m_rankFilterMenu->addAction(action);
         m_rankCheckboxes.insert(rank, box);
     }
+
+    m_rankFilterMenu->addSeparator();
+    m_rankFilterMenu->addAction(tr("Default Ranks…"), this,
+                                [this] { showSettings(int(SettingsDialog::Page::ReferenceTrees)); });
+    updateRanksChip();
+}
+
+void MainWindow::applyHiddenRanks(const QSet<QString> &hidden)
+{
+    for (auto it = m_rankCheckboxes.cbegin(); it != m_rankCheckboxes.cend(); ++it) {
+        const QSignalBlocker block(it.value());
+        it.value()->setChecked(!hidden.contains(it.key()));
+    }
+    if (hidden != m_hiddenRanks) {
+        m_hiddenRanks = hidden;
+        mutateTreePreservingState([this] { m_treeModel->setHiddenRanks(m_hiddenRanks); });
+    }
+    updateRanksChip();
+}
+
+QSet<QString> MainWindow::defaultHiddenRanks() const
+{
+    const QStringList ranks = m_app.settings().treeHiddenRanks();
+    return QSet<QString>(ranks.cbegin(), ranks.cend());
+}
+
+void MainWindow::updateRanksChip()
+{
+    if (m_ranksChip < 0)
+        return;
+    // Counted among the ranks this tree has: hiding one it hasn't changes nothing.
+    QSet<QString> hidden = m_hiddenRanks, defaults = defaultHiddenRanks();
+    if (!m_rankFilterOrder.isEmpty()) {
+        const QSet<QString> present(m_rankFilterOrder.cbegin(), m_rankFilterOrder.cend());
+        hidden &= present;
+        defaults &= present;
+    }
+    const bool atDefault = hidden == defaults;
+    m_treeFilterBar->setValue(m_ranksChip,
+                              hidden.isEmpty() ? tr("All ranks")
+                              : atDefault      ? tr("Default ranks")
+                                               : tr("Ranks (%n hidden)", nullptr, int(hidden.size())),
+                              !atDefault);
+}
+
+void MainWindow::showSettings(int page)
+{
+    if (!m_settingsDialog) {
+        m_settingsDialog = new SettingsDialog(m_app.settings(), m_advancedFeatures, this);
+        m_settingsDialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(m_settingsDialog, &SettingsDialog::featureModeRequested, this,
+                [this](bool on) { setFeatureMode(on, true); });
+        connect(m_settingsDialog, &SettingsDialog::guideAtStartupChanged, m_guide,
+                &GettingStartedPanel::setShowAtStartup);
+        connect(m_settingsDialog, &SettingsDialog::defaultRanksChanged, this,
+                [this] { applyHiddenRanks(defaultHiddenRanks()); });
+    } else {
+        m_settingsDialog->sync(m_advancedFeatures);   // changed elsewhere meanwhile
+    }
+    if (page >= 0)
+        m_settingsDialog->showPage(SettingsDialog::Page(page));
+    m_settingsDialog->show();
+    m_settingsDialog->raise();
+    m_settingsDialog->activateWindow();
 }
 
 void MainWindow::onTreeSelectionChanged()
@@ -3288,6 +3383,8 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
         const QSignalBlocker block(m_advancedFeaturesAction);
         m_advancedFeaturesAction->setChecked(advancedFeatures);
     }
+    if (m_settingsDialog)
+        m_settingsDialog->sync(advancedFeatures);
     if (announce)
         statusBar()->showMessage(advancedFeatures
                                      ? tr("All of PhotoLife's features are shown.")
@@ -8487,7 +8584,11 @@ void MainWindow::buildGuideDock()
     connect(m_guide, &GettingStartedPanel::actionRequested, this, &MainWindow::onGuideAction);
     connect(m_guide, &GettingStartedPanel::helpRequested, this, &MainWindow::showHelpAt);
     connect(m_guide, &GettingStartedPanel::showAtStartupChanged, this,
-            [this](bool on) { m_app.settings().setGuideShowAtStartup(on); });
+            [this](bool on) {
+                m_app.settings().setGuideShowAtStartup(on);
+                if (m_settingsDialog)
+                    m_settingsDialog->sync(m_advancedFeatures);
+            });
     connect(m_guide, &GettingStartedPanel::hideRequested, m_guideDock, &QWidget::hide);
     connect(m_guide, &GettingStartedPanel::featureModeRequested, this, [this](bool on) { setFeatureMode(on, true); });
 }

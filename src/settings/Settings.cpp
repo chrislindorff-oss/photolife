@@ -693,6 +693,27 @@ void Settings::setLifeListHiddenColumns(const QStringList &keys)
     m_settings.setValue(QStringLiteral("ui/lifeListHiddenColumns"), keys);
 }
 
+QStringList Settings::treeHiddenRanks() const
+{
+    QStringList ranks = m_settings.value(QStringLiteral("ui/treeHiddenRanks")).toStringList();
+    ranks.removeAll(QString());
+    ranks.removeDuplicates();
+    ranks.sort();
+    return ranks;
+}
+
+void Settings::setTreeHiddenRanks(const QStringList &ranks)
+{
+    QStringList sorted = ranks;
+    sorted.removeAll(QString());
+    sorted.removeDuplicates();
+    sorted.sort();
+    if (sorted.isEmpty())
+        m_settings.remove(QStringLiteral("ui/treeHiddenRanks"));
+    else
+        m_settings.setValue(QStringLiteral("ui/treeHiddenRanks"), sorted);
+}
+
 bool Settings::lifeListThumbnails() const
 {
     return m_settings.value(QStringLiteral("ui/lifeListThumbnails"), false).toBool();

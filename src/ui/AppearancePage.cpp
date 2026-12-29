@@ -1,4 +1,4 @@
-#include "ui/AppearanceDialog.h"
+#include "ui/AppearancePage.h"
 
 #include "settings/Settings.h"
 #include "ui/ThemeManager.h"
@@ -43,12 +43,12 @@ QIcon swatch(const QColor &colour, const QColor &outline)
 QString accentName(AccentPreset accent)
 {
     switch (accent) {
-    case AccentPreset::Forest: return AppearanceDialog::tr("Forest");
-    case AccentPreset::Slate: return AppearanceDialog::tr("Slate");
-    case AccentPreset::Ochre: return AppearanceDialog::tr("Ochre");
-    case AccentPreset::Plum: return AppearanceDialog::tr("Plum");
-    case AccentPreset::Teal: return AppearanceDialog::tr("Teal");
-    case AccentPreset::Custom: return AppearanceDialog::tr("Your own colour");
+    case AccentPreset::Forest: return AppearancePage::tr("Forest");
+    case AccentPreset::Slate: return AppearancePage::tr("Slate");
+    case AccentPreset::Ochre: return AppearancePage::tr("Ochre");
+    case AccentPreset::Plum: return AppearancePage::tr("Plum");
+    case AccentPreset::Teal: return AppearancePage::tr("Teal");
+    case AccentPreset::Custom: return AppearancePage::tr("Your own colour");
     }
     return {};
 }
@@ -68,7 +68,7 @@ QHBoxLayout *radioRow(QButtonGroup *group, const QList<std::pair<int, QString>> 
 
 } // namespace
 
-void AppearanceDialog::commit(Settings &settings, const AppearancePrefs &prefs)
+void AppearancePage::commit(Settings &settings, const AppearancePrefs &prefs)
 {
     settings.setAppearance(prefs);
     ThemeManager::instance().apply(*qApp, prefs);
@@ -76,12 +76,9 @@ void AppearanceDialog::commit(Settings &settings, const AppearancePrefs &prefs)
     settings.setDarkModeEnabled(ThemeManager::instance().isDark());
 }
 
-AppearanceDialog::AppearanceDialog(Settings &settings, QWidget *parent)
-    : QDialog(parent), m_settings(settings)
+AppearancePage::AppearancePage(Settings &settings, QWidget *parent)
+    : QWidget(parent), m_settings(settings)
 {
-    setWindowTitle(tr("Appearance"));
-    setModal(false);
-
     auto *form = new QFormLayout;
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
@@ -142,19 +139,21 @@ AppearanceDialog::AppearanceDialog(Settings &settings, QWidget *parent)
     canvasNote->setWordWrap(true);
     form->addRow(QString(), canvasNote);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close | QDialogButtonBox::RestoreDefaults, this);
-    buttons->button(QDialogButtonBox::RestoreDefaults)->setText(tr("Reset to Defaults"));
-    for (QAbstractButton *b : buttons->buttons())
-        if (auto *push = qobject_cast<QPushButton *>(b))
-            push->setAutoDefault(false);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::RestoreDefaults, this);
+    buttons->button(QDialogButtonBox::RestoreDefaults)->setText(tr("Reset Appearance"));
+    buttons->button(QDialogButtonBox::RestoreDefaults)->setAutoDefault(false);
+    buttons->setCenterButtons(false);
     connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this,
             [this] { change(AppearancePrefs{}); });
+    auto *resetRow = new QHBoxLayout;
+    resetRow->addWidget(buttons);
+    resetRow->addStretch(1);
 
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(form);
+    layout->addLayout(resetRow);
     layout->addStretch(1);
-    layout->addWidget(buttons);
 
     // Any choice: saved and shown straight away.
     const auto changed = [this](auto edit) {
@@ -180,7 +179,7 @@ AppearanceDialog::AppearanceDialog(Settings &settings, QWidget *parent)
         p.accent = accent;
         change(p);
     });
-    connect(choose, &QPushButton::clicked, this, &AppearanceDialog::chooseCustomColour);
+    connect(choose, &QPushButton::clicked, this, &AppearancePage::chooseCustomColour);
     connect(m_density, &QButtonGroup::buttonToggled, this,
             changed([this](AppearancePrefs &p) { p.density = Density(m_density->checkedId()); }));
     connect(m_scale, &QButtonGroup::buttonToggled, this, changed([this](AppearancePrefs &p) {
@@ -190,17 +189,17 @@ AppearanceDialog::AppearanceDialog(Settings &settings, QWidget *parent)
                 p.viewerCanvas = ViewerCanvasTone(m_canvas->checkedId());
             }));
 
-    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &AppearanceDialog::sync);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &AppearancePage::sync);
     sync();
 }
 
-void AppearanceDialog::change(const AppearancePrefs &prefs)
+void AppearancePage::change(const AppearancePrefs &prefs)
 {
     commit(m_settings, prefs);
     sync();   // in case nothing changed, and to show a fallback or adjustment
 }
 
-void AppearanceDialog::chooseCustomColour()
+void AppearancePage::chooseCustomColour()
 {
     AppearancePrefs p = ThemeManager::instance().prefs();
     const QColor start = appearance::isValidHex(p.customAccentHex) ? QColor(p.customAccentHex)
@@ -215,7 +214,7 @@ void AppearanceDialog::chooseCustomColour()
     }
 }
 
-void AppearanceDialog::sync()
+void AppearancePage::sync()
 {
     m_syncing = true;
     const ThemeManager &tm = ThemeManager::instance();

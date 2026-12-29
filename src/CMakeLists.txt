@@ -140,7 +140,8 @@ qt_add_library(photolife_core STATIC
     ui/CatalogueConnectDialog.h ui/CatalogueConnectDialog.cpp
     ui/CatalogueSettingsDialog.h ui/CatalogueSettingsDialog.cpp
     ui/AnnotationsDialog.h  ui/AnnotationsDialog.cpp
-    ui/AppearanceDialog.h  ui/AppearanceDialog.cpp
+    ui/AppearancePage.h    ui/AppearancePage.cpp
+    ui/SettingsDialog.h    ui/SettingsDialog.cpp
     ui/CardImportDialog.h   ui/CardImportDialog.cpp
     ui/CardImportJob.h      ui/CardImportJob.cpp
     ui/StatusTaskWidget.h   ui/StatusTaskWidget.cpp

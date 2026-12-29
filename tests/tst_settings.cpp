@@ -26,6 +26,7 @@ private slots:
     void appearanceDefaultsAndRoundTrip();
     void appearanceCarriesDarkModeOverAndRejectsNonsense();
     void lastViewRoundTripAndUnknown();
+    void treeHiddenRanksRoundTrip();
     void organiseRecentFolders();
     void settingsFileIsOwnerOnly();
     void databasePathDefaultsToAppData();
@@ -114,6 +115,17 @@ void TestSettings::lastViewRoundTripAndUnknown()
     }
     Settings().setLastView(QStringLiteral("somewhere else"));
     QCOMPARE(Settings().lastView(), QStringLiteral("library"));
+}
+
+// The default ranks: none hidden until chosen; kept sorted, once each.
+void TestSettings::treeHiddenRanksRoundTrip()
+{
+    QVERIFY(Settings().treeHiddenRanks().isEmpty());
+    Settings().setTreeHiddenRanks({QStringLiteral("tribe"), QStringLiteral("subfamily"), QString(),
+                                   QStringLiteral("tribe")});
+    QCOMPARE(Settings().treeHiddenRanks(), (QStringList{QStringLiteral("subfamily"), QStringLiteral("tribe")}));
+    Settings().setTreeHiddenRanks({});
+    QVERIFY(Settings().treeHiddenRanks().isEmpty());
 }
 
 void TestSettings::organiseRecentFolders()

@@ -2,7 +2,7 @@
 
 #include "settings/Appearance.h"
 
-#include <QDialog>
+#include <QWidget>
 
 class QAbstractButton;
 class QButtonGroup;
@@ -13,16 +13,17 @@ namespace pl {
 
 class Settings;
 
-// View > Appearance: theme, accent colour, density, text size and the photo
-// background. Every change is saved and shows at once; Close just closes.
-class AppearanceDialog : public QDialog
+// Settings > Appearance (also View > Appearance): theme, accent colour,
+// density, text size and the photo background. Every change is saved and
+// shows at once.
+class AppearancePage : public QWidget
 {
     Q_OBJECT
 
 public:
-    explicit AppearanceDialog(Settings &settings, QWidget *parent = nullptr);
+    explicit AppearancePage(Settings &settings, QWidget *parent = nullptr);
 
-    // Saves `prefs` and shows them: what both this dialog and View > Theme do.
+    // Saves `prefs` and shows them: what both this page and View > Theme do.
     static void commit(Settings &settings, const AppearancePrefs &prefs);
 
 private:

@@ -1,9 +1,9 @@
-// View > Appearance: each choice is saved and shows at once, Dark Mode
+// Settings > Appearance: each choice is saved and shows at once, Dark Mode
 // (read by builds without Appearance) keeps up, Reset goes back to the
 // defaults, and an adjusted custom accent says so.
 
 #include "settings/Settings.h"
-#include "ui/AppearanceDialog.h"
+#include "ui/AppearancePage.h"
 #include "ui/ThemeManager.h"
 
 #include <QAbstractButton>
@@ -31,7 +31,7 @@ QRadioButton *radio(QWidget *dialog, const QString &text)
 
 } // namespace
 
-class TestAppearanceDialog : public QObject
+class TestAppearancePage : public QObject
 {
     Q_OBJECT
 
@@ -40,7 +40,7 @@ private slots:
     {
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(QStringLiteral("PhotoLifeTests"));
-        QCoreApplication::setApplicationName(QStringLiteral("tst_appearancedialog"));
+        QCoreApplication::setApplicationName(QStringLiteral("tst_appearancepage"));
         qputenv("PHOTOLIFE_SYSTEM_THEME", "light");
     }
 
@@ -53,7 +53,7 @@ private slots:
     void choicesSaveAndShow()
     {
         Settings settings;
-        AppearanceDialog dialog(settings);
+        AppearancePage dialog(settings);
 
         QRadioButton *dark = radio(&dialog, QStringLiteral("Dark"));
         QVERIFY(dark);
@@ -97,22 +97,22 @@ private slots:
     void followsOtherChanges()
     {
         Settings settings;
-        AppearanceDialog dialog(settings);
+        AppearancePage dialog(settings);
         AppearancePrefs p = ThemeManager::instance().prefs();
         p.themeMode = ThemeMode::Light;
-        AppearanceDialog::commit(settings, p);
+        AppearancePage::commit(settings, p);
         QVERIFY(radio(&dialog, QStringLiteral("Light"))->isChecked());
     }
 
     void adjustedAccentIsExplained()
     {
         Settings settings;
-        AppearanceDialog dialog(settings);
+        AppearancePage dialog(settings);
         AppearancePrefs p;
         p.themeMode = ThemeMode::Light;
         p.accent = AccentPreset::Custom;
         p.customAccentHex = QStringLiteral("#FFFF00");
-        AppearanceDialog::commit(settings, p);
+        AppearancePage::commit(settings, p);
 
         bool explained = false;
         for (QLabel *l : dialog.findChildren<QLabel *>())
@@ -120,7 +120,7 @@ private slots:
         QVERIFY(explained);
 
         p.themeMode = ThemeMode::Dark;   // yellow reads on dark as it is
-        AppearanceDialog::commit(settings, p);
+        AppearancePage::commit(settings, p);
         for (QLabel *l : dialog.findChildren<QLabel *>())
             QVERIFY(!l->text().contains(QStringLiteral("Adjusted")));
     }
@@ -137,8 +137,8 @@ private slots:
             p.themeMode = mode;
             p.accent = AccentPreset::Custom;
             p.customAccentHex = QStringLiteral("#FFFF00");
-            AppearanceDialog::commit(settings, p);
-            AppearanceDialog dialog(settings);
+            AppearancePage::commit(settings, p);
+            AppearancePage dialog(settings);
             dialog.show();
             QCoreApplication::processEvents();
             QVERIFY(dialog.grab().save(out + (mode == ThemeMode::Dark ? "/appearance-dark.png" : "/appearance-light.png")));
@@ -146,5 +146,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestAppearanceDialog)
-#include "tst_appearancedialog.moc"
+QTEST_MAIN(TestAppearancePage)
+#include "tst_appearancepage.moc"

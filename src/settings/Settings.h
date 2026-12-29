@@ -223,6 +223,11 @@ public:
     // chosen yet (asked the first time one is due).
     QString catalogueBackupFolder() const;
     void setCatalogueBackupFolder(const QString &folder);
+    // The ranks the Reference Trees hide by default (Settings > Reference
+    // Trees): the tree's Ranks chip starts from them, and Clear goes back to
+    // them. Kept as the hidden ones, so a rank not named shows. Sorted.
+    QStringList treeHiddenRanks() const;
+    void setTreeHiddenRanks(const QStringList &ranks);
     QStringList lifeListHiddenColumns() const;
     void setLifeListHiddenColumns(const QStringList &keys);
     bool lifeListThumbnails() const;
