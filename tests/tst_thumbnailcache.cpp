@@ -37,6 +37,7 @@ private slots:
     void secondCacheInstanceReadsFromDisk();
     void unreadableSourceStillEmitsReady();
     void rawLoaderFallbackIsUsed();
+    void aFailureIsntRetriedUntilTheFileChanges();
 };
 
 void TestThumbnailCache::missThenReadyThenHit()
@@ -124,6 +125,34 @@ void TestThumbnailCache::rawLoaderFallbackIsUsed()
 
     QVERIFY(loaderCalled);
     QVERIFY(cache.isCached(QStringLiteral("hashRaw"), ThumbnailCache::kGridPx));
+}
+
+void TestThumbnailCache::aFailureIsntRetriedUntilTheFileChanges()
+{
+    // A view that asks again on ready() mustn't spin on a file that won't load.
+    QTemporaryDir cacheDir, photos;
+    const QString path = photos.filePath(QStringLiteral("broken.jpg"));
+    {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("not a JPEG");
+    }
+    ThumbnailCache cache(cacheDir.path());
+    QSignalSpy spy(&cache, &ThumbnailCache::ready);
+    QVERIFY(cache.thumbnail(QStringLiteral("hashBroken"), path, ThumbnailCache::kGridPx).isNull());
+    QVERIFY(spy.wait(5000));
+    QVERIFY(cache.thumbnail(QStringLiteral("hashBroken"), path, ThumbnailCache::kGridPx).isNull());
+    QVERIFY(!spy.wait(300));   // not tried again
+    QCOMPARE(spy.count(), 1);
+
+    // The file is written properly (as a card copy finishes): tried again.
+    QImage img(64, 48, QImage::Format_RGB32);
+    img.fill(Qt::darkGreen);
+    QVERIFY(img.save(path, "JPG"));
+    QFile(path).setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime);
+    QVERIFY(cache.thumbnail(QStringLiteral("hashBroken"), path, ThumbnailCache::kGridPx).isNull());
+    QVERIFY(spy.wait(5000));
+    QVERIFY(!cache.thumbnail(QStringLiteral("hashBroken"), path, ThumbnailCache::kGridPx).isNull());
 }
 
 QTEST_MAIN(TestThumbnailCache)

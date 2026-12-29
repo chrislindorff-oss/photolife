@@ -56,6 +56,7 @@ ThumbnailCache::~ThumbnailCache()
 void ThumbnailCache::setRawLoader(SourceLoader loader)
 {
     m_rawLoader = std::move(loader);
+    m_failed.clear();   // RAWs may load now
 }
 
 QString ThumbnailCache::diskPathFor(const QString &cacheDir, const QString &contentHash,
@@ -120,6 +121,11 @@ QPixmap ThumbnailCache::thumbnail(const QString &contentHash, const QString &sou
         }
     }
 
+    if (const auto failed = m_failed.constFind(mkey); failed != m_failed.constEnd()) {
+        if (*failed == QFileInfo(sourcePath).lastModified())
+            return {};   // it failed, and the file hasn't changed since
+        m_failed.erase(failed);
+    }
     schedule(key, sourcePath, longestEdge);
     return {};
 }
@@ -139,19 +145,21 @@ void ThumbnailCache::schedule(const QString &key, const QString &sourcePath, int
 
         QMetaObject::invokeMethod(
             watcherCtx,
-            [watcherCtx, mkey, key, longestEdge, image] {
-                watcherCtx->onGenerated(mkey, key, longestEdge, image);
+            [watcherCtx, mkey, key, sourcePath, longestEdge, image] {
+                watcherCtx->onGenerated(mkey, key, sourcePath, longestEdge, image);
             },
             Qt::QueuedConnection);
     });
 }
 
-void ThumbnailCache::onGenerated(const QString &mkey, const QString &contentHash, int longestEdge,
-                                 const QImage &image)
+void ThumbnailCache::onGenerated(const QString &mkey, const QString &contentHash, const QString &sourcePath,
+                                 int longestEdge, const QImage &image)
 {
     m_pending.remove(mkey);
 
-    if (!image.isNull()) {
+    if (image.isNull()) {
+        m_failed.insert(mkey, QFileInfo(sourcePath).lastModified());
+    } else {
         const QString disk = diskPath(contentHash, longestEdge);
         QDir().mkpath(QFileInfo(disk).absolutePath());
         image.save(disk, "JPG", 85);

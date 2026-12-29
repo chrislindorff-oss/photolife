@@ -317,6 +317,11 @@ net::GeocodeClient &Application::geocoder()
     return *m_geocoder;
 }
 
+net::HttpClient &Application::geocodeHttp()
+{
+    return *m_geocodeHttp;
+}
+
 net::PhotoCache &Application::photoCache()
 {
     return *m_photoCache;

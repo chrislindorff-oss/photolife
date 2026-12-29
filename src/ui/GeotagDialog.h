@@ -14,8 +14,8 @@ class QComboBox;
 class QDialogButtonBox;
 class QLabel;
 class QLineEdit;
+class QListWidget;
 class QTimer;
-class QToolButton;
 
 namespace pl::geo {
 class GpxTrack;
@@ -26,9 +26,11 @@ namespace pl {
 class Application;
 class LocationPickerMap;
 
-// Set Location on Map: the selected photos on the left, a map on the right
-// to put a pin where they were taken -- found by searching for a place,
-// pasting coordinates, or from other photos taken around the same time.
+// Set Location on Map: the selected photos on the left -- the one on show
+// over a row for each, saying where it is now -- and a map on the right to
+// put a pin where they were taken, found by searching for a place (the
+// places found listed under the box), pasting coordinates into the same
+// box, or from other photos taken around the same time.
 // Nothing is written here: exec it, then read latitude()/longitude() and the
 // choices if it returns Accepted.
 class GeotagDialog : public QDialog
@@ -79,11 +81,18 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
-    // Enter in the search or coordinates box finds the place; it never sets the location.
+    // Enter in the search box finds the place, or picks one found; it never
+    // sets the location. Left and Right step through the photos.
     void keyPressEvent(QKeyEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void showOwnPhoto();
+    void fillPhotoRows();
+    void step(int delta);
+    void pickSuggestion(int row);
+    // The line under the map: tone muted / ok / warn / error.
+    void showStatus(const QString &text, const QString &tone = QStringLiteral("muted"));
     // Until the user places the pin, it follows the photo shown: on that
     // photo's own location, or gone when it has none. `stepped`: the user
     // moved to this photo (not the dialog's first showing).
@@ -100,13 +109,11 @@ private:
     QList<std::optional<QPointF>> m_trackSpots;   // per photo: x = latitude, y = longitude on the GPS track
     QLabel *m_ownPhoto = nullptr;
     QLabel *m_ownCaption = nullptr;
-    QToolButton *m_ownPrevious = nullptr;
-    QToolButton *m_ownNext = nullptr;
-    QLineEdit *m_search = nullptr;
-    QComboBox *m_results = nullptr;
-    QLineEdit *m_coordinates = nullptr;
+    QListWidget *m_photoList = nullptr;     // a row per photo, with where it is
+    QLineEdit *m_search = nullptr;          // a place, or coordinates
+    QListWidget *m_suggestions = nullptr;   // the places found
     LocationPickerMap *m_map = nullptr;
-    QLabel *m_place = nullptr;
+    QLabel *m_place = nullptr;              // #dialogMessage
     QTimer *m_placeTimer = nullptr;
     int m_placeRequest = 0;         // the latest lookup: earlier answers are dropped
     QCheckBox *m_replace = nullptr;

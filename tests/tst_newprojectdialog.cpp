@@ -230,7 +230,7 @@ private slots:
         QVERIFY(r.rank.isEmpty());
 
         // Taken off the list: worldwide again.
-        QVERIFY(f.removeButton(0));
+        QTRY_VERIFY(f.removeButton(0));   // rows added to a shown dialog show on the next event loop turn
         f.removeButton(0)->click();
         QCOMPARE(f.name->text(), QStringLiteral("Orchids of the World"));
         QVERIFY(!f.dialog->request().confirmedPlace);
@@ -279,6 +279,7 @@ private slots:
         QVERIFY(note && note->text().contains(QStringLiteral("already")));
 
         // Victoria off: South Australia alone, counted afresh.
+        QTRY_VERIFY(f.removeButton(0));
         f.removeButton(0)->click();
         QCOMPARE(f.dialog->regions().size(), 1);
         QCOMPARE(f.name->text(), QStringLiteral("Orchids of South Australia"));

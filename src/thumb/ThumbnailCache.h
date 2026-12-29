@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QHash>
 #include <QObject>
 #include <QPixmap>
@@ -64,12 +65,16 @@ signals:
 private:
     QString diskPath(const QString &contentHash, int longestEdge) const;
     void schedule(const QString &contentHash, const QString &sourcePath, int longestEdge);
-    void onGenerated(const QString &memKey, const QString &contentHash, int longestEdge,
+    void onGenerated(const QString &memKey, const QString &contentHash, const QString &sourcePath, int longestEdge,
                      const QImage &image);
 
     QString m_cacheDir;
     mutable QHash<QString, QPixmap> m_memory;   // "px:hash" -> pixmap
     QSet<QString> m_pending;                    // "px:hash" in flight
+    // "px:hash" that couldn't be made, with the source's modification time
+    // then: not tried again (each try emits ready(), and a view that asks
+    // again on ready() would spin) until the file changes.
+    QHash<QString, QDateTime> m_failed;
     SourceLoader m_rawLoader;
     // Its own, so the destructor can wait for what's being made: a render
     // finishing after this is gone would call into a deleted object.

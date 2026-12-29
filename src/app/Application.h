@@ -112,6 +112,7 @@ public:
     // JSON APIs (e.g. the Atlas of Living Australia).
     net::HttpClient &http();
     net::GeocodeClient &geocoder();
+    net::HttpClient &geocodeHttp();   // the geocoder's own (one request a second)
     net::PhotoCache &photoCache();
     net::TileCache &tileCache();            // the street map (OpenStreetMap)
     net::TileCache &satelliteTileCache();   // aerial photos (Esri World Imagery)
