@@ -30,6 +30,10 @@ void markRisky(QPushButton *button);
 // The safe button as the default, outlined rather than filled, beside a risky one.
 void markQuietDefault(QPushButton *button);
 
+// Sizes `dialog` to `width` and the height its wrapped text needs there
+// (polished first, so the style sheet's fonts and margins count).
+void fitToWidth(QWidget *dialog, int width);
+
 // "#dialogMessage[tone]": a result or problem shown in the dialog itself.
 // Hidden while there's nothing to say.
 class DialogMessage : public QLabel

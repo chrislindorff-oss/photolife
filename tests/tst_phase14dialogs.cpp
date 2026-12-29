@@ -15,6 +15,7 @@
 #include "ui/DateRangeDialog.h"
 #include "ui/DialogParts.h"
 #include "ui/DuplicatesDialog.h"
+#include "ui/GpxTrackDialog.h"
 #include "ui/MissingPhotosDialog.h"
 #include "ui/ReferencePhotoDialog.h"
 #include "ui/RowDelegate.h"
@@ -105,6 +106,32 @@ QList<taxonomy::TreeChange> changes()
     sub2.taxon.inatId = 4;
     sub2.taxon.name = QStringLiteral("Petroica boodang campbelli");
     return {renamed, sub, sub2};
+}
+
+// A two-hour track on 3 March 2025, from 08:00 UTC.
+QString writeTrack(const QTemporaryDir &dir)
+{
+    const QString path = dir.filePath(QStringLiteral("walk.gpx"));
+    QFile f(path);
+    f.open(QIODevice::WriteOnly);
+    f.write(R"(<?xml version="1.0"?><gpx version="1.1" creator="test"><trk><trkseg>
+<trkpt lat="-37.0" lon="144.0"><time>2025-03-03T08:00:00Z</time></trkpt>
+<trkpt lat="-37.1" lon="144.1"><time>2025-03-03T09:00:00Z</time></trkpt>
+<trkpt lat="-37.2" lon="144.2"><time>2025-03-03T10:00:00Z</time></trkpt>
+</trkseg></trk></gpx>)");
+    return path;
+}
+
+GpxTrackDialog::Folder gpxFolder()
+{
+    GpxTrackDialog::Folder folder;
+    folder.path = QStringLiteral("/photos/2025/Walk");
+    folder.photos = 12;
+    folder.first = QDateTime(QDate(2025, 3, 3), QTime(8, 10));
+    folder.last = QDateTime(QDate(2025, 3, 3), QTime(9, 50));
+    // On the track only with the camera clock 10 h behind.
+    folder.onTrack = [](const geo::GpxTrack &, int offset) { return offset == 10 * 3600 ? 12 : 0; };
+    return folder;
 }
 
 template <typename T>
@@ -300,6 +327,27 @@ private slots:
         QVERIFY(!named<QLabel>(&dialog, "referencePhotoRights")->isHidden());
     }
 
+    void gpxTrackSays()
+    {
+        QTemporaryDir dir;
+        GpxTrackDialog dialog(gpxFolder(), QString(), {}, 0, QString());
+        auto *summary = named<QLabel>(&dialog, "gpxSummary");
+        auto *message = named<DialogMessage>(&dialog, "gpxMessage");
+        QCOMPARE(summary->text(), QStringLiteral("No track for this folder"));
+        QVERIFY(message->isHidden());
+        dialog.useTrack(writeTrack(dir));
+        QCOMPARE(summary->text(), QStringLiteral("0 of 12 photo(s) fall on the track"));
+        QCOMPARE(message->tone(), QStringLiteral("warn"));
+        QVERIFY(message->text().startsWith(QStringLiteral("The photos read")));
+        named<ClockOffsetEdit>(&dialog, "clockOffset")->setOffsetSeconds(10 * 3600);
+        QCOMPARE(summary->text(), QStringLiteral("12 of 12 photo(s) fall on the track"));
+        QVERIFY(message->isHidden());
+        QCOMPARE(dialog.offsetSeconds(), 10 * 3600);
+        dialog.useTrack(dir.filePath(QStringLiteral("missing.gpx")));
+        QCOMPARE(message->tone(), QStringLiteral("error"));
+        QCOMPARE(dialog.offsetSeconds(), 0);   // no times, no correction
+    }
+
     void noSystemBoxes() { QVERIFY(noMessageBox()); }
 
     // SHOT_OUT=<dir>: each dialog in light, dark, and dark compact at 125%.
@@ -381,6 +429,12 @@ private slots:
                 initial.title = QStringLiteral("Orchids");
                 ContactSheetDialog d(initial, QStringLiteral("/tmp/orchids.pdf"), 120, 96);
                 shoot(d, "contactsheet");
+            }
+            {
+                QTemporaryDir dir;
+                GpxTrackDialog d(gpxFolder(), QString(), {}, 0, QStringLiteral("/home/me/Tracks"));
+                d.useTrack(writeTrack(dir));
+                shoot(d, "gpxtrack");
             }
             {
                 QTemporaryDir cache;

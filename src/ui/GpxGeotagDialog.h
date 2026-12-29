@@ -6,14 +6,14 @@
 #include <QDialog>
 #include <QList>
 
-class QComboBox;
 class QDialogButtonBox;
 class QLabel;
-class QSpinBox;
 
 namespace pl {
 
 class Application;
+class ClockOffsetEdit;
+class DialogMessage;
 
 // Create Geotag from GPX for library photos: choose a track, and the camera
 // clock's correction if it was off; it says live how many of the photos fall
@@ -33,6 +33,9 @@ public:
     // How many photos fall on the track with the current choices.
     int matches() const;
 
+    // For a test: as if this file had been chosen.
+    void useTrack(const QString &path);
+
 private:
     void choose();
     void refresh();
@@ -41,11 +44,12 @@ private:
     QList<QDateTime> m_taken;
     geo::GpxTrack m_track;
     QString m_path;
+    QString m_loadError;
     QLabel *m_file = nullptr;
+    QLabel *m_trackInfo = nullptr;
     QLabel *m_summary = nullptr;
-    QComboBox *m_sign = nullptr;
-    QSpinBox *m_hours = nullptr;
-    QSpinBox *m_minutes = nullptr;
+    ClockOffsetEdit *m_clock = nullptr;
+    DialogMessage *m_message = nullptr;
     QDialogButtonBox *m_buttons = nullptr;
 };
 

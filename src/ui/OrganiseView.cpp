@@ -1,6 +1,7 @@
 #include "ui/OrganiseView.h"
 
 #include "ui/ConfirmDialog.h"
+#include "ui/GpxTrackDialog.h"
 
 
 #include "app/Application.h"
@@ -1783,165 +1784,23 @@ void OrganiseView::chooseGpxTrack()
     updateGpxButton();   // the click toggled it: it shows the track, not the click
     if (m_session.folder().isEmpty())
         return;
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("GPX Track"));
-    QString path = m_session.gpxPath();
-    geo::GpxTrack track = m_track;
-
-    auto *intro = new QLabel(tr("The GPS track recorded while this folder's photos were taken. Each "
-                                "photo's time is looked up in it to find where the photo was taken."),
-                             &dialog);
-    intro->setWordWrap(true);
-    auto *file = new QLabel(&dialog);
-    file->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    file->setWordWrap(true);
-    auto *choose = new QPushButton(tr("Choose…"), &dialog);
-    auto *remove = new QPushButton(tr("Remove"), &dialog);
-    auto *summary = new QLabel(&dialog);
-    summary->setWordWrap(true);
-    auto *sign = new QComboBox(&dialog);
-    sign->addItem(tr("Add"), 1);
-    sign->addItem(tr("Subtract"), -1);
-    auto *hours = new QSpinBox(&dialog);
-    hours->setRange(0, 23);
-    hours->setSuffix(tr(" h"));
-    auto *minutes = new QSpinBox(&dialog);
-    minutes->setRange(0, 59);
-    minutes->setSuffix(tr(" min"));
-    const int saved = m_session.gpxOffsetSeconds();
-    sign->setCurrentIndex(saved < 0 ? 1 : 0);
-    hours->setValue(std::abs(saved) / 3600);
-    minutes->setValue(std::abs(saved) % 3600 / 60);
-    auto *clock = new QHBoxLayout;
-    clock->addWidget(sign);
-    clock->addWidget(hours);
-    clock->addWidget(minutes);
-    clock->addWidget(new QLabel(tr("to the photos' times"), &dialog));
-    clock->addStretch(1);
-    auto *clockNote = new QLabel(tr("Leave at 0 when the camera's clock was right and set to this computer's "
-                                    "time zone. Otherwise: add hours if the camera was behind the local time "
-                                    "here (photos taken further west read earlier), subtract if it was ahead."),
-                                 &dialog);
-    clockNote->setWordWrap(true);
-    QPalette muted = clockNote->palette();
-    muted.setColor(QPalette::WindowText, themeColors(currentThemeVariant()).mutedText);
-    clockNote->setPalette(muted);
-    auto *covered = new QLabel(&dialog);
-    covered->setWordWrap(true);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    auto offset = [sign, hours, minutes] {
-        return sign->currentData().toInt() * (hours->value() * 3600 + minutes->value() * 60);
-    };
-    QString loadError;
-    auto refresh = [&] {
-        const QLocale locale;
-        file->setText(path.isEmpty() ? tr("<i>No track chosen.</i>")
-                                     : QDir::toNativeSeparators(path).toHtmlEscaped());
-        remove->setEnabled(!path.isEmpty());
-        for (QWidget *w : {static_cast<QWidget *>(sign), static_cast<QWidget *>(hours), static_cast<QWidget *>(minutes)})
-            w->setEnabled(track.hasTimes());
-        if (path.isEmpty()) {
-            summary->clear();
-            covered->clear();
-            return;
-        }
-        if (track.isEmpty()) {
-            summary->setText(tr("This file can't be used: %1.").arg(loadError.isEmpty() ? tr("it has no track points") : loadError));
-            covered->clear();
-            return;
-        }
-        if (!track.hasTimes()) {
-            summary->setText(tr("%n point(s), but none has a time, so photos can't be matched to it. "
-                                "It can still be seen in Set Location on Map.", nullptr, track.pointCount()));
-            covered->clear();
-            return;
-        }
-        summary->setText(tr("%n point(s), from %1 to %2 (this computer's time).", nullptr, track.pointCount())
-                             .arg(locale.toString(track.start().toLocalTime(), QStringLiteral("d MMM yyyy HH:mm:ss")),
-                                  locale.toString(track.end().toLocalTime(), track.start().toLocalTime().date() == track.end().toLocalTime().date()
-                                                                                 ? QStringLiteral("HH:mm:ss")
-                                                                                 : QStringLiteral("d MMM yyyy HH:mm:ss"))));
-        const int total = m_session.count();
-        const int on = photosOnTrack(track, offset());
-        QString text = tr("<b>%1 of %n photo(s)</b> were taken within 5 minutes of a track point.", nullptr, total).arg(on);
-        if (m_session.pendingCount() > 0)
-            text += QStringLiteral(" ") + tr("(%n more in the folder haven't been read yet.)", nullptr, m_session.pendingCount());
-        if (on == 0 && total > 0) {
-            const QDateTime first = m_session.items().first().taken, last = m_session.items().last().taken;
-            text += QStringLiteral("<br>")
-                    + tr("The photos read %1 to %2: if that's the same outing, the camera's clock or time zone "
-                         "was different, so set the correction above.")
-                          .arg(locale.toString(first, QStringLiteral("d MMM yyyy HH:mm")),
-                               locale.toString(last, QStringLiteral("d MMM yyyy HH:mm")));
-        }
-        covered->setText(text);
-    };
-    connect(choose, &QPushButton::clicked, &dialog, [&] {
-        const QString start = path.isEmpty() ? m_session.folder() : QFileInfo(path).absolutePath();
-        const QString picked = QFileDialog::getOpenFileName(&dialog, tr("Choose a GPX Track"), start,
-                                                            tr("GPS tracks (*.gpx *.GPX);;All files (*)"));
-        if (picked.isEmpty())
-            return;
-        path = picked;
-        loadError.clear();
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        track = geo::GpxTrack::load(path, &loadError);
-        QApplication::restoreOverrideCursor();
-        refresh();
-    });
-    connect(remove, &QPushButton::clicked, &dialog, [&] {
-        path.clear();
-        track = {};
-        refresh();
-    });
-    connect(sign, &QComboBox::currentIndexChanged, &dialog, [&] { refresh(); });
-    connect(hours, &QSpinBox::valueChanged, &dialog, [&] { refresh(); });
-    connect(minutes, &QSpinBox::valueChanged, &dialog, [&] { refresh(); });
-
-    auto *fileRow = new QHBoxLayout;
-    fileRow->addWidget(file, 1);
-    fileRow->addWidget(choose);
-    fileRow->addWidget(remove);
-    auto *form = new QFormLayout;
-    form->addRow(tr("Track file:"), fileRow);
-    form->addRow(QString(), summary);
-    form->addRow(tr("Camera clock:"), clock);
-    form->addRow(QString(), clockNote);
-    form->addRow(QString(), covered);
-    auto *tracksFolder = new QLineEdit(QDir::toNativeSeparators(m_app.settings().gpxTracksFolder()), &dialog);
-    tracksFolder->setPlaceholderText(tr("optional: where your phone's tracks are saved"));
-    tracksFolder->setToolTip(tr("When a folder of photos has no .gpx file of its own, PhotoLife looks here for a "
-                                "track recorded while they were taken, and offers to geotag them from it."));
-    auto *chooseTracks = new QPushButton(tr("Choose…"), &dialog);
-    chooseTracks->setAutoDefault(false);
-    connect(chooseTracks, &QPushButton::clicked, &dialog, [&dialog, tracksFolder] {
-        const QString dir = QFileDialog::getExistingDirectory(&dialog, tr("Folder of GPS Tracks"),
-                                                              QDir::fromNativeSeparators(tracksFolder->text()));
-        if (!dir.isEmpty())
-            tracksFolder->setText(QDir::toNativeSeparators(dir));
-    });
-    auto *tracksRow = new QHBoxLayout;
-    tracksRow->addWidget(tracksFolder, 1);
-    tracksRow->addWidget(chooseTracks);
-    form->addRow(tr("Tracks folder:"), tracksRow);
-    auto *layout = new QVBoxLayout(&dialog);
-    layout->addWidget(intro);
-    layout->addLayout(form);
-    layout->addStretch(1);
-    layout->addWidget(buttons);
-    if (!path.isEmpty() && track.isEmpty())
-        track = geo::GpxTrack::load(path, &loadError);
-    refresh();
-    // Wrapped labels don't tell a layout their height until they have a width.
-    dialog.setMinimumWidth(680);
-    dialog.resize(680, std::max(380, layout->totalHeightForWidth(680)));
+    GpxTrackDialog::Folder folder;
+    folder.path = m_session.folder();
+    folder.photos = m_session.count();
+    folder.pending = m_session.pendingCount();
+    if (!m_session.items().isEmpty()) {
+        folder.first = m_session.items().first().taken;
+        folder.last = m_session.items().last().taken;
+    }
+    folder.onTrack = [this](const geo::GpxTrack &track, int offset) { return photosOnTrack(track, offset); };
+    GpxTrackDialog dialog(folder, m_session.gpxPath(), m_track, m_session.gpxOffsetSeconds(),
+                          m_app.settings().gpxTracksFolder(), this);
     if (dialog.exec() != QDialog::Accepted)
         return;
-    m_session.setGpx(path, track.hasTimes() ? offset() : 0);
-    m_app.settings().setGpxTracksFolder(QDir::fromNativeSeparators(tracksFolder->text().trimmed()));
+    const QString path = dialog.trackPath();
+    const geo::GpxTrack track = dialog.track();
+    m_session.setGpx(path, dialog.offsetSeconds());
+    m_app.settings().setGpxTracksFolder(dialog.tracksFolder());
     m_track = track;
     updateGpxButton();
     updateStages();

@@ -5,6 +5,8 @@
 #include <QAbstractItemView>
 
 #include <QGroupBox>
+#include <QEvent>
+#include <QLayout>
 #include <QPushButton>
 #include <QStyle>
 
@@ -64,6 +66,63 @@ void markQuietDefault(QPushButton *button)
     button->setDefault(true);
     button->setProperty("quiet", true);
     repolish(button);
+}
+
+namespace {
+// Re-measures every layout under `w`, so cached heights from before the
+// style sheet was applied don't count.
+void invalidateAll(QWidget *w)
+{
+    if (QLayout *l = w->layout())
+        l->invalidate();
+    for (QWidget *child : w->findChildren<QWidget *>())
+        if (QLayout *l = child->layout())
+            l->invalidate();
+}
+
+int heightAt(QWidget *dialog, int width)
+{
+    QLayout *layout = dialog->layout();
+    if (!layout)
+        return dialog->height();
+    invalidateAll(dialog);
+    layout->activate();
+    const int height = layout->hasHeightForWidth() ? layout->totalHeightForWidth(width) : layout->totalSizeHint().height();
+    return std::max(height, layout->totalMinimumSize().height());
+}
+
+// Sizes the dialog once, when it's first shown: everything is polished by then.
+class FitOnShow : public QObject
+{
+public:
+    FitOnShow(QWidget *dialog, int width) : QObject(dialog), m_width(width) { dialog->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Show) {
+            auto *dialog = static_cast<QWidget *>(watched);
+            const int width = std::max(m_width, dialog->width());
+            dialog->resize(width, heightAt(dialog, width));
+            dialog->removeEventFilter(this);
+            deleteLater();
+        }
+        return false;
+    }
+
+private:
+    int m_width;
+};
+} // namespace
+
+void fitToWidth(QWidget *dialog, int width)
+{
+    dialog->setMinimumWidth(width);
+    dialog->ensurePolished();
+    for (QWidget *child : dialog->findChildren<QWidget *>())
+        child->ensurePolished();
+    dialog->resize(width, heightAt(dialog, width));
+    new FitOnShow(dialog, width);
 }
 
 DialogMessage::DialogMessage(QWidget *parent)
