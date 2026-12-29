@@ -37,7 +37,7 @@ photo file are when you explicitly ask it to (see
   <li><a href="#viewer">The image viewer</a></li>
   <li><a href="#names">Learned names</a></li>
   <li><a href="#writes">What PhotoLife writes to your photos</a></li>
-  <li><a href="#settings">Catalogue, appearance &amp; updates</a></li>
+  <li><a href="#settings">Settings, catalogues &amp; updates</a></li>
   <li><a href="#sharing">Local and server catalogues</a></li>
   <li><a href="#files">Where PhotoLife keeps things</a></li>
   <li><a href="#raw">RAW files</a></li>
@@ -177,10 +177,14 @@ whether you're sure of it), the run's notes, and where it was taken. Its buttons
 just what the keys do &mdash; Name, Identify, Reject or Keep, Best, End of Run, Not Sure,
 Set Location, Notes and Full Size &mdash; and clicking one leaves the keys with the
 photos, so you can mix the two.</p>
-<p><b>Import from Card&hellip;</b> does the copying for you. Put the camera's card in
-(a drive with a <i>DCIM</i> folder is found by itself) or choose any folder of photos,
-choose where the photos go, and optionally a name. It lists what's on the card straight
-away, by each file's date, then press <b>Import</b>: the window closes and the copying goes
+<p><b>Import from Card&hellip;</b> does the copying for you. Put the camera's card in and
+it's listed under <b>From</b> by its name (any drive with a <i>DCIM</i> folder is found by
+itself), with how many photos and days are on it once it's been read; <b>Choose
+Folder&hellip;</b> adds any other folder of photos. <b>On the Card</b> then has a row for each
+day, by each file's date, with the folder it will go into and how many photos are new;
+untick a day to leave it on the card (a day whose photos all came off before starts
+unticked). Under <b>Into</b>, choose where the day folders go and optionally a name, and
+the line under them shows the first day's folder in full. Press <b>Import</b>: the window closes and the copying goes
 on in the background, with its progress and <b>Stop</b> in the status bar, so you can keep
 using PhotoLife (or anything else &mdash; PhotoLife never comes to the front). Each photo is
 read off the card once, into a folder per day by the date it was taken &mdash;
@@ -233,16 +237,21 @@ known from your library's photos appear at once, even offline).</p>
       <a href="#identify">Identify with iNaturalist</a>.</li>
   <li>Photos without a <b>GEO</b> mark can be given a location: select them and press
       <b>G</b> (or right-click &rarr; <b>Set Location on Map&hellip;</b>), then put a pin
-      where they were taken &mdash; click the map, search for a place, or paste
-      coordinates such as <i>-25.954, 153.105</i>. Other photos in the folder taken within
+      where they were taken &mdash; click the map, or type a place or paste coordinates such
+      as <i>-25.954, 153.105</i> into the box above it and press <b>Enter</b>. Coordinates put
+      the pin there; the places found are listed under the box, to pick with <b>&darr;</b> and
+      <b>Enter</b> or a click. Other photos in the folder taken within
       a few hours that have a location show as grey dots, and the map opens on the one
-      nearest in time: double-click a dot to use it. The place name under the map is the
-      one renaming will use. It's written straight away (see
+      nearest in time: double-click a dot to use it. The line under the map gives the place
+      name (the one renaming will use) and the pin's coordinates. It's written straight away (see
       <a href="#writes">below</a>), so the GEO mark and place appear at once; use it on a
-      geotagged photo to move its location. With several photos selected, the arrows
-      under the photo step through them and the pin shows where each one already is (no
-      pin when it has no location yet), until you place the pin yourself; only a pin you
-      placed is written. Undo Organise doesn't remove a location.</li>
+      geotagged photo to move its location. With several photos selected, each is a row
+      under the photo: its name, when it was taken and where it is (<i>No location</i>, its
+      coordinates, or <i>Will be set</i> once you've placed the pin). Click one, or press
+      <b>&larr;</b>/<b>&rarr;</b>, to see it, and the pin shows where it already is (no pin
+      when it has no location yet), until you place the pin yourself; only a pin you placed
+      is written. <b>Replace the location</b> and <b>Save a RAW's location</b> are at the
+      bottom left. Undo Organise doesn't remove a location.</li>
   <li>To take a location off again, select the photos and right-click &rarr;
       <b>Remove Location&hellip;</b>. After you confirm, the GPS position is taken out of
       the JPEG and out of a RAW's <i>.xmp</i> sidecar (the sidecar stays, with anything
@@ -1044,8 +1053,10 @@ the photo. There are two ways to name them:</p>
 too. It's filled in with the species' name, scientific or common to match how the folder is
 named now, and you can change it. The folder's other photos and the folders inside it go
 with it. A folder you added in Settings (a library root) isn't renamed here.</p>
-<p>The list shows every photo's name now and after before anything changes. Nothing is ever
-overwritten: a name already taken in the folder gets the next <i>(2)</i>, <i>(3)</i>.
+<p>The list shows every photo's name now and after before anything changes, with the part
+that changes in bold; a photo whose name stays the same says it <i>keeps its name</i>, and
+the line under the list counts them. Nothing is ever overwritten: a name already taken in
+the folder gets the next <i>(2)</i>, <i>(3)</i>, shown as a chip (point at it to see why).
 Photos kept online only are left as they are. If you change your mind, right-click and choose
 <b>Undo Last Rename on Drive</b> to put the names back; it works until PhotoLife closes. Other
 programs that remember the old names, such as a Lightroom catalogue, won't follow. If you
@@ -1115,15 +1126,23 @@ keep the collection small; photos that have only a RAW file are then left out. O
 choose <b>Thumbnails only</b> to write a small 256&nbsp;px JPEG for each photo instead of
 its original files &mdash; made from its JPEG, or from its RAW file when there's no JPEG,
 and keeping its date taken, camera and GPS location. A collection keeps whichever it
-was first exported with. A preview shows which photos will be copied.</p>
+was first exported with.</p>
+<p>The window has four groups &mdash; <b>Collection</b>, <b>Photos</b>, <b>Copies</b> and
+<b>File Names</b> &mdash; and the line under them says what the export holds: how many
+photos, in how many folders, and about how big (from the file sizes PhotoLife noted when it
+scanned them). <b>Show the Photos</b> unfolds the photos themselves.</p>
 <h3 id="export-naming">Naming the exported files</h3>
-<p>Copies keep their original filenames unless you tick <b>Rename the copied files
-using a naming pattern</b>. <b>Naming Pattern&hellip;</b> opens a tool for building your
-own naming protocol from parts: scientific name, common name, date taken, time taken,
-year, town, state, country (from the photo's GPS location), author, the original
-filename, a sequence number and any fixed text you type. Put the parts in order, choose
-the separator and date format, and the preview shows the names a few of your own photos
-would get, for example <code>Caladenia_carnea_2020-01-09_Anglesea_001.jpg</code>.</p>
+<p>Copies keep their original filenames unless you tick <b>Rename the copies by a
+pattern</b>. <b>Change&hellip;</b> opens a tool for building your own naming protocol from
+parts: scientific name, common name, date taken, time taken, year, town, state, country
+(from the photo's GPS location), author, the original filename, a sequence number and any
+fixed text you type. The name is a row of parts: <b>+ Add Part</b> adds one (each part once,
+your own text as often as you like), <b>&#x2715;</b> or <b>Delete</b> takes one out, and
+dragging one or <b>Alt+&larr;</b>/<b>Alt+&rarr;</b> moves it; <b>Start from a preset</b>
+puts in a ready-made set. Choose the separator and date format, and the preview shows the
+names a few of your own photos would get, for example
+<code>Caladenia_carnea_2020-01-09_Anglesea_001.jpg</code>. The same patterns are under
+<b>File &rarr; Settings &rarr; Organise &amp; Naming</b>.</p>
 <ul>
   <li>A part a photo has no value for, such as a common name or a location, is left out
       of that photo's name.</li>
@@ -1144,8 +1163,10 @@ and lists any files in the collection it didn't put there.</p>
 <p>Before copying anything, PhotoLife checks the destination can be written to, so a
 drive that's unplugged or a network or cloud mount that's offline is reported straight
 away. If the destination stops responding partway through, the export stops and says
-so. Photos that couldn't be copied are listed, and exporting again later picks up where
-it left off. Cloud-drive mounts (such as rclone) need to be online to export to; to
+so. When something needs a look, a window lists what was copied and skipped, the photos
+that couldn't be copied (with why) and any files in the collection this export didn't write,
+with <b>Open Folder</b>; otherwise the status bar says what was copied. Exporting again
+later picks up where it left off. Cloud-drive mounts (such as rclone) need to be online to export to; to
 work offline, export to a local folder and sync that folder to the cloud separately.</p>
 
 <h2 id="inat">iNaturalist tools</h2>
@@ -1459,7 +1480,7 @@ slim bars:</p>
 <ul>
   <li><b>The top bar</b> has the photo's name, where it is in the set (<i>3 of 12</i>), its
       marks (best shot, rejected, on iNaturalist), the zoom, <b>Details</b> and <b>Strip</b>,
-      full screen and close.</li>
+      full screen (or <b>F11</b>, which also goes back to a window) and close.</li>
   <li><b>The bottom bar</b> has what you can do with the photo: <b>Best Shot</b> (<b>B</b>)
       stars or unstars it; <b>Map</b> (<b>L</b>) opens where it was taken in your browser, and
       a photo without a location has <b>Set Location&hellip;</b> instead; <b>Identify</b>
@@ -1568,7 +1589,7 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       (<b>Remove Photos With Missing Files&hellip;</b> tidies those away).</li>
 </ul>
 
-<h2 id="settings">Catalogue, appearance &amp; updates</h2>
+<h2 id="settings">Settings, catalogues &amp; updates</h2>
 <ul>
   <li><b>File &rarr; Settings&hellip;</b> (<b>Ctrl+,</b>) gathers PhotoLife's own settings,
       each kept as soon as you change it: <b>General</b> &mdash; Basic or Advanced features,
@@ -1578,8 +1599,24 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       it; <b>Main Ranks Only</b> keeps kingdom, phylum, class, order, family, genus and
       species, and <b>Show All</b> brings back the rest. A change shows in the tree at once,
       and the trees start with it each time PhotoLife opens.</li>
-  <li><b>File &rarr; Switch Catalogue</b> and <b>File &rarr; Manage Catalogues&hellip;</b>
-      move between your Local catalogue and any server catalogues (see
+  <li><b>Organise &amp; Naming</b> in Settings has the defaults the field-trip tools use:
+      where <b>Import from Card</b> puts the day folders; the GPS tracks folder, whether
+      <b>Organise into Folders</b> also renames the photos and whether each photo's place is
+      shown; where <b>Save a RAW's location</b> writes it and whether the maps start on the
+      street map or aerial photos; and the author's name, with the naming patterns for
+      exported copies and for <b>Rename Files on Drive</b> (<b>Change&hellip;</b> opens the
+      builder).</li>
+  <li><b>iNaturalist</b> in Settings (Advanced) has your account (<b>Get Token</b> as in the
+      account pop-up), how near in time an observation must be to match a photo, whether
+      Identify suggests only taxa in your trees and names photos with common names, and the
+      upload defaults: geoprivacy, the gap between photos of one observation and splitting
+      by distance.</li>
+  <li><b>Catalogues</b> in Settings lists your catalogues, each with <i>Local</i> or
+      <i>Server</i>, <i>Open now</i>, where it is and what it holds; <b>Open</b>, <b>Add
+      Server&hellip;</b>, <b>Edit&hellip;</b> and <b>Remove&hellip;</b> act on the one
+      selected. Under it, <b>On this computer</b> is the disk space PhotoLife uses (below).
+      <b>File &rarr; Manage Catalogues&hellip;</b> opens this page, and <b>File &rarr;
+      Switch Catalogue</b> moves between your Local catalogue and any server catalogues (see
       <a href="#sharing">Local and server catalogues</a>).</li>
   <li><b>View &rarr; Theme</b> picks <b>Same as the System</b>, <b>Light</b> or <b>Dark</b>.
       <b>View &rarr; Appearance&hellip;</b> (the Appearance page of <b>Settings</b>) has the
@@ -1598,8 +1635,9 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       <b>Go to Downloads</b> opens the download section of the PhotoLife website, which offers
       the installer for your system, and <b>What's New</b> shows the release notes; installing
       over your current version keeps your catalogues and settings. If the check can't be
-      done, it says why and still offers the downloads. <b>Help &rarr; Storage Usage&hellip;</b> shows how much disk space the catalogue
-      and each cache is using. <b>Clear&hellip;</b> empties the reference photos or a set of map
+      done, it says why and still offers the downloads. <b>Help &rarr; Storage Usage&hellip;</b> opens <b>On this computer</b> in
+      Settings &rarr; Catalogues: how much disk space the catalogue and each cache is using,
+      each with a bar against the total. <b>Clear&hellip;</b> empties the reference photos or a set of map
       tiles (they're downloaded again as needed), and <b>Remove Unused&hellip;</b> removes the
       thumbnails of photos that are no longer in any catalogue on this computer. Map tiles are
       kept under a limit you choose there (500&nbsp;MB for each set to start with): when a set
@@ -1631,7 +1669,7 @@ each have a copy online and one on every computer.</i></p>
 catalogue</i> with a <i>LOCAL CATALOGUE</i> badge, or <i>Server: name</i> with the server
 badge &mdash; and so does the window title. Click it (or <b>File &rarr; Switch
 Catalogue</b>) to open another; PhotoLife restarts into it. Switching never copies
-anything between catalogues. <b>File &rarr; Manage Catalogues&hellip;</b> lists them all,
+anything between catalogues. <b>File &rarr; Manage Catalogues&hellip;</b> (the Catalogues page of Settings) lists them all,
 and adds, edits or removes servers. To bring a reference tree from one catalogue into
 another, export it (Reference Tree &rarr; Export Reference Tree&hellip;) and import it
 there.</p>
@@ -1640,8 +1678,10 @@ there.</p>
 merge.</p>
 <ul>
   <li><b>Setting up:</b> <b>File &rarr; Manage Catalogues&hellip; &rarr; Add
-      Server&hellip;</b>: the server's details, your name (shown to the others while you
-      edit) and this catalogue's <b>photo library</b> folder &mdash; where its photos are on
+      Server&hellip;</b>: the server's details &mdash; paste the connection string your
+      provider shows (<i>postgres://user:password@host/database?sslmode=require</i>) and they
+      fill themselves in, and <b>Test Connection</b> says in the window whether it works &mdash;
+      your name (shown to the others while you edit) and this catalogue's <b>photo library</b> folder &mdash; where its photos are on
       your computer. Photo locations are shared relative to that folder, so each person can
       keep it wherever suits them, even on a different operating system. The first time you
       open it, PhotoLife downloads the server's catalogue &mdash; or, for an empty server,
