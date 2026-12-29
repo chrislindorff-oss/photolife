@@ -1,3 +1,5 @@
+#include "TestHome.h"
+
 #include <QtTest>
 
 #include <QCoreApplication>
@@ -60,6 +62,7 @@ void TestSettings::initTestCase()
     QCoreApplication::setOrganizationName(QString::fromLatin1(kOrgName));
     QCoreApplication::setOrganizationDomain(QString::fromLatin1(kOrgDomain));
     QCoreApplication::setApplicationName(QString::fromLatin1(kAppName));
+    testhome::use();   // its own settings file: not the registry, nor the real one
 }
 
 void TestSettings::init()

@@ -1,5 +1,7 @@
 #include "app/Application.h"
 
+#include "app/AppHome.h"
+
 #include "settings/SecretStore.h"
 #include "db/CatalogueBackup.h"
 
@@ -111,8 +113,8 @@ bool Application::initialize(const Database::ProgressCallback &onProgress,
     QCoreApplication::setOrganizationName(QString::fromLatin1(kOrgName));
     QCoreApplication::setOrganizationDomain(QString::fromLatin1(kOrgDomain));
 
-    const QString dataDir =
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    AppHome::apply();   // PHOTOLIFE_HOME: everything under one folder (tests)
+    const QString dataDir = AppHome::dataDir();
     QDir().mkpath(dataDir);
 
     logging::install(QDir(dataDir).filePath(QStringLiteral("logs")));
@@ -190,8 +192,7 @@ bool Application::initialize(const Database::ProgressCallback &onProgress,
     // grew to gigabytes of API responses that were never revalidated.
     m_httpCache = std::make_unique<net::HttpCache>();
     m_httpCache->open(
-        QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
-            .filePath(QStringLiteral("http-cache.db")));
+        QDir(AppHome::cacheDir()).filePath(QStringLiteral("http-cache.db")));
     m_http = std::make_unique<net::HttpClient>(std::make_unique<net::QtNetworkTransport>(),
                                                m_httpCache.get());
     const QByteArray userAgent = QStringLiteral("%1/%2 (+%3)")
@@ -395,8 +396,7 @@ void Application::configureSync()
         // The thumbnail cache's folder (configureSync() first runs before the
         // cache itself is made).
         photos.thumbnailDir =
-            QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
-                .filePath(QStringLiteral("thumbnails"));
+            QDir(AppHome::dataDir()).filePath(QStringLiteral("thumbnails"));
         photos.allTrees = profile.photosAllTrees;
         photos.trees = profile.photoTrees;
         photos.whenDeletedHere = profile.photosWhenDeletedHere;

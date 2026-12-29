@@ -1,3 +1,5 @@
+#include "TestHome.h"
+
 #include <QtTest>
 
 #include <QCoreApplication>
@@ -48,6 +50,7 @@ void TestFeatureMode::initTestCase()
     // PhotoLife's and writes server profiles, an iNat username and the
     // Basic/Advanced choice into it -- which a fresh start must not see.
     QCoreApplication::setApplicationName(QString::fromLatin1(kAppName) + QStringLiteral("-tst_featuremode"));
+    testhome::use();   // its own settings file: not the registry, nor the real one
 }
 
 void TestFeatureMode::init()

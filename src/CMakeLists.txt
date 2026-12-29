@@ -2,6 +2,7 @@
 qt_add_library(photolife_core STATIC
     app/Application.h        app/Application.cpp
     app/NoticeCenter.h       app/NoticeCenter.cpp
+    app/AppHome.h            app/AppHome.cpp
     app/DesktopIntegration.h app/DesktopIntegration.cpp
     app/Logging.h           app/Logging.cpp
     app/StorageStats.h      app/StorageStats.cpp

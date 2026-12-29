@@ -1,3 +1,5 @@
+#include "TestHome.h"
+
 #include "inat/PhotoIdentifier.h"
 #include "settings/Settings.h"
 #include "thumb/ThumbnailCache.h"
@@ -55,7 +57,7 @@ private slots:
     {
         // The window and strip settings go to a scratch file, not the real one.
         QVERIFY(m_home.isValid());
-        qputenv("XDG_CONFIG_HOME", m_home.filePath(QStringLiteral("config")).toUtf8());
+        testhome::use(m_home.path());
         QCoreApplication::setOrganizationName(QStringLiteral("PhotoLifeTest"));
         QCoreApplication::setApplicationName(QStringLiteral("tst_imageviewer"));
     }

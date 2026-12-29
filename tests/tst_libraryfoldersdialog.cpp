@@ -2,6 +2,8 @@
 // Unsorted folders under them; Rescan and Add are asked of the window, a scan
 // is shown on its folder, and results show in the dialog.
 
+#include "TestHome.h"
+
 #include "app/Application.h"
 #include "db/Database.h"
 #include "scan/CatalogueWriter.h"
@@ -52,9 +54,7 @@ private slots:
     void initTestCase()
     {
         QVERIFY(m_home.isValid());
-        qputenv("XDG_CONFIG_HOME", m_home.filePath(QStringLiteral("config")).toUtf8());
-        qputenv("XDG_DATA_HOME", m_home.filePath(QStringLiteral("data")).toUtf8());
-        qputenv("XDG_CACHE_HOME", m_home.filePath(QStringLiteral("cache")).toUtf8());
+        testhome::use(m_home.path());
         m_app = std::make_unique<Application>();
         m_app->setInteractive(false);
         QVERIFY(m_app->initialize());

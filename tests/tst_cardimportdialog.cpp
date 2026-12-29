@@ -2,6 +2,8 @@
 // on it, its days become rows with the folder each goes into, a day can be
 // left out, and a destination on the card is refused in the dialog.
 
+#include "TestHome.h"
+
 #include "app/Application.h"
 #include "settings/Settings.h"
 #include "ui/CardImportDialog.h"
@@ -64,9 +66,7 @@ private slots:
     void initTestCase()
     {
         QVERIFY(m_home.isValid() && m_card.isValid() && m_pictures.isValid());
-        qputenv("XDG_CONFIG_HOME", m_home.filePath(QStringLiteral("config")).toUtf8());
-        qputenv("XDG_DATA_HOME", m_home.filePath(QStringLiteral("data")).toUtf8());
-        qputenv("XDG_CACHE_HOME", m_home.filePath(QStringLiteral("cache")).toUtf8());
+        testhome::use(m_home.path());
         m_app = std::make_unique<Application>();
         m_app->setInteractive(false);
         QVERIFY(m_app->initialize());

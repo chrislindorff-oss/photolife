@@ -1,5 +1,7 @@
 #include "ui/MainWindow.h"
 
+#include "app/AppHome.h"
+
 #include "app/Application.h"
 #include "app/StorageStats.h"
 #include "catalogue/BestShotStore.h"
@@ -332,8 +334,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
             });
     // Both keep their downloads under one folder shared by every catalogue.
     const QString sourcesDir =
-        QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
-            .filePath(QStringLiteral("sources"));
+        QDir(AppHome::dataDir()).filePath(QStringLiteral("sources"));
     m_alaSync = new taxonomy::AlaStatusSync(m_app.http(), m_app.taxonomyStore(), sourcesDir, this);
     connect(m_alaSync, &taxonomy::AlaStatusSync::progress, this,
             [this](int index, int count, const QString &listName) {

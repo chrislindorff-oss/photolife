@@ -2,6 +2,8 @@
 // (read by builds without Appearance) keeps up, Reset goes back to the
 // defaults, and an adjusted custom accent says so.
 
+#include "TestHome.h"
+
 #include "settings/Settings.h"
 #include "ui/AppearancePage.h"
 #include "ui/ThemeManager.h"
@@ -41,6 +43,7 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(QStringLiteral("PhotoLifeTests"));
         QCoreApplication::setApplicationName(QStringLiteral("tst_appearancepage"));
+        testhome::use();   // its own settings file: not the registry, nor the real one
         qputenv("PHOTOLIFE_SYSTEM_THEME", "light");
     }
 

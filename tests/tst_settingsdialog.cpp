@@ -2,6 +2,8 @@
 // asked of MainWindow, the start-up boxes, the default ranks (and their
 // Show All / Main Ranks Only) -- and sync() following changes made elsewhere.
 
+#include "TestHome.h"
+
 #include "settings/Settings.h"
 #include "ui/FileNamingDialog.h"
 #include "ui/SettingsDialog.h"
@@ -46,6 +48,7 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(QStringLiteral("PhotoLifeTests"));
         QCoreApplication::setApplicationName(QStringLiteral("tst_settingsdialog"));
+        testhome::use();   // its own settings file: not the registry, nor the real one
         qputenv("PHOTOLIFE_SYSTEM_THEME", "light");
     }
 

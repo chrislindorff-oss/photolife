@@ -2,6 +2,8 @@
 // whole words), a name that's taken gets its "(n)" as a chip, a photo that
 // keeps its name is said so, and the count line adds them up.
 
+#include "TestHome.h"
+
 #include <QtTest>
 
 #include <QDir>
@@ -58,6 +60,7 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(QStringLiteral("PhotoLifeTests"));
         QCoreApplication::setApplicationName(QStringLiteral("tst_renamefilesdialog"));
+        testhome::use();   // its own settings file: not the registry, nor the real one
         QSettings().clear();
     }
 

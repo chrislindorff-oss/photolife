@@ -1,7 +1,10 @@
 #include "settings/Settings.h"
 
+#include "app/AppHome.h"
+
 #include "settings/SecretStore.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -65,7 +68,10 @@ QString expandHome(const QString &path)
 }
 } // namespace
 
+// The settings file: the system's own place, or PHOTOLIFE_HOME's (AppHome).
 Settings::Settings()
+    : m_settings(AppHome::settingsFormat(), QSettings::UserScope, QCoreApplication::organizationName(),
+                 QCoreApplication::applicationName())
 {
     protectFile();
 }
@@ -97,7 +103,7 @@ constexpr auto kServersGroup = "servers";
 
 QString dataDir()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return AppHome::dataDir();
 }
 
 // "Photo Club (Neon)" -> "photo-club-neon"
