@@ -101,6 +101,8 @@ photolife_test(tst_inatobservationfetcher)
 photolife_test(tst_inatimportservice)
 photolife_test(tst_inatdownloadmodel)
 photolife_test(tst_exifwriter)
+# It reads back what was written with exiv2 directly.
+target_link_libraries(tst_exifwriter PRIVATE PkgConfig::Exiv2)
 photolife_test(tst_taxonomytreemodel)
 photolife_test(tst_helpwindow)
 photolife_test(tst_postgresconnectionmonitor)

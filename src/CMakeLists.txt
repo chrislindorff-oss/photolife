@@ -265,7 +265,9 @@ endif()
 # dependency: install libexiv2-dev (Linux), exiv2 (Homebrew), or vcpkg's
 # exiv2 port, then reconfigure.
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(Exiv2 REQUIRED IMPORTED_TARGET exiv2)
+# GLOBAL: tst_exifwriter uses exiv2 itself, from tests/ (on Windows its headers
+# are only found through this target).
+pkg_check_modules(Exiv2 REQUIRED IMPORTED_TARGET GLOBAL exiv2)
 target_link_libraries(photolife_core PRIVATE PkgConfig::Exiv2)
 
 # QXlsx reads and writes the .xlsx reference-tree files (treefile/TreeFile).
