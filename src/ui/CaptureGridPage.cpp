@@ -1,6 +1,8 @@
 #include "ui/CaptureGridPage.h"
 
+#include <QActionGroup>
 #include <QEvent>
+#include <QMenu>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QItemSelectionModel>
@@ -59,6 +61,41 @@ CaptureGridPage::CaptureGridPage(QListView *grid, QWidget *gridArea, QWidget *pa
         setPanelShown(shown);
         emit panelShownChanged(shown);
     });
+    // ---- Sort: by date either way, or by species.
+    m_sortButton = new QToolButton(this);
+    m_sortButton->setObjectName(QStringLiteral("gridSort"));
+    m_sortButton->setProperty("chip", true);
+    m_sortButton->setFocusPolicy(Qt::NoFocus);
+    m_sortButton->setPopupMode(QToolButton::InstantPopup);
+    m_sortButton->setToolTip(tr("Sort the photos"));
+    auto *sortMenu = new QMenu(m_sortButton);
+    m_sortGroup = new QActionGroup(sortMenu);
+    const QStringList sorts{tr("Newest first"), tr("Oldest first"), tr("Species A\u2013Z"), tr("Common name A\u2013Z")};
+    const QStringList sortTips{tr("Latest photos first; photos with no date last"),
+                               tr("Earliest photos first; photos with no date last"),
+                               tr("By scientific name, newest first within a species; photos with no species last"),
+                               tr("By common name (or the scientific name when there's none), newest first within a "
+                                  "species; photos with no species last")};
+    for (int i = 0; i < sorts.size(); ++i) {
+        QAction *a = sortMenu->addAction(sorts.at(i));
+        a->setCheckable(true);
+        a->setData(i);
+        a->setToolTip(sortTips.at(i));
+        m_sortGroup->addAction(a);
+    }
+    sortMenu->setToolTipsVisible(true);
+    m_sortButton->setMenu(sortMenu);
+    connect(m_sortGroup, &QActionGroup::triggered, this, [this](QAction *a) {
+        const int sort = a->data().toInt();
+        if (sort == m_sort)
+            return;
+        setSort(sort);
+        emit sortChanged(sort);
+    });
+    setSort(0);
+
+    strip->addSpacing(12);
+    strip->addWidget(m_sortButton);
     strip->addSpacing(12);
     strip->addWidget(sizeLabel);
     strip->addWidget(m_slider);
@@ -115,6 +152,14 @@ CaptureGridPage::CaptureGridPage(QListView *grid, QWidget *gridArea, QWidget *pa
 void CaptureGridPage::addToStrip(QWidget *widget, int stretch)
 {
     m_stripLeft->addWidget(widget, stretch);
+}
+
+void CaptureGridPage::setSort(int sort)
+{
+    const QList<QAction *> actions = m_sortGroup->actions();
+    m_sort = qBound(0, sort, int(actions.size()) - 1);
+    actions.at(m_sort)->setChecked(true);
+    m_sortButton->setText(actions.at(m_sort)->text() + QStringLiteral(" \u25BE"));
 }
 
 void CaptureGridPage::setThumbSize(int px)

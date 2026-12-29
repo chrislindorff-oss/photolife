@@ -4519,6 +4519,15 @@ CaptureGridPage *MainWindow::wrapGrid(QListView *grid, QAbstractItemModel *model
 {
     auto *page = new CaptureGridPage(grid, gridArea, this);
     page->setThumbSize(m_app.settings().gridThumbSize(viewKey));
+    // Its order: newest or oldest first, or by species; each grid its own.
+    page->setSort(m_app.settings().gridSort(viewKey));
+    if (auto *captures = qobject_cast<model::CaptureListModel *>(model)) {
+        captures->setSort(model::CaptureListModel::Sort(page->sort()));
+        connect(page, &CaptureGridPage::sortChanged, this, [this, captures, viewKey](int sort) {
+            captures->setSort(model::CaptureListModel::Sort(sort));
+            m_app.settings().setGridSort(viewKey, sort);
+        });
+    }
     page->setPanelShown(m_app.settings().gridPanelShown());
     page->setAdvanced(m_advancedFeatures);
     connect(page, &CaptureGridPage::thumbSizeChanged, this,

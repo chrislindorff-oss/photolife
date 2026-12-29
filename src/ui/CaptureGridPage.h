@@ -7,6 +7,7 @@
 
 class QHBoxLayout;
 class QKeyEvent;
+class QActionGroup;
 class QListView;
 class QScrollArea;
 class QSlider;
@@ -37,6 +38,11 @@ public:
     // A page's own controls (the To do chips), at the strip's left.
     void addToStrip(QWidget *widget, int stretch = 0);
 
+    // The photos' order, as CaptureListModel::Sort (0 newest first, 1 oldest
+    // first, 2 species A-Z, 3 common name A-Z): the Sort button's label and tick.
+    void setSort(int sort);
+    int sort() const { return m_sort; }
+
     void setThumbSize(int px);
     int thumbSize() const { return m_thumb; }
     // The caption lines under each thumbnail (View > Captions): the cells' height.
@@ -52,6 +58,8 @@ public:
 signals:
     // By the user (the slider, Ctrl+wheel, Ctrl+= or Ctrl+-): to remember.
     void thumbSizeChanged(int px);
+    // By the user (the Sort button's menu): to apply and remember.
+    void sortChanged(int sort);
     // By the user (the Panel button): every grid follows.
     void panelShownChanged(bool shown);
     // A panel button (or a key): MainWindow does it, on this grid's selection.
@@ -73,6 +81,9 @@ private:
     QHBoxLayout *m_stripLeft = nullptr;
     QSlider *m_slider = nullptr;
     QToolButton *m_panelButton = nullptr;
+    QToolButton *m_sortButton = nullptr;
+    QActionGroup *m_sortGroup = nullptr;
+    int m_sort = 0;
     int m_thumb = 192;
     int m_captionLines = 1;
     bool m_panelShown = true;

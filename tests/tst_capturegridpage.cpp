@@ -5,6 +5,7 @@
 #include "ui/CaptureGridPage.h"
 
 #include <QApplication>
+#include <QMenu>
 #include <QListView>
 #include <QScrollArea>
 #include <QSignalSpy>
@@ -95,6 +96,37 @@ private slots:
         QTest::keyClick(page.grid(), Qt::Key_Equal, Qt::ControlModifier);
         QCOMPARE(page.thumbSize(), CaptureGridPage::kMaxThumb);
         QCOMPARE(changed.constLast().at(0).toInt(), CaptureGridPage::kMaxThumb);
+    }
+
+    // The Sort button: four orders in its menu; a choice relabels it and
+    // says so, setSort() (from the settings) relabels it quietly.
+    void sortButton()
+    {
+        CaptureGridPage page(grid(photos(this)));
+        auto *sort = page.findChild<QToolButton *>(QStringLiteral("gridSort"));
+        QVERIFY(sort && sort->menu());
+        QCOMPARE(sort->text(), QStringLiteral("Newest first \u25BE"));
+        QStringList choices;
+        for (QAction *a : sort->menu()->actions())
+            choices << a->text();
+        QCOMPARE(choices, (QStringList{"Newest first", "Oldest first", "Species A\u2013Z", "Common name A\u2013Z"}));
+        QVERIFY(sort->menu()->actions().first()->isChecked());
+
+        QSignalSpy changed(&page, &CaptureGridPage::sortChanged);
+        sort->menu()->actions().at(2)->trigger();
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed.constLast().at(0).toInt(), 2);
+        QCOMPARE(page.sort(), 2);
+        QCOMPARE(sort->text(), QStringLiteral("Species A\u2013Z \u25BE"));
+        sort->menu()->actions().at(2)->trigger();   // the same again: nothing new
+        QCOMPARE(changed.count(), 1);
+
+        page.setSort(1);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(sort->text(), QStringLiteral("Oldest first \u25BE"));
+        QVERIFY(sort->menu()->actions().at(1)->isChecked());
+        page.setSort(9);   // out of range: the last
+        QCOMPARE(page.sort(), 3);
     }
 
     void singleKeys()

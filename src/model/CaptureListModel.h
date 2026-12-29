@@ -177,6 +177,13 @@ public:
 
     int captureCount() const { return int(m_rows.size()); }
 
+    // The grid's order. Newest is the query's own; the others sort the loaded
+    // rows (no new query), keeping the selection where it was. Photos with no
+    // date, or no species, always come last.
+    enum class Sort { Newest, Oldest, Scientific, Common };
+    void setSort(Sort sort);
+    Sort sort() const { return m_sort; }
+
     // One catalogue row as loaded by reload()/fetchRows(). Public rather than
     // private so it can cross the async worker thread's queued-connection
     // boundary (see Q_DECLARE_METATYPE below -- that needs the type nameable
@@ -221,6 +228,9 @@ public:
         coverage::PhotoFilter photo;
     };
 
+    // Whether `a` comes before `b` in `sort` (exposed for tests).
+    static bool lessThan(Sort sort, const Row &a, const Row &b);
+
 signals:
     // Internal: drives the background worker thread. Connected to
     // Worker::run() with an (implicitly queued, cross-thread) connection.
@@ -235,6 +245,7 @@ private:
     void ensureWorker();
     void reloadAsync();
     void onRowsReady(quint64 generation, QList<Row> rows);
+    void sortRows();   // m_rows into m_sort's order, and m_rowsByHash to match
 
     pl::Database &m_db;
     pl::thumb::ThumbnailCache &m_thumbs;
@@ -255,6 +266,7 @@ private:
     QString m_search;
     QList<qint64> m_taxonSet;
     int m_captionFields = CaptionName;
+    Sort m_sort = Sort::Newest;
 };
 
 } // namespace pl::model

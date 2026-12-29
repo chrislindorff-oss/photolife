@@ -751,6 +751,21 @@ void Settings::setGridThumbSize(const QString &view, int px)
     m_settings.setValue(QStringLiteral("ui/gridThumb/") + view, std::clamp(px, 96, 256));
 }
 
+namespace {
+const QStringList kGridSorts{QStringLiteral("newest"), QStringLiteral("oldest"), QStringLiteral("scientific"),
+                             QStringLiteral("common")};
+} // namespace
+
+int Settings::gridSort(const QString &view) const
+{
+    return std::max(0, int(kGridSorts.indexOf(m_settings.value(QStringLiteral("ui/gridSort/") + view).toString())));
+}
+
+void Settings::setGridSort(const QString &view, int sort)
+{
+    m_settings.setValue(QStringLiteral("ui/gridSort/") + view, kGridSorts.value(sort, kGridSorts.first()));
+}
+
 bool Settings::gridPanelShown() const
 {
     return m_settings.value(QStringLiteral("ui/gridPanel"), true).toBool();

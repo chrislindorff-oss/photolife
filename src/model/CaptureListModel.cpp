@@ -1,5 +1,7 @@
 #include "model/CaptureListModel.h"
 
+#include <algorithm>
+
 #include "geo/SavedPlaces.h"
 
 #include "db/Database.h"
@@ -455,13 +457,86 @@ void CaptureListModel::reload()
         const QueryParams params{m_statusFilter, m_taxonScope, m_projectScope, m_bestShotOnly,
                                  m_taxonSet, m_gpsFilter, m_search, m_todoFilter, m_area, m_photoFilter};
         m_rows = fetchRows(QSqlDatabase::database(m_db.connectionName(), false), params);
-        for (int i = 0; i < m_rows.size(); ++i) {
-            if (!m_rows[i].previewHash.isEmpty())
-                m_rowsByHash[m_rows[i].previewHash].append(i);
-        }
+        sortRows();
     }
 
     endResetModel();
+}
+
+bool CaptureListModel::lessThan(Sort sort, const Row &a, const Row &b)
+{
+    // Newest first: undated last, then the later id first (the query's order).
+    const auto newer = [](const Row &x, const Row &y) {
+        if (x.capturedOn.isEmpty() != y.capturedOn.isEmpty())
+            return y.capturedOn.isEmpty();
+        if (x.capturedOn != y.capturedOn)
+            return x.capturedOn > y.capturedOn;
+        return x.id > y.id;
+    };
+    switch (sort) {
+    case Sort::Newest:
+        return newer(a, b);
+    case Sort::Oldest:
+        if (a.capturedOn.isEmpty() != b.capturedOn.isEmpty())
+            return b.capturedOn.isEmpty();
+        if (a.capturedOn != b.capturedOn)
+            return a.capturedOn < b.capturedOn;
+        return a.id < b.id;
+    case Sort::Scientific:
+    case Sort::Common: {
+        const auto name = [sort](const Row &r) {
+            return sort == Sort::Common && !r.matchedCommonName.isEmpty() ? r.matchedCommonName : r.matchedName;
+        };
+        const QString na = name(a), nb = name(b);
+        if (na.isEmpty() != nb.isEmpty())
+            return nb.isEmpty();   // no species: last
+        if (const int c = na.compare(nb, Qt::CaseInsensitive); c != 0)
+            return c < 0;
+        return newer(a, b);
+    }
+    }
+    return false;
+}
+
+void CaptureListModel::sortRows()
+{
+    if (m_sort != Sort::Newest)   // Newest is the query's order already
+        std::stable_sort(m_rows.begin(), m_rows.end(),
+                         [this](const Row &a, const Row &b) { return lessThan(m_sort, a, b); });
+    m_rowsByHash.clear();
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (!m_rows[i].previewHash.isEmpty())
+            m_rowsByHash[m_rows[i].previewHash].append(i);
+    }
+}
+
+void CaptureListModel::setSort(Sort sort)
+{
+    if (sort == m_sort)
+        return;
+    m_sort = sort;
+    emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
+    const QModelIndexList before = persistentIndexList();
+    QList<int> ids;
+    ids.reserve(before.size());
+    for (const QModelIndex &i : before)
+        ids << (i.isValid() && i.row() < m_rows.size() ? m_rows.at(i.row()).id : -1);
+    if (m_sort == Sort::Newest)   // back to the query's order
+        std::stable_sort(m_rows.begin(), m_rows.end(),
+                         [](const Row &a, const Row &b) { return lessThan(Sort::Newest, a, b); });
+    sortRows();
+    QHash<int, int> rowById;
+    rowById.reserve(m_rows.size());
+    for (int r = 0; r < m_rows.size(); ++r)
+        rowById.insert(m_rows.at(r).id, r);
+    QModelIndexList after;
+    after.reserve(before.size());
+    for (int k = 0; k < before.size(); ++k) {
+        const int row = rowById.value(ids.at(k), -1);
+        after << (row >= 0 ? index(row, before.at(k).column()) : QModelIndex());
+    }
+    changePersistentIndexList(before, after);
+    emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
 }
 
 void CaptureListModel::ensureWorker()
@@ -492,11 +567,7 @@ void CaptureListModel::onRowsReady(quint64 generation, QList<Row> rows)
 
     beginResetModel();
     m_rows = std::move(rows);
-    m_rowsByHash.clear();
-    for (int i = 0; i < m_rows.size(); ++i) {
-        if (!m_rows[i].previewHash.isEmpty())
-            m_rowsByHash[m_rows[i].previewHash].append(i);
-    }
+    sortRows();
     endResetModel();
 }
 

@@ -46,6 +46,8 @@ private slots:
     void confirmedOrAutoStatusFilterIncludesBothStatuses();
     void searchMatchesEveryWordAnywhere();
     void duplicatesAreFilesWithTheSameContent();
+    void sortsByDateOrSpecies();
+    void changingTheSortKeepsTheSelection();
 
 private:
     std::unique_ptr<QTemporaryDir> m_dbDir;
@@ -58,6 +60,10 @@ private:
     int addCaptureMatchedTo(const QString &baseName, qint64 taxonInatId);
     int addAutoMatchedCapture(const QString &baseName, qint64 taxonInatId);
     QStringList names(CaptureListModel &m) const;
+    // Five photos for the sorts: two crows (dated) and one undated, an orchid
+    // with a common name, and an unnamed photo. Returns base names by id.
+    QHash<int, QString> seedForSort();
+    static QStringList order(CaptureListModel &m, const QHash<int, QString> &byId);
 };
 
 void TestCaptureListModel::init()
@@ -627,6 +633,84 @@ void TestCaptureListModel::confirmedOrAutoStatusFilterIncludesBothStatuses()
 
     model.setStatusFilter(QStringLiteral("confirmedOrAuto"));
     QCOMPARE(model.rowCount(), 2);   // "crow" (confirmed) and "crow-auto" (auto) both included
+}
+
+QHash<int, QString> TestCaptureListModel::seedForSort()
+{
+    QSqlDatabase db = QSqlDatabase::database(m_db->connectionName(), false);
+    const int crowOld = addCaptureMatchedTo(QStringLiteral("crowOld"), 901);
+    const int crowNew = addCaptureMatchedTo(QStringLiteral("crowNew"), 901);
+    QSqlQuery plain(db);
+    plain.exec(QStringLiteral("INSERT INTO capture (folder_id, base_name, captured_on) "
+                              "VALUES (1, 'plain', '2025-07-01T08:00:00')"));
+    const int plainId = plain.lastInsertId().toInt();
+    QSqlQuery(db).exec(QStringLiteral("INSERT INTO rendition (capture_id, path, kind, ext) "
+                                      "VALUES (%1, '/lib/plain.jpg', 'jpeg', 'jpg')").arg(plainId));
+    QSqlQuery(db).exec(QStringLiteral("UPDATE capture SET captured_on = '2024-01-01T10:00:00' WHERE base_name = 'crowOld'"));
+    QSqlQuery(db).exec(QStringLiteral("UPDATE capture SET captured_on = '2025-06-01T10:00:00' WHERE base_name = 'crowNew'"));
+    QSqlQuery(db).exec(QStringLiteral("UPDATE capture SET captured_on = '2025-03-01T10:00:00' WHERE base_name = 'orchid'"));
+    QSqlQuery(db).exec(QStringLiteral("UPDATE taxon SET common_name = 'Pink Fingers' WHERE inat_id = 101"));
+    QHash<int, QString> byId;
+    QSqlQuery q(db);
+    q.exec(QStringLiteral("SELECT id, base_name FROM capture"));
+    while (q.next())
+        byId.insert(q.value(0).toInt(), q.value(1).toString());
+    Q_UNUSED(crowOld);
+    Q_UNUSED(crowNew);
+    return byId;
+}
+
+QStringList TestCaptureListModel::order(CaptureListModel &m, const QHash<int, QString> &byId)
+{
+    QStringList out;
+    for (int r = 0; r < m.rowCount(); ++r)
+        out << byId.value(m.index(r).data(CaptureListModel::IdRole).toInt());
+    return out;
+}
+
+// Newest or oldest first (no date: last), or by species -- scientific or
+// common name, falling back to the scientific one; newest first within a
+// species, no species last.
+void TestCaptureListModel::sortsByDateOrSpecies()
+{
+    const QHash<int, QString> byId = seedForSort();
+    CaptureListModel model(*m_db, *m_thumbs, this);
+    model.reload();
+    QCOMPARE(model.sort(), CaptureListModel::Sort::Newest);
+    QCOMPARE(order(model, byId), (QStringList{"plain", "crowNew", "orchid", "crowOld", "crow"}));
+    model.setSort(CaptureListModel::Sort::Oldest);
+    QCOMPARE(order(model, byId), (QStringList{"crowOld", "orchid", "crowNew", "plain", "crow"}));
+    model.setSort(CaptureListModel::Sort::Scientific);
+    QCOMPARE(order(model, byId), (QStringList{"orchid", "crowNew", "crowOld", "crow", "plain"}));
+    model.setSort(CaptureListModel::Sort::Common);   // "Corvus mellori" (no common name) before "Pink Fingers"
+    QCOMPARE(order(model, byId), (QStringList{"crowNew", "crowOld", "crow", "orchid", "plain"}));
+    model.reload();   // a new load keeps the order
+    QCOMPARE(order(model, byId), (QStringList{"crowNew", "crowOld", "crow", "orchid", "plain"}));
+    model.setSort(CaptureListModel::Sort::Newest);
+    QCOMPARE(order(model, byId), (QStringList{"plain", "crowNew", "orchid", "crowOld", "crow"}));
+}
+
+// Re-sorting moves the rows, not the selection: the same photo stays
+// selected, and the model isn't reset (no reload, no flicker).
+void TestCaptureListModel::changingTheSortKeepsTheSelection()
+{
+    const QHash<int, QString> byId = seedForSort();
+    CaptureListModel model(*m_db, *m_thumbs, this);
+    model.reload();
+    QItemSelectionModel selection(&model);
+    const int orchidRow = int(order(model, byId).indexOf(QStringLiteral("orchid")));
+    selection.setCurrentIndex(model.index(orchidRow), QItemSelectionModel::ClearAndSelect);
+    QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+    QSignalSpy layout(&model, &QAbstractItemModel::layoutChanged);
+    model.setSort(CaptureListModel::Sort::Scientific);
+    QCOMPARE(reset.count(), 0);
+    QCOMPARE(layout.count(), 1);
+    QCOMPARE(selection.currentIndex().row(), 0);   // the orchid now comes first
+    QCOMPARE(byId.value(selection.currentIndex().data(CaptureListModel::IdRole).toInt()), QStringLiteral("orchid"));
+    QCOMPARE(selection.selectedIndexes().size(), 1);
+    QCOMPARE(selection.selectedIndexes().first().row(), 0);
+    model.setSort(CaptureListModel::Sort::Scientific);   // the same order: nothing happens
+    QCOMPARE(layout.count(), 1);
 }
 
 QTEST_MAIN(TestCaptureListModel)

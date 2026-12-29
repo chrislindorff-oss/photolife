@@ -243,6 +243,10 @@ public:
     // panel shows (one setting for all of them).
     int gridThumbSize(const QString &view) const;
     void setGridThumbSize(const QString &view, int px);
+    // A grid's order (CaptureListModel::Sort as an int: 0 newest first,
+    // 1 oldest first, 2 species, 3 common name), each grid its own.
+    int gridSort(const QString &view) const;
+    void setGridSort(const QString &view, int sort);
     bool gridPanelShown() const;
     void setGridPanelShown(bool shown);
     // The full-size viewer's window (and whether it was full screen), its
