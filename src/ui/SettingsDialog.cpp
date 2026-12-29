@@ -202,6 +202,15 @@ void SettingsDialog::fitPages()
            qMin(screenHeight, qMax(height(), hint.height() + qMax(0, m_fitsHeight - m_stack->sizeHint().height()))));
 }
 
+void SettingsDialog::reveal(QWidget *widget)
+{
+    for (QWidget *w = widget; w; w = w->parentWidget())
+        if (auto *scroll = qobject_cast<QScrollArea *>(w)) {
+            scroll->ensureWidgetVisible(widget, 0, 0);
+            return;
+        }
+}
+
 bool SettingsDialog::isPageShown(Page page) const
 {
     for (int row = 0; row < m_pages->count(); ++row)
@@ -551,14 +560,11 @@ SettingsDialog::Page SettingsDialog::currentPage() const
 void SettingsDialog::sync(bool advancedFeatures)
 {
     m_advanced = advancedFeatures;
-    // The pages that apply: iNaturalist in Advanced; Catalogues in Advanced
-    // or on a server (the way back to the Local one stays at hand).
+    // The pages that apply: iNaturalist only in Advanced.
     for (int row = 0; row < m_pages->count(); ++row) {
         QListWidgetItem *item = m_pages->item(row);
         const auto page = Page(item->data(Qt::UserRole).toInt());
-        const bool shown = page == Page::Inaturalist ? advancedFeatures
-                           : page == Page::Catalogues ? advancedFeatures || m_settings.syncEnabled()
-                                                      : true;
+        const bool shown = page != Page::Inaturalist || advancedFeatures;
         item->setHidden(!shown);
         if (!shown && item == m_pages->currentItem())
             m_pages->setCurrentRow(0);

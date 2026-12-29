@@ -98,7 +98,7 @@
 #include "ui/OrganiseView.h"
 #include "ui/TaxonColumnView.h"
 #include "ui/LibraryFoldersDialog.h"
-#include "ui/ManageCataloguesDialog.h"
+#include "ui/CataloguesPage.h"
 #include "ui/MapView.h"
 #include "ui/NewProjectDialog.h"
 #include "ui/ContactSheetDialog.h"
@@ -122,7 +122,7 @@
 #include "ui/PlacePicker.h"
 #include "ui/TripsDialog.h"
 #include "coverage/PhotoStats.h"
-#include "ui/StorageDialog.h"
+#include "ui/StoragePanel.h"
 #include "ui/TargetsPage.h"
 #include "ui/StaleMatchDialog.h"
 #include "ui/TaxonConfirmDialog.h"
@@ -2943,6 +2943,15 @@ void MainWindow::showSettings(int page)
                 &GettingStartedPanel::setShowAtStartup);
         connect(m_settingsDialog, &SettingsDialog::defaultRanksChanged, this,
                 [this] { applyHiddenRanks(defaultHiddenRanks()); });
+        m_cataloguesPage = new CataloguesPage(m_app.settings(), &m_app);
+        m_cataloguesPage->setCataloguesShown(m_advancedFeatures || m_app.settings().syncEnabled());
+        m_settingsDialog->addPage(SettingsDialog::Page::Catalogues, tr("Catalogues"), m_cataloguesPage);
+        connect(m_cataloguesPage, &CataloguesPage::activeServerEdited, this, &MainWindow::applyServerSettings);
+        connect(m_cataloguesPage, &CataloguesPage::openRequested, this, [this](const QString &id) {
+            m_settingsDialog->close();
+            // After the window has closed.
+            QTimer::singleShot(0, this, [this, id] { switchToCatalogue(id); });
+        });
         auto *inat = new InatSettingsPage(m_app);
         m_settingsDialog->addPage(SettingsDialog::Page::Inaturalist, tr("iNaturalist"), inat);
         if (m_inatView) {   // the account chip's bar and this one keep in step
@@ -2957,6 +2966,8 @@ void MainWindow::showSettings(int page)
         });
     } else {
         m_settingsDialog->sync(m_advancedFeatures);   // changed elsewhere meanwhile
+        if (m_cataloguesPage)
+            m_cataloguesPage->reload();
     }
     if (page >= 0)
         m_settingsDialog->showPage(SettingsDialog::Page(page));
@@ -3398,6 +3409,8 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
     }
     if (m_settingsDialog)
         m_settingsDialog->sync(advancedFeatures);
+    if (m_cataloguesPage)
+        m_cataloguesPage->setCataloguesShown(advancedFeatures || m_app.settings().syncEnabled());
     if (announce)
         statusBar()->showMessage(advancedFeatures
                                      ? tr("All of PhotoLife's features are shown.")
@@ -8707,21 +8720,16 @@ void MainWindow::showAbout()
 
 void MainWindow::showStorageUsage()
 {
-    StorageDialog dialog(m_app, this);
-    dialog.exec();
+    showSettings(int(SettingsDialog::Page::Catalogues));
+    if (m_settingsDialog && m_cataloguesPage && m_cataloguesPage->storage()) {
+        m_cataloguesPage->storage()->measure();
+        m_settingsDialog->reveal(m_cataloguesPage->storage());
+    }
 }
 
 void MainWindow::showCatalogueSettings()
 {
-    ManageCataloguesDialog dialog(m_app.settings(), this);
-    connect(&dialog, &ManageCataloguesDialog::activeServerEdited, this,
-            &MainWindow::applyServerSettings);
-    connect(&dialog, &ManageCataloguesDialog::openRequested, this, [this, &dialog](const QString &id) {
-        dialog.accept();
-        // After the dialog has closed.
-        QTimer::singleShot(0, this, [this, id] { switchToCatalogue(id); });
-    });
-    dialog.exec();
+    showSettings(int(SettingsDialog::Page::Catalogues));
 }
 
 void MainWindow::askForMissingServerPassword()
@@ -10381,7 +10389,7 @@ void MainWindow::setUpSharedCatalogue()
     }
 
     const QString localPath = settings.profileDatabasePath(QString::fromLatin1(Settings::kLocalProfileId));
-    const QString localSummary = ManageCataloguesDialog::describeCatalogueFile(localPath);
+    const QString localSummary = CataloguesPage::describeCatalogueFile(localPath);
     QMessageBox box(QMessageBox::Question, tr("Server Catalogue: %1").arg(serverName), QString(),
                     QMessageBox::NoButton, this);
     QPushButton *download = nullptr, *fromLocal = nullptr, *empty = nullptr;

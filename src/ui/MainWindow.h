@@ -60,6 +60,7 @@ class TargetsPage;
 class ActivityLogDialog;
 class NavRail;
 class SettingsDialog;
+class CataloguesPage;
 class KeysDialog;
 class CaptureGridPage;
 class TaxonListPage;
@@ -689,6 +690,7 @@ private:
     ServerView m_serverView;
     QPointer<ServerStatusDialog> m_statusDialog;
     QPointer<SettingsDialog> m_settingsDialog;       // File > Settings, while open
+    QPointer<CataloguesPage> m_cataloguesPage;       // its Catalogues page
     QPointer<KeysDialog> m_keysDialog;               // Help > Keyboard Shortcuts, while open
     QPointer<ReviewChangesDialog> m_reviewDialog;
     QPointer<ActivityLogDialog> m_activityDialog;

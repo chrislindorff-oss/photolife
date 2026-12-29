@@ -22,8 +22,9 @@ class Settings;
 //   Reference Trees: the ranks the trees show by default;
 //   Organise & Naming: where card imports and GPS tracks go, how RAW
 //     locations are saved, the map layer, the naming patterns;
-//   iNaturalist and Catalogues: added by MainWindow (addPage), since they
-//     need the Application.
+//   iNaturalist (Advanced) and Catalogues (with what's kept on this
+//     computer): added by MainWindow (addPage), since they need the
+//     Application.
 // Every change is saved at once (and shows at once); Close just closes.
 // Settings kept elsewhere too (the guide's start-up box, the tree's Ranks
 // chip) are read again by sync().
@@ -41,10 +42,11 @@ public:
     // A page built elsewhere, listed in Page order. The dialog owns it.
     void addPage(Page page, const QString &title, QWidget *widget);
     bool isPageShown(Page page) const;
+    // Scrolls `widget` (on a page) into view.
+    void reveal(QWidget *widget);
 
     // The controls, from the settings (and the feature mode MainWindow has).
-    // iNaturalist is listed only in Advanced; Catalogues in Advanced or on a
-    // server catalogue.
+    // iNaturalist is listed only in Advanced.
     void sync(bool advancedFeatures);
 
     // The ranks on the Reference Trees page: a band per main rank, the main

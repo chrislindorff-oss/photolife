@@ -110,7 +110,7 @@ QLabel#dialogMessage[tone="ok"] { color: @statusOk@; border: 1px solid @statusOk
 QLabel#dialogMessage[tone="warn"] { color: @statusWarn@; border: 1px solid @statusWarn@; }
 QLabel#dialogMessage[tone="error"] { color: @statusErr@; border: 1px solid @statusErr@; }
 
-QListWidget#libraryFolders {
+QListWidget#libraryFolders, QListWidget#catalogueList {
     background: @surface@;
     border: 1px solid @borderSubtle@;
     border-radius: @radiusSmall@px;
@@ -132,4 +132,17 @@ QListWidget#settingsPages::item {
 
 QLabel#settingsNote {
     color: @textMuted@;
+}
+
+/* Settings > Catalogues: what each thing on this computer takes, against the total. */
+QProgressBar#storageBar {
+    background: @borderSubtle@;
+    border: none;
+    border-radius: 3px;
+    max-height: 6px;
+}
+
+QProgressBar#storageBar::chunk {
+    background: @accent@;
+    border-radius: 3px;
 }

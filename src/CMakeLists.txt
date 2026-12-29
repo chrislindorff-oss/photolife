@@ -175,7 +175,7 @@ qt_add_library(photolife_core STATIC
     ui/MainWindow.h         ui/MainWindow.cpp
     ui/OrganiseView.h       ui/OrganiseView.cpp
     ui/GettingStartedPanel.h ui/GettingStartedPanel.cpp
-    ui/ManageCataloguesDialog.h ui/ManageCataloguesDialog.cpp
+    ui/CataloguesPage.h     ui/CataloguesPage.cpp
     ui/MapView.h            ui/MapView.cpp
     ui/RegionMap.h          ui/RegionMap.cpp
     ui/MapTiles.h           ui/MapTiles.cpp
@@ -219,7 +219,7 @@ qt_add_library(photolife_core STATIC
     ui/StatisticsPage.h     ui/StatisticsPage.cpp
     ui/PlacePicker.h        ui/PlacePicker.cpp
     ui/TripsDialog.h        ui/TripsDialog.cpp
-    ui/StorageDialog.h      ui/StorageDialog.cpp
+    ui/StoragePanel.h       ui/StoragePanel.cpp
     ui/StaleMatchDialog.h   ui/StaleMatchDialog.cpp
     ui/TargetsPage.h        ui/TargetsPage.cpp
     ui/TaxonColumnView.h ui/TaxonColumnView.cpp

@@ -1,4 +1,4 @@
-#include "ui/StorageDialog.h"
+#include "ui/StoragePanel.h"
 
 #include "app/Application.h"
 #include "app/StorageStats.h"
@@ -10,10 +10,11 @@
 
 #include <QApplication>
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QGridLayout>
+#include <QProgressBar>
+#include <QStyle>
 #include <QLabel>
 #include <QLocale>
 #include <QMessageBox>
@@ -26,9 +27,9 @@ namespace {
 enum RowIndex { CatalogueRow, ThumbnailRow, ReferenceRow, StreetRow, AerialRow };
 }
 
-StorageDialog::StorageDialog(Application &app, QWidget *parent) : QDialog(parent), m_app(app)
+StoragePanel::StoragePanel(Application &app, QWidget *parent) : QWidget(parent), m_app(app)
 {
-    setWindowTitle(tr("Storage Usage"));
+    setObjectName(QStringLiteral("storagePanel"));
     const bool sqlite = m_app.settings().catalogueDescriptor().backend == CatalogueDescriptor::Backend::Sqlite;
     m_rows = {
         {tr("Catalogue database"), QString()},
@@ -38,20 +39,29 @@ StorageDialog::StorageDialog(Application &app, QWidget *parent) : QDialog(parent
         {tr("Map tiles: aerial photos"), m_app.satelliteTileCache().cacheDir()},
     };
     auto *grid = new QGridLayout;
-    grid->setColumnStretch(0, 1);
+    grid->setColumnStretch(1, 1);
+    grid->setHorizontalSpacing(fontMetrics().averageCharWidth() * 2);
     for (int i = 0; i < m_rows.size(); ++i) {
         Row &row = m_rows[i];
         row.size = new QLabel(QStringLiteral("…"), this);
         row.size->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        row.size->setMinimumWidth(fontMetrics().horizontalAdvance(QStringLiteral("888.88 MiB")));
+        row.bar = new QProgressBar(this);
+        row.bar->setObjectName(QStringLiteral("storageBar"));   // dialogs.qss: thin, no text
+        row.bar->setTextVisible(false);
+        row.bar->setRange(0, 1000);
+        row.bar->setValue(0);
+        row.bar->setFixedHeight(6);
         grid->addWidget(new QLabel(row.name, this), i, 0);
-        grid->addWidget(row.size, i, 1);
+        grid->addWidget(row.bar, i, 1);
+        grid->addWidget(row.size, i, 2);
         if (i == ThumbnailRow) {
             row.button = new QPushButton(tr("Remove Unused…"), this);
             row.button->setToolTip(tr("Remove the thumbnails of photos that are no longer in any catalogue on "
                                       "this computer. Thumbnails of photos you still have are kept."));
             // Without a catalogue file to read there's no telling which are in use.
             row.button->setEnabled(sqlite);
-            connect(row.button, &QPushButton::clicked, this, &StorageDialog::removeUnusedThumbnails);
+            connect(row.button, &QPushButton::clicked, this, &StoragePanel::removeUnusedThumbnails);
         } else if (i != CatalogueRow) {
             row.button = new QPushButton(tr("Clear…"), this);
             row.button->setToolTip(tr("Remove these from this computer. They are downloaded again as they're needed."));
@@ -59,13 +69,13 @@ StorageDialog::StorageDialog(Application &app, QWidget *parent) : QDialog(parent
         }
         if (row.button) {
             row.button->setAutoDefault(false);
-            grid->addWidget(row.button, i, 2);
+            grid->addWidget(row.button, i, 3);
         }
     }
     m_total = new QLabel(QStringLiteral("…"), this);
     m_total->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     grid->addWidget(new QLabel(tr("<b>Total</b>"), this), int(m_rows.size()), 0);
-    grid->addWidget(m_total, int(m_rows.size()), 1);
+    grid->addWidget(m_total, int(m_rows.size()), 2);
 
     m_tileLimit = new QComboBox(this);
     for (int mb : {250, 500, 1000, 2000})
@@ -82,23 +92,35 @@ StorageDialog::StorageDialog(Application &app, QWidget *parent) : QDialog(parent
     limit->addWidget(m_tileLimit);
     limit->addStretch(1);
 
-    m_note = new QLabel(tr("Your photos are never touched here: only what PhotoLife made or downloaded "
-                           "itself, and can make or download again."),
-                        this);
-    m_note->setWordWrap(true);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    auto *note = new QLabel(tr("Your photos are never touched here: only what PhotoLife made or downloaded "
+                               "itself, and can make or download again."),
+                            this);
+    note->setObjectName(QStringLiteral("settingsNote"));
+    note->setWordWrap(true);
+    m_message = new QLabel(this);
+    m_message->setObjectName(QStringLiteral("dialogMessage"));
+    m_message->setWordWrap(true);
+    m_message->hide();
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(grid);
-    layout->addSpacing(6);
+    layout->addSpacing(4);
     layout->addLayout(limit);
-    layout->addWidget(m_note);
-    layout->addWidget(buttons);
-    setMinimumWidth(520);
+    layout->addWidget(note);
+    layout->addWidget(m_message);
     measure();
 }
 
-void StorageDialog::setBusy(bool busy)
+void StoragePanel::showMessage(const QString &text, const QString &tone)
+{
+    m_message->setProperty("tone", tone);
+    m_message->style()->unpolish(m_message);
+    m_message->style()->polish(m_message);
+    m_message->setText(text);
+    m_message->setVisible(!text.isEmpty());
+}
+
+void StoragePanel::setBusy(bool busy)
 {
     for (const Row &row : std::as_const(m_rows)) {
         if (row.button)
@@ -110,7 +132,7 @@ void StorageDialog::setBusy(bool busy)
     }
 }
 
-void StorageDialog::measure()
+void StoragePanel::measure()
 {
     const int generation = ++m_generation;
     QStringList dirs;
@@ -132,6 +154,9 @@ void StorageDialog::measure()
                                                                  : locale.formattedDataSize(sizes.at(i)));
         }
         m_total->setText(QStringLiteral("<b>%1</b>").arg(locale.formattedDataSize(total)));
+        for (int i = 0; i < m_rows.size(); ++i)
+            m_rows[i].bar->setValue(total > 0 ? int(sizes.at(i) * 1000 / total) : 0);
+        emit measured();
     });
     watcher->setFuture(QtConcurrent::run([dirs, dbPath] {
         QList<qint64> sizes;
@@ -145,10 +170,10 @@ void StorageDialog::measure()
     }));
 }
 
-void StorageDialog::clearCache(int row)
+void StoragePanel::clearCache(int row)
 {
     const Row &r = m_rows.at(row);
-    if (QMessageBox::question(this, tr("Storage Usage"),
+    if (QMessageBox::question(this, tr("Clear %1").arg(r.name),
                               tr("Remove everything in “%1” from this computer?\n\nIt is downloaded "
                                  "again as it's needed, which takes a connection and a little time.")
                                   .arg(r.name),
@@ -161,15 +186,16 @@ void StorageDialog::clearCache(int row)
     connect(watcher, &QFutureWatcher<app::Removed>::finished, this, [this, watcher] {
         watcher->deleteLater();
         const app::Removed removed = watcher->result();
-        m_note->setText(tr("Removed %n file(s), %1.", nullptr, removed.files)
-                            .arg(QLocale().formattedDataSize(removed.bytes)));
+        showMessage(tr("Removed %n file(s), %1.", nullptr, removed.files)
+                        .arg(QLocale().formattedDataSize(removed.bytes)),
+                    QStringLiteral("ok"));
         setBusy(false);
         measure();
     });
     watcher->setFuture(QtConcurrent::run([dir = r.dir] { return app::clearDirectory(dir); }));
 }
 
-void StorageDialog::removeUnusedThumbnails()
+void StoragePanel::removeUnusedThumbnails()
 {
     // Thumbnails are shared by every catalogue on this computer (the Local
     // one and each server's working copy): one in use by any of them stays.
@@ -181,7 +207,7 @@ void StorageDialog::removeUnusedThumbnails()
     }
     if (catalogues.isEmpty())
         return;
-    if (QMessageBox::question(this, tr("Storage Usage"),
+    if (QMessageBox::question(this, tr("Remove Unused Thumbnails"),
                               tr("Remove the thumbnails of photos that are no longer in any catalogue on this "
                                  "computer?\n\nThumbnails of photos still in a catalogue are kept, including "
                                  "ones whose photo is online only. Thumbnails made for folders opened in "
@@ -200,10 +226,12 @@ void StorageDialog::removeUnusedThumbnails()
     connect(watcher, &QFutureWatcher<Result>::finished, this, [this, watcher] {
         watcher->deleteLater();
         const Result result = watcher->result();
-        m_note->setText(result.error.isEmpty()
-                            ? tr("Removed %n unused thumbnail(s), %1.", nullptr, result.removed.files)
-                                  .arg(QLocale().formattedDataSize(result.removed.bytes))
-                            : tr("Nothing was removed: %1").arg(result.error));
+        if (result.error.isEmpty())
+            showMessage(tr("Removed %n unused thumbnail(s), %1.", nullptr, result.removed.files)
+                            .arg(QLocale().formattedDataSize(result.removed.bytes)),
+                        QStringLiteral("ok"));
+        else
+            showMessage(tr("Nothing was removed: %1").arg(result.error), QStringLiteral("error"));
         setBusy(false);
         measure();
     });

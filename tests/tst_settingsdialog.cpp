@@ -73,22 +73,21 @@ private slots:
         QCOMPARE(stack->currentIndex(), 1);
         QVERIFY(withText<QRadioButton>(&dialog, QStringLiteral("Darkroom")));   // the Appearance page
 
-        // Pages added later go in their place; iNaturalist only in Advanced,
-        // Catalogues in Advanced or on a server.
+        // Pages added later go in their place; iNaturalist only in Advanced.
         dialog.addPage(SettingsDialog::Page::Catalogues, QStringLiteral("Catalogues"), new QWidget);
         dialog.addPage(SettingsDialog::Page::Inaturalist, QStringLiteral("iNaturalist"), new QWidget);
         QCOMPARE(list->count(), 6);
         QCOMPARE(list->item(4)->text(), QStringLiteral("iNaturalist"));
         QCOMPARE(list->item(5)->text(), QStringLiteral("Catalogues"));
         QVERIFY(!dialog.isPageShown(SettingsDialog::Page::Inaturalist));
-        QVERIFY(!dialog.isPageShown(SettingsDialog::Page::Catalogues));
+        QVERIFY(dialog.isPageShown(SettingsDialog::Page::Catalogues));   // what's on this computer, at least
         dialog.showPage(SettingsDialog::Page::Inaturalist);   // hidden: stays put
         QCOMPARE(dialog.currentPage(), SettingsDialog::Page::Appearance);
         dialog.sync(true);
         QVERIFY(dialog.isPageShown(SettingsDialog::Page::Inaturalist));
         QVERIFY(dialog.isPageShown(SettingsDialog::Page::Catalogues));
-        dialog.showPage(SettingsDialog::Page::Catalogues);
-        QCOMPARE(dialog.currentPage(), SettingsDialog::Page::Catalogues);
+        dialog.showPage(SettingsDialog::Page::Inaturalist);
+        QCOMPARE(dialog.currentPage(), SettingsDialog::Page::Inaturalist);
         dialog.sync(false);   // gone from under it: back to General
         QCOMPARE(dialog.currentPage(), SettingsDialog::Page::General);
     }
