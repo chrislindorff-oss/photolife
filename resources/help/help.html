@@ -122,8 +122,8 @@ search or select a taxon while reviewing or browsing the whole library.</p>
 <h2 id="basic-advanced">Basic and Advanced features</h2>
 <p>PhotoLife can show just its <b>basic features</b> &mdash; adding photos, building
 reference trees, matching, reviewing, browsing and organising new photos &mdash; or
-all of them. Switch with <b>View &rarr; Advanced Features</b>, or the line at the top
-of the Getting Started guide. Only menus, tabs and buttons are hidden: nothing is
+all of them. Switch with <b>View &rarr; Advanced Features</b>, <b>File &rarr;
+Settings&hellip; &rarr; General</b>, or the line at the top of the Getting Started guide. Only menus, tabs and buttons are hidden: nothing is
 removed, your catalogue doesn't change, and switching back shows everything again at
 once. A new installation starts with the basic features; one already in use starts
 with all of them.</p>
@@ -522,7 +522,12 @@ is marked while its filter is on, and says what it's set to (<i>2025</i>, <i>Vic
 When the panel is too narrow for two rows of them, they fold into one <b>Filters</b>
 button &mdash; <i>Filters&nbsp;&middot;&nbsp;2</i> says two are on &mdash; whose pop-up has
 the same filters and <b>Clear Filters</b>. <b>Ranks</b> lets you hide ranks you don't care
-to see in the tree (e.g. collapse straight to species, skipping family/genus rows).</p>
+to see in the tree (e.g. collapse straight to species, skipping family/genus rows). The
+trees start with the <b>default ranks</b> each time PhotoLife opens &mdash; all of them, until
+you choose otherwise under <b>File &rarr; Settings&hellip; &rarr; Reference Trees</b>, or
+with <b>Make These the Default</b> in the Ranks pop-up. The chip says <i>Default ranks</i>
+(unmarked) while the tree shows them; <b>Back to the Default Ranks</b>, or <b>Clear
+Filters</b>, returns to them, and <b>Show All Ranks</b> shows every one for now.</p>
 <p><b>The tree</b> fits the panel's width: each row shows a group's rank in short
 (<i>fam.</i>, <i>gen.</i>), the scientific name, the common name in grey, and at the right
 its coverage &mdash; <i>3/7</i> species photographed with a small bar for a group, a
@@ -1012,7 +1017,8 @@ when and where it was taken. <b>Show in Library</b> finds it in All Library Phot
 F11 makes it full screen.</p>
 <p>To stop it popping up, untick <b>Show a Nature Photo of the Day when PhotoLife
 opens</b>. <b>View &rarr; Nature Photo of the Day&hellip;</b> shows it at any time,
-and <b>View &rarr; Show Photo of the Day at Start-up</b> turns it back on.</p>
+and <b>View &rarr; Show Photo of the Day at Start-up</b> (or <b>File &rarr;
+Settings&hellip; &rarr; General</b>) turns it back on.</p>
 
 <h2 id="rename">Renaming photos on your drive</h2>
 <p>Select one or more photos in the library, right-click them and choose <b>Rename Files on
@@ -1564,16 +1570,25 @@ your photos. PhotoLife writes files only when you ask it to:</p>
 
 <h2 id="settings">Catalogue, appearance &amp; updates</h2>
 <ul>
+  <li><b>File &rarr; Settings&hellip;</b> (<b>Ctrl+,</b>) gathers PhotoLife's own settings,
+      each kept as soon as you change it: <b>General</b> &mdash; Basic or Advanced features,
+      and whether the Getting Started guide and the Nature Photo of the Day open at start-up;
+      <b>Appearance</b> (below); and <b>Reference Trees</b> &mdash; the ranks the trees show
+      by default. Tick the ranks to show, a row per main rank (in bold) with the ranks around
+      it; <b>Main Ranks Only</b> keeps kingdom, phylum, class, order, family, genus and
+      species, and <b>Show All</b> brings back the rest. A change shows in the tree at once,
+      and the trees start with it each time PhotoLife opens.</li>
   <li><b>File &rarr; Switch Catalogue</b> and <b>File &rarr; Manage Catalogues&hellip;</b>
       move between your Local catalogue and any server catalogues (see
       <a href="#sharing">Local and server catalogues</a>).</li>
   <li><b>View &rarr; Theme</b> picks <b>Same as the System</b>, <b>Light</b> or <b>Dark</b>.
-      <b>View &rarr; Appearance&hellip;</b> has the rest, each shown as soon as you choose it:
+      <b>View &rarr; Appearance&hellip;</b> (the Appearance page of <b>Settings</b>) has the
+      rest, each shown as soon as you choose it:
       the theme, an <b>accent colour</b> (five, or your own &mdash; one that would be hard to
       read is darkened or lightened, and it says so), <b>Comfortable</b> or <b>Compact</b>
       spacing, the <b>text size</b> (90&ndash;125%) and the <b>photo background</b> behind a
       photo in the viewer and Compare (dark, the default; neutral grey, darkroom or light mat).
-      <b>Reset to Defaults</b> puts them all back.</li>
+      <b>Reset Appearance</b> puts them all back.</li>
   <li>The <b>Reference Trees panel</b> on the left is hidden in Review Unmatched,
       iNaturalist and Organise, which don't need it, so they have the whole width. Press
       <b>F9</b> (or <b>View &rarr; Reference Trees Panel</b>) to show or hide it; each
@@ -1856,6 +1871,7 @@ follows you from view to view. The main ones:</p>
   <tr><td><b>F5</b></td><td>Rescan Library</td></tr>
   <tr><td><b>F1</b></td><td>This help</td></tr>
   <tr><td><b>Ctrl+Q</b></td><td>Quit</td></tr>
+  <tr><td><b>Ctrl+,</b></td><td>Settings</td></tr>
   <tr><td><b>?</b></td><td>Keyboard Shortcuts</td></tr>
   <tr><td colspan="2"><i>In Review Unmatched (single keys while the queue has the keyboard):</i></td></tr>
   <tr><td><b>C</b> or <b>Ctrl+Enter</b></td><td>Confirm</td></tr>
