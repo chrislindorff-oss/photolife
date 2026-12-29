@@ -1661,13 +1661,12 @@ void MainWindow::buildHelpMenu(QMenu *helpMenu)
     about->setMenuRole(QAction::AboutRole);
 
     // Checks only run when asked for (Help > Check for Updates), so every
-    // outcome -- failures included -- gets a dialog, and each offers a way to
+    // outcome -- failures included -- gets a notice, and each offers a way to
     // the downloads.
     connect(&m_app.updateChecker(), &net::UpdateChecker::upToDate, this, [this](const QString &v) {
         QApplication::restoreOverrideCursor();
         statusBar()->clearMessage();
-        QMessageBox::information(this, tr("Check for Updates"),
-                                 tr("PhotoLife %1 is the latest version.").arg(v));
+        m_app.notices().ok(tr("PhotoLife %1 is the latest version.").arg(v), QStringLiteral("updates"));
     });
     connect(&m_app.updateChecker(), &net::UpdateChecker::updateAvailable, this,
             [this](const QString &latest, const QString &releaseUrl) {
@@ -1676,40 +1675,32 @@ void MainWindow::buildHelpMenu(QMenu *helpMenu)
                 QString version = latest;
                 if (version.startsWith(QLatin1Char('v')))
                     version.remove(0, 1);
-                QMessageBox box(QMessageBox::Information, tr("Update Available"),
-                                tr("PhotoLife %1 is available — you have %2.")
-                                    .arg(version, QString::fromLatin1(kAppVersion)),
-                                QMessageBox::NoButton, this);
-                box.setInformativeText(tr("Download the installer for your system from the PhotoLife "
-                                          "website, then run it: your catalogues and settings are "
-                                          "kept."));
-                QPushButton *download = box.addButton(tr("Go to Downloads"), QMessageBox::AcceptRole);
-                QPushButton *notes = releaseUrl.isEmpty()
-                                         ? nullptr
-                                         : box.addButton(tr("What's New"), QMessageBox::HelpRole);
-                box.addButton(QMessageBox::Close);
-                box.setDefaultButton(download);
-                box.exec();
-                if (box.clickedButton() == download)
+                Notice n;
+                n.key = QStringLiteral("updates");
+                n.timeoutMs = 0;   // stays until closed
+                n.text = tr("PhotoLife %1 is available — you have %2. Download the installer for your system "
+                            "and run it: your catalogues and settings are kept.")
+                             .arg(version, QString::fromLatin1(kAppVersion));
+                n.actions << NoticeAction{tr("Go to Downloads"), [] {
                     QDesktopServices::openUrl(QUrl(QString::fromLatin1(kDownloadPageUrl)));
-                else if (notes && box.clickedButton() == notes)
-                    QDesktopServices::openUrl(QUrl(releaseUrl));
+                }};
+                if (!releaseUrl.isEmpty())
+                    n.actions << NoticeAction{tr("What's New"), [releaseUrl] { QDesktopServices::openUrl(QUrl(releaseUrl)); }};
+                m_app.notices().post(n);
             });
     connect(&m_app.updateChecker(), &net::UpdateChecker::checkFailed, this,
             [this](const QString &err) {
                 QApplication::restoreOverrideCursor();
                 statusBar()->clearMessage();
-                QMessageBox box(QMessageBox::Warning, tr("Check for Updates"),
-                                tr("PhotoLife couldn't check for a newer version: %1.").arg(err),
-                                QMessageBox::NoButton, this);
-                box.setInformativeText(tr("You're on version %1. The latest version is always on "
-                                          "the PhotoLife website.")
-                                           .arg(QString::fromLatin1(kAppVersion)));
-                QPushButton *download = box.addButton(tr("Go to Downloads"), QMessageBox::AcceptRole);
-                box.addButton(QMessageBox::Close);
-                box.exec();
-                if (box.clickedButton() == download)
-                    QDesktopServices::openUrl(QUrl(QString::fromLatin1(kDownloadPageUrl)));
+                Notice n;
+                n.key = QStringLiteral("updates");
+                n.tone = QStringLiteral("error");
+                n.text = tr("PhotoLife couldn't check for a newer version: %1. You're on %2; the latest is "
+                            "always on the PhotoLife website.")
+                             .arg(err, QString::fromLatin1(kAppVersion));
+                n.actions = {{tr("Go to Downloads"),
+                              [] { QDesktopServices::openUrl(QUrl(QString::fromLatin1(kDownloadPageUrl))); }}};
+                m_app.notices().post(n);
             });
 }
 
@@ -4852,8 +4843,7 @@ QListView *MainWindow::makeCaptureGrid(QAbstractItemModel *model)
             const QRegularExpressionMatch m = number.match(text.trimmed());
             const qint64 observation = m.hasMatch() ? m.captured(1).toLongLong() : 0;
             if (!text.trimmed().isEmpty() && observation <= 0) {
-                QMessageBox::warning(this, tr("Mark as On iNaturalist"),
-                                     tr("\u201c%1\u201d isn't an observation number or link.").arg(text.trimmed()));
+                m_app.notices().warn(tr("\u201c%1\u201d isn't an observation number or link.").arg(text.trimmed()));
                 return;
             }
             inat::PresenceStore::markOnInat(m_app.database().connectionName(), ids, observation,
@@ -5098,9 +5088,8 @@ void MainWindow::matchReviewPhotosWithInat(const QList<qint64> &captureIds, cons
     const bool anyDated = std::any_of(targets.cbegin(), targets.cend(),
                                       [](const InatMatchTarget &t) { return t.date.isValid(); });
     if (!anyDated) {
-        QMessageBox::information(this, tr("Match with iNat Observation"),
-                                 tr("%n photo(s) have no date taken, so their iNaturalist observation "
-                                    "can't be looked for.", nullptr, int(targets.size())));
+        m_app.notices().muted(tr("%n photo(s) have no date taken, so their iNaturalist observation can't be "
+                                  "looked for.", nullptr, int(targets.size())));
         return;
     }
     // Confirming them here teaches PhotoLife each photo's name, as Confirm does.
@@ -5397,11 +5386,10 @@ int MainWindow::applyCoordinates(const QList<InatMatchTarget> &targets, double l
     }
     QApplication::restoreOverrideCursor();
     if (!failures.isEmpty())
-        QMessageBox::warning(this, title,
-                             tr("The location couldn't be written into %n file(s), so for those "
-                                "it's kept in PhotoLife's catalogue only:\n\n%1",
-                                nullptr, int(failures.size()))
-                                 .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("The location couldn't be written into %n file(s), so for those it's kept in "
+                                    "PhotoLife's catalogue only.",
+                                    nullptr, int(failures.size())),
+                                 title, failures, QString(), QStringLiteral("warn"));
     if (done > 0) {
         reloadLifeList();   // its Where column, once the place is known
         // The new spot's place name, from OpenStreetMap: only locations not
@@ -5598,9 +5586,8 @@ bool MainWindow::pasteLocation(const QList<int> &captureIds)
     const QString title = tr("Paste Location");
     const std::optional<QPointF> at = geo::parseLatLon(QApplication::clipboard()->text());
     if (!at) {
-        QMessageBox::information(this, title,
-                                 tr("There's no location to paste. Copy one from a photo (right-click → Copy "
-                                    "Location), or copy \"latitude, longitude\" from a map."));
+        notReady(tr("There's no location to paste. Copy one from a photo (right-click → Copy Location), or "
+                    "copy \"latitude, longitude\" from a map."));
         return false;
     }
     if (captureIds.isEmpty() || !ensureCanEdit())
@@ -5650,10 +5637,9 @@ QString MainWindow::renameCapturesFromInat(const QList<InatMatchTarget> &targets
             failures << QStringLiteral("%1: %2").arg(QFileInfo(t.path).completeBaseName(), r.error);
     }
     if (!failures.isEmpty())
-        QMessageBox::warning(this, tr("Match with iNat Observation"),
-                             tr("%n photo(s) couldn't be renamed and keep their names:\n\n%1", nullptr,
-                                int(failures.size()))
-                                 .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("%n photo(s) couldn't be renamed and keep their names.", nullptr,
+                                    int(failures.size())),
+                                 tr("Match with iNat Observation"), failures);
     if (renamedCount)
         *renamedCount = renamed;
     return renamed > 0 ? tr("Renamed %n photo(s) \u201c%1\u201d.", nullptr, renamed).arg(name) : QString();
@@ -5707,9 +5693,9 @@ void MainWindow::renameOnDrive(QListView *grid)
     if (!done.isEmpty())
         m_lastRename = done;
     if (!failures.isEmpty())
-        QMessageBox::warning(this, title,
-                             tr("These couldn't be renamed, and kept their names:\n\n%1")
-                                 .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("%n file(s) couldn't be renamed, and kept their names.", nullptr,
+                                    int(failures.size())),
+                                 title, failures);
     reloadAfterMatching();
     // So the folder's new name is read for its species, and watched.
     if (done.folderId > 0)
@@ -5747,9 +5733,8 @@ void MainWindow::undoLastRename()
     }
     QApplication::restoreOverrideCursor();
     if (!failures.isEmpty())
-        QMessageBox::warning(this, tr("Undo Last Rename on Drive"),
-                             tr("These couldn't be put back:\n\n%1")
-                                 .arg(failures.mid(0, 10).join(QLatin1Char('\n'))));
+        m_app.notices().problems(tr("%n file(s) couldn't be put back.", nullptr, int(failures.size())),
+                                 tr("Undo Last Rename on Drive"), failures);
     reloadAfterMatching();
     if (last.folderId > 0)
         requestScan();
@@ -5818,9 +5803,8 @@ void MainWindow::withTaxonKnown(qint64 taxonInatId, const QString &name, const Q
             return;   // gone while the request was out
         if (!out.ok()) {
             statusBar()->clearMessage();
-            QMessageBox::warning(this, title,
-                                 tr("Couldn't fetch %1 from iNaturalist, so the species wasn't set:\n%2")
-                                     .arg(name, out.error));
+            m_app.notices().error(tr("Couldn't fetch %1 from iNaturalist, so the species wasn't set: %2")
+                                      .arg(name, out.error));
             return;
         }
         taxonomy::TaxonomyStore &store = m_app.taxonomyStore();
@@ -5830,8 +5814,7 @@ void MainWindow::withTaxonKnown(qint64 taxonInatId, const QString &name, const Q
         }
         if (store.upsertTaxon(out.value.taxon) <= 0 || !store.taxonLocalId(taxonInatId)) {
             statusBar()->clearMessage();
-            QMessageBox::warning(this, title,
-                                 tr("Couldn't add %1 to the taxonomy, so the species wasn't set.").arg(name));
+            m_app.notices().error(tr("Couldn't add %1 to the taxonomy, so the species wasn't set.").arg(name));
             return;
         }
         then();
@@ -6476,10 +6459,9 @@ void MainWindow::buildCentralWidget()
     connect(m_importReady, &QPushButton::clicked, this, [this] {
         m_importReady->hide();
         if (!m_importFailures.isEmpty()) {
-            QMessageBox::warning(this, tr("Import from Card"),
-                                 tr("%n file(s) couldn't be copied, and are still only on the card:\n\n%1",
-                                    nullptr, int(m_importFailures.size()))
-                                     .arg(m_importFailures.mid(0, 12).join(QLatin1Char('\n'))));
+            m_app.notices().problems(tr("%n file(s) couldn't be copied, and are still only on the card.", nullptr,
+                                        int(m_importFailures.size())),
+                                     tr("Import from Card"), m_importFailures);
             m_importFailures.clear();
         }
         m_viewOrganiseAction->setChecked(true);
@@ -7732,8 +7714,7 @@ void MainWindow::downloadSelectedInatPhotos(const QList<inat::ImportItem> &items
         QStringLiteral("iNaturalist-%1")
             .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
     if (!QDir().mkpath(destFolder)) {
-        QMessageBox::warning(this, tr("Download Selected"),
-                             tr("Could not create %1.").arg(destFolder));
+        m_app.notices().error(tr("Couldn't make the folder %1.").arg(QDir::toNativeSeparators(destFolder)));
         return;
     }
 
@@ -7771,31 +7752,25 @@ void MainWindow::onInatImportFinished(bool ok, const QString &error, QList<inat:
 
     const QList<inat::FailedDownload> failures = m_inatImportService->failures();
     if (!cancelled && !notDownloaded.isEmpty()) {
-        QMessageBox box(QMessageBox::Warning, tr("Download from iNaturalist"),
-                        ok ? tr("%n photo(s) couldn't be downloaded, even after retrying.", nullptr,
-                                int(failures.size()))
-                           : tr("Downloading stopped: %1 photos in a row couldn't be downloaded, "
-                                "so the connection may be down.\n\nLast error: %2")
-                                 .arg(inat::InatImportService::kMaxConsecutiveFailures)
-                                 .arg(error),
-                        QMessageBox::Ok, this);
-        box.setInformativeText(
-            tr("%n photo(s) weren't downloaded. They're still selected on the Download My "
-               "Observations tab — click Download Selected… to try them again.",
-               nullptr, int(notDownloaded.size()))
-            + (saved.isEmpty() ? QString()
-                               : QStringLiteral("\n\n")
-                                     + tr("The %n photo(s) that did download are being added "
-                                          "to your library.",
-                                          nullptr, int(saved.size()))));
         QStringList details;
         for (const inat::FailedDownload &f : failures)
             details << QStringLiteral("%1 (photo %2): %3")
                            .arg(f.item.taxonName)
                            .arg(f.item.photoId)
                            .arg(f.error);
-        box.setDetailedText(details.join(QLatin1Char('\n')));
-        box.exec();
+        QString text = ok ? tr("%n photo(s) couldn't be downloaded, even after retrying.", nullptr,
+                               int(failures.size()))
+                          : tr("Downloading stopped: %1 photos in a row couldn't be downloaded, so the "
+                               "connection may be down (%2).")
+                                .arg(inat::InatImportService::kMaxConsecutiveFailures)
+                                .arg(error);
+        text += QLatin1Char(' ')
+                + tr("They're still selected on Download My Observations: Download Selected… tries them again.");
+        if (!saved.isEmpty())
+            text += QLatin1Char(' ')
+                    + tr("The %n that did download are being added to your library.", nullptr, int(saved.size()));
+        m_app.notices().problems(text, tr("Download from iNaturalist"), details, QString(),
+                                 ok ? QStringLiteral("warn") : QStringLiteral("error"));
     }
 
     if (saved.isEmpty()) {
@@ -7999,15 +7974,14 @@ void MainWindow::suggestNames(const QList<qint64> &captureIds)
         return;
     const QString token = m_app.settings().inatApiToken();
     if (!InatTokenGetter::isUsable(token)) {
-        QMessageBox box(QMessageBox::Information, tr("Suggest Names"),
-                        token.isEmpty() ? tr("Suggesting names needs your iNaturalist token. Get one — it lasts a day.")
-                                        : tr("Your iNaturalist token has expired. Get a fresh one, then Suggest "
-                                             "Names again."),
-                        QMessageBox::Cancel, this);
-        QPushButton *get = box.addButton(tr("Get Token…"), QMessageBox::AcceptRole);
-        box.exec();
-        if (box.clickedButton() == get)
-            InatTokenGetter::start(m_app);
+        Notice n;
+        n.tone = QStringLiteral("muted");
+        n.key = QStringLiteral("inat-token");
+        n.timeoutMs = 0;
+        n.text = token.isEmpty() ? tr("Suggest Names needs your iNaturalist token. Get one — it lasts a day.")
+                                 : tr("Your iNaturalist token has expired. Get a fresh one, then Suggest Names again.");
+        n.actions = {{tr("Get Token…"), [this] { InatTokenGetter::start(m_app); }}};
+        m_app.notices().post(n);
         return;
     }
     m_app.inat().setAccessToken(token);
@@ -8031,15 +8005,14 @@ void MainWindow::suggestNames(const QList<qint64> &captureIds)
             if (r.failed > 0)
                 text += QLatin1Char(' ') + tr("%n run(s) couldn't be identified: %1", nullptr, r.failed).arg(r.error);
             if (r.status == 401) {
-                QMessageBox box(QMessageBox::Information, tr("Suggest Names"),
-                                text + QStringLiteral("\n\n")
-                                    + tr("iNaturalist didn't accept the token — it has probably expired. Get a "
-                                         "fresh one, then Suggest Names again for the rest."),
-                                QMessageBox::Close, this);
-                QPushButton *get = box.addButton(tr("Get Token…"), QMessageBox::AcceptRole);
-                box.exec();
-                if (box.clickedButton() == get)
-                    InatTokenGetter::start(m_app);
+                Notice n;
+                n.tone = QStringLiteral("warn");
+                n.key = QStringLiteral("inat-token");
+                n.text = text + QLatin1Char(' ')
+                         + tr("iNaturalist didn't accept the token — it has probably expired. Get a fresh one, "
+                              "then Suggest Names again for the rest.");
+                n.actions = {{tr("Get Token…"), [this] { InatTokenGetter::start(m_app); }}};
+                m_app.notices().post(n);
                 return;
             }
             if (r.status == 403 || r.status == 429)
@@ -8728,11 +8701,13 @@ void MainWindow::showSecretsNotice()
     if (!store || settings.keychainNoteShown() || !settings.secretsInFile() || store->available())
         return;
     settings.setKeychainNoteShown(true);
-    QMessageBox::information(
-        this, tr("System Keychain"),
-        tr("PhotoLife couldn't reach the system keychain, so your passwords and tokens stay in its settings file, "
-           "which only you can read.\n\nOnce a keychain is available (GNOME Keyring or KWallet, unlocked), "
-           "they're moved into it the next time PhotoLife starts."));
+    Notice n;
+    n.tone = QStringLiteral("muted");
+    n.timeoutMs = 0;   // said once: it stays until closed
+    n.text = tr("PhotoLife couldn't reach the system keychain, so your passwords and tokens stay in its settings "
+                "file, which only you can read. Once a keychain is available (GNOME Keyring or KWallet, "
+                "unlocked), they're moved into it the next time PhotoLife starts.");
+    m_app.notices().post(n);
 }
 
 void MainWindow::checkSecretsAtStart()
@@ -8747,10 +8722,13 @@ void MainWindow::checkSecretsAtStart()
     SecretStore *store = m_app.secretStore();
     if (store && !store->available() && settings.secretsInFile() && !settings.keychainNoteShown()) {
         settings.setKeychainNoteShown(true);
-        QMessageBox::information(this, tr("Passwords"),
-                                 tr("PhotoLife couldn't reach the system keychain, so your passwords and tokens "
-                                    "stay in its settings file, which only you can read. They'll move to the "
-                                    "keychain by themselves once it's available."));
+        Notice n;
+        n.tone = QStringLiteral("muted");
+        n.timeoutMs = 0;   // said once: it stays until closed
+        n.text = tr("PhotoLife couldn't reach the system keychain, so your passwords and tokens stay in its "
+                    "settings file, which only you can read. They'll move to the keychain by themselves once "
+                    "it's available.");
+        m_app.notices().post(n);
     }
     // A server catalogue whose password isn't on this computer (a settings
     // file copied from another): ask for it now, before anything connects.
@@ -8779,8 +8757,7 @@ void MainWindow::editServerSettings()
     const Settings::CatalogueProfile after = dialog.profile();
     if (settings.syncEditing()
         && (after.pg.pgHost != before.pg.pgHost || after.pg.pgDbName != before.pg.pgDbName)) {
-        QMessageBox::warning(this, tr("Server Settings"),
-                             tr("Finish Editing before pointing this catalogue at another server."));
+        m_app.notices().warn(tr("Finish Editing before pointing this catalogue at another server."));
         return;
     }
     settings.saveServerProfile(after);
@@ -9271,10 +9248,8 @@ void MainWindow::onSyncFinished(const sync::SyncService::Outcome &o)
     if (!o.ok) {
         if (o.op == Op::FinishEditing && !m_switchAfterSync.isEmpty()) {
             m_switchAfterSync.clear();
-            QMessageBox::warning(this, tr("Switch Catalogue"),
-                                 tr("Your changes couldn't be sent, so you're still in this "
-                                    "catalogue:\n\n%1")
-                                     .arg(o.error));
+            m_app.notices().error(tr("Your changes couldn't be sent, so you're still in this catalogue: %1")
+                                      .arg(o.error));
             updateSyncStatus();
             return;
         }
@@ -9293,7 +9268,7 @@ void MainWindow::onSyncFinished(const sync::SyncService::Outcome &o)
                    && o.state->isLocked() && !o.state->heldBy(me)) {
             offerBreakLock();
         } else if (userInitiated) {
-            QMessageBox::warning(this, syncOpTitle(o.op), o.error);
+            m_app.notices().error(tr("%1: %2").arg(syncOpTitle(o.op), o.error), QStringLiteral("sync"));
         } else if (o.op != Op::Changes) {
             qInfo().noquote() << "Shared catalogue check failed:" << o.error;
         }
@@ -9308,11 +9283,10 @@ void MainWindow::onSyncFinished(const sync::SyncService::Outcome &o)
         && o.op != Op::DiscardAndRelease) {
         settings.setSyncEditing(false);
         applyEditability();
-        QMessageBox::warning(
-            this, tr("Editing Taken Over"),
-            tr("%1 has taken over editing the shared catalogue, so this computer is read-only "
-               "now. Changes you hadn't sent can't be sent any more; use Get Latest to update.")
-                .arg(o.state->isLocked() ? o.state->lockedBy : tr("Someone")));
+        m_app.notices().warn(tr("%1 has taken over editing the shared catalogue, so this computer is read-only "
+                                 "now. Changes you hadn't sent can't be sent any more; use Get Latest to update.")
+                                  .arg(o.state->isLocked() ? o.state->lockedBy : tr("Someone")),
+                             QStringLiteral("sync"));
     }
 
     switch (o.op) {
@@ -9376,13 +9350,11 @@ void MainWindow::onSyncFinished(const sync::SyncService::Outcome &o)
             message += QLatin1Char(' ') + tr("Others can edit now.");
         statusBar()->showMessage(message, 8000);
         if (o.outsideRoot > 0)
-            QMessageBox::warning(
-                this, tr("Photos Outside Your Library"),
-                tr("%n photo location(s) are outside your photo library folder (%1), so "
-                   "collaborators won't be able to open those photos. Move them into the "
-                   "library, or change the library folder in Server Settings.",
-                   nullptr, o.outsideRoot)
-                    .arg(QDir::toNativeSeparators(settings.libraryRoot())));
+            m_app.notices().warn(tr("%n photo location(s) are outside your photo library folder (%1), so "
+                                     "collaborators won't be able to open those photos. Move them into the "
+                                     "library, or change the library folder in Server Settings.",
+                                     nullptr, o.outsideRoot)
+                                      .arg(QDir::toNativeSeparators(settings.libraryRoot())));
         if (m_closeAfterSync) {
             m_closeAfterSync = false;
             m_closeConfirmed = true;
@@ -9402,20 +9374,22 @@ void MainWindow::onSyncFinished(const sync::SyncService::Outcome &o)
         break;
     case Op::TestConnection: {
         const auto &t = *o.test;
-        QMessageBox::information(
-            this, tr("Test Connection"),
-            tr("Connected to %1.\n\nConnecting took %2 ms; a round trip takes %3 ms.\n\n"
-               "Server: %4\nCatalogue version %5, schema %6.\nEdit lock: %7.")
-                .arg(v.server)
-                .arg(t.connectMs)
-                .arg(QString::number(t.roundTripMs, 'f', 0))
-                .arg(t.serverVersion.section(QLatin1Char(','), 0, 0))
-                .arg(o.state->version)
-                .arg(o.state->schemaVersion)
-                .arg(o.state->isLocked() ? tr("%1 on %2 since %3")
-                                               .arg(o.state->lockedBy, o.state->lockedMachine,
-                                                    describeLockTime(o.state->lockedAt))
-                                         : tr("free")));
+        Notice n;
+        n.key = QStringLiteral("test-connection");
+        n.timeoutMs = 15000;
+        n.text = tr("Connected to %1: connecting took %2 ms, a round trip %3 ms.")
+                     .arg(v.server)
+                     .arg(t.connectMs)
+                     .arg(QString::number(t.roundTripMs, 'f', 0));
+        n.detailsTitle = tr("Test Connection");
+        n.details = {tr("Server: %1").arg(t.serverVersion.section(QLatin1Char(','), 0, 0)),
+                     tr("Catalogue version %1, schema %2").arg(o.state->version).arg(o.state->schemaVersion),
+                     tr("Edit lock: %1")
+                         .arg(o.state->isLocked() ? tr("%1 on %2 since %3")
+                                                        .arg(o.state->lockedBy, o.state->lockedMachine,
+                                                             describeLockTime(o.state->lockedAt))
+                                                  : tr("free"))};
+        m_app.notices().post(n);
         break;
     }
     case Op::Discard:
@@ -9647,9 +9621,9 @@ void MainWindow::onPhotoSyncFinished(const libsync::PhotoSyncService::Outcome &o
     };
     if (o.mode == Mode::Fetch) {
         if (o.result && !o.result->failures.isEmpty())
-            QMessageBox::warning(this, tr("Download Photos"),
-                                 tr("Some photos couldn't be downloaded:\n\n%1")
-                                     .arg(o.result->failures.mid(0, 8).join(QLatin1Char('\n'))));
+            m_app.notices().problems(tr("%n photo(s) couldn't be downloaded.", nullptr,
+                                        int(o.result->failures.size())),
+                                     tr("Download Photos"), o.result->failures);
         updatePhotoStatus();
         if (const auto then = std::exchange(m_afterFetch, {}))
             then();
@@ -9659,8 +9633,7 @@ void MainWindow::onPhotoSyncFinished(const libsync::PhotoSyncService::Outcome &o
     if (o.mode == Mode::Check && std::exchange(m_removalReview, false)) {
         updatePhotoStatus();
         if (!o.ok || !o.plan) {
-            QMessageBox::warning(this, tr("Remove Deleted Photos Online"),
-                                 tr("Couldn't check the photo storage: %1").arg(o.error));
+            m_app.notices().error(tr("Couldn't check the photo storage: %1").arg(o.error));
         } else if (offerOnlineRemoval(*o.plan, true)) {
             return;
         }
@@ -9679,8 +9652,7 @@ void MainWindow::onPhotoSyncFinished(const libsync::PhotoSyncService::Outcome &o
     if (o.mode == Mode::Check && std::exchange(m_selectionFollowUp, false)) {
         updatePhotoStatus();
         if (!o.ok || !o.plan) {
-            QMessageBox::warning(this, tr("Photos on This Computer"),
-                                 tr("Couldn't check the photo storage: %1").arg(o.error));
+            m_app.notices().error(tr("Couldn't check the photo storage: %1").arg(o.error));
             resumeSend();
             return;
         }
@@ -9727,8 +9699,7 @@ void MainWindow::onPhotoSyncFinished(const libsync::PhotoSyncService::Outcome &o
             proceed = false;
         } else if (o.mode == Mode::RemoveOnline) {
             if (!o.ok || v.photosFailed > 0)   // the photos are up: only the removal fell short
-                QMessageBox::warning(this, tr("Remove Photos Online"),
-                                     detail.isEmpty() ? error : detail + QStringLiteral("\n\n") + error);
+                m_app.notices().error(detail.isEmpty() ? error : detail + QLatin1Char(' ') + error, QStringLiteral("photo-sync"));
         } else if (!o.ok || v.photosFailed > 0) {
             proceed = QMessageBox::question(
                           this, syncOpTitle(op),
@@ -9747,7 +9718,7 @@ void MainWindow::onPhotoSyncFinished(const libsync::PhotoSyncService::Outcome &o
         }
     } else if (userInitiated) {
         if (!o.ok || v.photosFailed > 0)
-            QMessageBox::warning(this, tr("Sync Photos"), detail.isEmpty() ? error : detail + QStringLiteral("\n\n") + error);
+            m_app.notices().error(detail.isEmpty() ? error : detail + QLatin1Char(' ') + error, QStringLiteral("photo-sync"));
         else
             statusBar()->showMessage(detail, 10000);
     }
@@ -9803,8 +9774,7 @@ void MainWindow::choosePhotosOnComputer()
     if (!profile.syncsPhotos())
         return;
     if (m_app.photoSync().isRunning()) {
-        QMessageBox::information(this, tr("Photos on This Computer"),
-                                 tr("Wait for the photo sync under way to finish first."));
+        notReady(tr("Photos on This Computer waits for the photo sync under way to finish."));
         return;
     }
     PhotosOnComputerDialog dialog(
@@ -9825,9 +9795,7 @@ void MainWindow::choosePhotosOnComputer()
 void MainWindow::reviewDeletedPhotos()
 {
     if (m_app.photoSync().isRunning()) {
-        QMessageBox::information(this, tr("Remove Deleted Photos Online"),
-                                 tr("The photos are syncing at the moment — try again when "
-                                    "that's finished."));
+        notReady(tr("Remove Deleted Photos Online waits for the photo sync under way to finish."));
         return;
     }
     m_removalReview = true;
@@ -9843,9 +9811,8 @@ bool MainWindow::offerOnlineRemoval(const libsync::LibraryPlan &plan, bool revie
     const QString title = tr("Remove Deleted Photos Online");
     if (entries.isEmpty()) {
         if (review)
-            QMessageBox::information(this, title,
-                                     tr("None of the photos deleted from the library folder here "
-                                        "are still in the photo storage."));
+            m_app.notices().ok(tr("None of the photos deleted from the library folder here are still in the "
+                                    "photo storage."));
         return false;
     }
     QStringList rels;
@@ -9934,9 +9901,7 @@ void MainWindow::fetchPhotos(const QStringList &paths, std::function<void()> the
         return;
     }
     if (photos.isRunning()) {
-        QMessageBox::information(this, tr("Download Photos"),
-                                 tr("The photos are syncing at the moment — try again when "
-                                    "that's finished."));
+        notReady(tr("Download Photos waits for the photo sync under way to finish."));
         return;
     }
     m_afterFetch = std::move(then);
@@ -10213,12 +10178,11 @@ void MainWindow::discardChanges()
         m_app.database().connectionName(),
         sync::SyncService::basePath(m_app.settings().databasePath()), &error);
     if (!summary) {
-        QMessageBox::warning(this, tr("Discard My Changes"), error);
+        m_app.notices().error(tr("Couldn't look at your changes: %1").arg(error));
         return;
     }
     if (summary->isEmpty()) {
-        QMessageBox::information(this, tr("Discard My Changes"),
-                                 tr("There's nothing to discard: this computer matches the last sync."));
+        m_app.notices().muted(tr("There's nothing to discard: this computer matches the last sync."));
         return;
     }
     QMessageBox box(QMessageBox::Warning, tr("Discard My Changes"),
@@ -10248,7 +10212,7 @@ void MainWindow::restoreBackup()
     auto &service = m_app.syncService();
     const QStringList backups = service.backups();
     if (backups.isEmpty()) {
-        QMessageBox::information(this, tr("Restore a Backup"), tr("There are no backups yet."));
+        m_app.notices().muted(tr("There are no catalogue backups to restore yet."));
         return;
     }
     QStringList labels;

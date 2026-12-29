@@ -6,6 +6,7 @@
 
 #include "app/Application.h"
 #include "net/HttpClient.h"
+#include "net/UpdateChecker.h"
 #include "ui/MainWindow.h"
 
 #include <QAction>
@@ -103,6 +104,18 @@ private slots:
         QVERIFY(m_app->notices().last().text.contains(QStringLiteral("backed up in")));
         QVERIFY(!m_app->notices().last().actions.isEmpty());
         QCOMPARE(m_app->notices().last().actions.last().label, QStringLiteral("Change…"));
+
+        // Check for Updates: every outcome is a notice, each with the way to the downloads.
+        emit m_app->updateChecker().upToDate(QStringLiteral("0.2.4"));
+        QVERIFY(m_app->notices().last().text.contains(QStringLiteral("is the latest version")));
+        emit m_app->updateChecker().updateAvailable(QStringLiteral("v9.0.0"), QStringLiteral("https://example.invalid/notes"));
+        QVERIFY(m_app->notices().last().text.startsWith(QStringLiteral("PhotoLife 9.0.0 is available")));
+        QCOMPARE(m_app->notices().last().effectiveTimeout(), 0);   // stays
+        QCOMPARE(m_app->notices().last().actions.size(), 2);
+        QCOMPARE(m_app->notices().last().actions.first().label, QStringLiteral("Go to Downloads"));
+        emit m_app->updateChecker().checkFailed(QStringLiteral("no connection"));
+        QCOMPARE(m_app->notices().last().tone, QStringLiteral("error"));
+        QVERIFY(m_app->notices().last().text.contains(QStringLiteral("no connection")));
 
         QCoreApplication::processEvents();
         watch.stop();
