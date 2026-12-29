@@ -233,3 +233,49 @@ QCheckBox[chip="true"]:checked {
 QCheckBox[chip="true"]:hover {
     border: 1px solid @accent@;
 }
+
+/* ---------- The Server window (ServerWindow) ---------- */
+
+QLabel#serverChip {
+    border: 1px solid @borderSubtle@;
+    border-radius: 10px;
+    padding: 1px 9px;
+    color: @textMuted@;
+}
+
+QLabel#serverChip[tone="ok"] { color: @statusOk@; border-color: @statusOk@; }
+QLabel#serverChip[tone="warn"] { color: @statusWarn@; border-color: @statusWarn@; }
+QLabel#serverChip[tone="accent"] { color: @accent@; border-color: @accent@; }
+
+QFrame#serverCard {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radiusSmall@px;
+}
+
+QLabel#serverCardTitle {
+    color: @textMuted@;
+    font-weight: 600;
+}
+
+QLabel#serverCardValue {
+    color: @textPrimary@;
+}
+
+/* Opening a shared catalogue (CatalogueConnectDialog). */
+QFrame#connectCard {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radiusSmall@px;
+}
+
+QProgressBar#connectBusy {
+    border: none;
+    border-radius: 3px;
+    background: @borderSubtle@;
+}
+
+QProgressBar#connectBusy::chunk {
+    border-radius: 3px;
+    background: @accent@;
+}

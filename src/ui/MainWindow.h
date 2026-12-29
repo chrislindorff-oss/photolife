@@ -58,7 +58,6 @@ class StatisticsPage;
 class PlacePicker;
 class TargetsPage;
 
-class ActivityLogDialog;
 class NavRail;
 class SettingsDialog;
 class CataloguesPage;
@@ -71,8 +70,7 @@ class TabHeader;
 class TreePanelHeader;
 class TreeFilterBar;
 class CoverageFooter;
-class ReviewChangesDialog;
-class ServerStatusDialog;
+class ServerWindow;
 
 class Application;
 class PostgresConnectionMonitor;
@@ -347,6 +345,7 @@ private:
     void showServerStatus();
     void showReviewChanges();
     void showActivityLog();
+    void showServerWindow(int tab);
     void discardChanges();
     void restoreBackup();
     void testConnection();
@@ -695,13 +694,11 @@ private:
     QMenu *m_serverMenu = nullptr;
     ServerBar *m_serverBar = nullptr;
     ServerView m_serverView;
-    QPointer<ServerStatusDialog> m_statusDialog;
+    QPointer<ServerWindow> m_serverWindow;           // Server > Status / Changes / Activity
     QPointer<SettingsDialog> m_settingsDialog;       // File > Settings, while open
     QPointer<CataloguesPage> m_cataloguesPage;       // its Catalogues page
     QPointer<LearnedNamesPage> m_learnedNamesPage;   // its Learned Names page
     QPointer<KeysDialog> m_keysDialog;               // Help > Keyboard Shortcuts, while open
-    QPointer<ReviewChangesDialog> m_reviewDialog;
-    QPointer<ActivityLogDialog> m_activityDialog;
     QTimer *m_changesTimer = nullptr;
     std::optional<sync::SyncService::Op> m_runningOp;
     std::optional<sync::SyncService::Op> m_queuedOp;   // asked for while counting changes

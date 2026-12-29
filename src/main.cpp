@@ -460,6 +460,7 @@ int main(int argc, char *argv[])
         const pl::CatalogueDescriptor descriptor = pl::Settings().catalogueDescriptor();
         if (descriptor.backend == pl::CatalogueDescriptor::Backend::Postgres) {
             connecting = std::make_unique<pl::CatalogueConnectDialog>();
+            connecting->setCatalogueName(pl::Settings().activeProfile().name);
             const StartupCatalogueChoice choice = resolveStartupCatalogue(descriptor, *connecting);
             if (choice.quit)
                 return 0;

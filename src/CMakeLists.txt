@@ -196,7 +196,6 @@ qt_add_library(photolife_core STATIC
     ui/GeotagDialog.h       ui/GeotagDialog.cpp
     ui/GpxGeotagDialog.h    ui/GpxGeotagDialog.cpp
     ui/NewProjectDialog.h   ui/NewProjectDialog.cpp
-    ui/PhotosOnComputerDialog.h ui/PhotosOnComputerDialog.cpp
     ui/ReferencePhotoDelegate.h ui/ReferencePhotoDelegate.cpp
     ui/ReferencePhotoDialog.h ui/ReferencePhotoDialog.cpp
     ui/ReviewPane.h         ui/ReviewPane.cpp
@@ -227,7 +226,7 @@ qt_add_library(photolife_core STATIC
     ui/InatAccountChip.h ui/InatAccountChip.cpp
     ui/OrganiseStepper.h ui/OrganiseStepper.cpp
     ui/ServerBar.h          ui/ServerBar.cpp
-    ui/ServerDialogs.h      ui/ServerDialogs.cpp
+    ui/ServerWindow.h       ui/ServerWindow.cpp
     ui/StatisticsPage.h     ui/StatisticsPage.cpp
     ui/PlacePicker.h        ui/PlacePicker.cpp
     ui/TripsDialog.h        ui/TripsDialog.cpp

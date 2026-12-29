@@ -71,7 +71,6 @@
 #include "ui/DuplicatesDialog.h"
 #include "ui/PhotoOfTheDayDialog.h"
 #include <QPointer>
-#include "ui/PhotosOnComputerDialog.h"
 #include "ui/CoveragePanel.h"
 #include "ui/ExportDialog.h"
 #include "ui/ExportResultDialog.h"
@@ -124,7 +123,7 @@
 #include "geo/SavedPlaces.h"
 #include "inat/RunSuggester.h"
 #include "ui/InatTokenGetter.h"
-#include "ui/ServerDialogs.h"
+#include "ui/ServerWindow.h"
 #include "ui/StatisticsPage.h"
 #include "ui/PlacePicker.h"
 #include "ui/TripsDialog.h"
@@ -2909,6 +2908,13 @@ void MainWindow::showSettings(int page)
         m_cataloguesPage->setCataloguesShown(m_advancedFeatures || m_app.settings().syncEnabled());
         m_settingsDialog->addPage(SettingsDialog::Page::Catalogues, tr("Catalogues"), m_cataloguesPage);
         connect(m_cataloguesPage, &CataloguesPage::activeServerEdited, this, &MainWindow::applyServerSettings);
+        connect(m_cataloguesPage, &CataloguesPage::photosHereChanged, this, [this] {
+            m_app.configureSync();
+            updatePhotoStatus();
+            // See what that means: photos to fetch, and copies here that can go.
+            m_selectionFollowUp = true;
+            runPhotoSync(libsync::PhotoSyncService::Mode::Check, true);
+        });
         connect(m_cataloguesPage, &CataloguesPage::openRequested, this, [this](const QString &id) {
             m_settingsDialog->close();
             // After the window has closed.
@@ -3573,6 +3579,7 @@ bool MainWindow::ensureCatalogueReachable()
     // block the GUI thread for however long that takes and can look exactly
     // like a hang to the OS.
     CatalogueConnectDialog dialog(this);
+    dialog.setCatalogueName(m_app.settings().activeProfile().name);
     dialog.hideUseLocalButton();
     dialog.setStatus(tr("Waking up the shared catalogue…"));
     dialog.show();
@@ -9273,8 +9280,8 @@ void MainWindow::onSyncFinished(const sync::SyncService::Outcome &o)
         break;
     }
     case Op::Changes:
-        if (m_reviewDialog)
-            m_reviewDialog->setSummary(v.changes, settings.syncEditing());
+        if (m_serverWindow)
+            m_serverWindow->setSummary(v.changes, settings.syncEditing());
         break;
     case Op::TestConnection: {
         const auto &t = *o.test;
@@ -9658,8 +9665,8 @@ void MainWindow::updatePhotoStatus()
         m_photoStatusLabel->setText(ServerBar::photosText(v));
         m_photoStatusLabel->setVisible(v.photosEnabled);
     }
-    if (m_statusDialog)
-        m_statusDialog->setView(v);
+    if (m_serverWindow)
+        m_serverWindow->setView(v);
 }
 
 void MainWindow::stopPhotoSync()
@@ -9671,29 +9678,14 @@ void MainWindow::stopPhotoSync()
     updatePhotoStatus();
 }
 
+// Server > Photos on This Computer: a group on Settings > Catalogues.
 void MainWindow::choosePhotosOnComputer()
 {
-    auto &settings = m_app.settings();
-    Settings::CatalogueProfile profile = settings.activeProfile();
-    if (!profile.syncsPhotos())
+    if (!m_app.settings().activeProfile().syncsPhotos())
         return;
-    if (m_app.photoSync().isRunning()) {
-        notReady(tr("Photos on This Computer waits for the photo sync under way to finish."));
-        return;
-    }
-    PhotosOnComputerDialog dialog(
-        libsync::PhotoSelection::treeStats(m_app.database().connectionName()),
-        profile.photosAllTrees, profile.photoTrees, this);
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-    profile.photosAllTrees = dialog.allTrees();
-    profile.photoTrees = dialog.tickedTrees();
-    settings.saveServerProfile(profile);
-    m_app.configureSync();
-    updatePhotoStatus();
-    // See what that means: photos to fetch, and copies here that can go.
-    m_selectionFollowUp = true;
-    runPhotoSync(libsync::PhotoSyncService::Mode::Check, true);
+    showSettings(int(SettingsDialog::Page::Catalogues));
+    if (m_settingsDialog && m_cataloguesPage)
+        m_settingsDialog->reveal(m_cataloguesPage->photosHere());
 }
 
 void MainWindow::reviewDeletedPhotos()
@@ -9985,8 +9977,8 @@ void MainWindow::updateSyncStatus()
     v.libraryRoot = m_app.settings().libraryRoot();
     m_serverBar->setView(v);
     updateCatalogueTile();
-    if (m_statusDialog)
-        m_statusDialog->setView(v);
+    if (m_serverWindow)
+        m_serverWindow->setView(v);
 
     const bool idle = !v.running;
     m_startEditingAction->setEnabled(idle && !v.editing && !v.offline);
@@ -10008,71 +10000,58 @@ void MainWindow::updateSyncStatus()
 
 void MainWindow::showServerStatus()
 {
-    if (!m_statusDialog) {
-        m_statusDialog = new ServerStatusDialog(this);
-        m_statusDialog->setAttribute(Qt::WA_DeleteOnClose);
-        connect(m_statusDialog, &ServerStatusDialog::startEditingRequested, this, [this] { startEditing(); });
-        connect(m_statusDialog, &ServerStatusDialog::getLatestRequested, this,
-                [this] { runSync(Op::Check, true); });
-        connect(m_statusDialog, &ServerStatusDialog::syncRequested, this, &MainWindow::syncNow);
-        connect(m_statusDialog, &ServerStatusDialog::finishEditingRequested, this, &MainWindow::finishEditing);
-        connect(m_statusDialog, &ServerStatusDialog::reviewChangesRequested, this,
-                &MainWindow::showReviewChanges);
-        connect(m_statusDialog, &ServerStatusDialog::testConnectionRequested, this,
-                &MainWindow::testConnection);
-        connect(m_statusDialog, &ServerStatusDialog::activityLogRequested, this,
-                &MainWindow::showActivityLog);
-        connect(m_statusDialog, &ServerStatusDialog::restoreBackupRequested, this,
-                &MainWindow::restoreBackup);
-        connect(m_statusDialog, &ServerStatusDialog::syncPhotosRequested, this, [this] {
+    showServerWindow(int(ServerWindow::Tab::Status));
+}
+
+void MainWindow::showReviewChanges()
+{
+    showServerWindow(int(ServerWindow::Tab::Changes));
+}
+
+void MainWindow::showActivityLog()
+{
+    showServerWindow(int(ServerWindow::Tab::Activity));
+}
+
+// Server > Server Status, Review Changes and Activity Log: one window, opened
+// at the matching tab.
+void MainWindow::showServerWindow(int tab)
+{
+    if (!m_serverWindow) {
+        m_serverWindow = new ServerWindow(
+            QDir(QFileInfo(m_app.settings().databasePath()).absolutePath()).filePath(QStringLiteral("sync-activity.log")),
+            this);
+        m_serverWindow->setAttribute(Qt::WA_DeleteOnClose);
+        connect(m_serverWindow, &ServerWindow::startEditingRequested, this, [this] { startEditing(); });
+        connect(m_serverWindow, &ServerWindow::getLatestRequested, this, [this] { runSync(Op::Check, true); });
+        connect(m_serverWindow, &ServerWindow::syncRequested, this, &MainWindow::syncNow);
+        connect(m_serverWindow, &ServerWindow::finishEditingRequested, this, &MainWindow::finishEditing);
+        connect(m_serverWindow, &ServerWindow::testConnectionRequested, this, &MainWindow::testConnection);
+        connect(m_serverWindow, &ServerWindow::restoreBackupRequested, this, &MainWindow::restoreBackup);
+        connect(m_serverWindow, &ServerWindow::syncPhotosRequested, this, [this] {
             if (m_app.photoSync().isRunning())
                 stopPhotoSync();
             else
                 runPhotoSync(libsync::PhotoSyncService::Mode::Both, true);
         });
-    }
-    m_statusDialog->setView(m_serverView);
-    m_statusDialog->show();
-    m_statusDialog->raise();
-    m_statusDialog->activateWindow();
-    runSync(Op::Check, false);   // freshen it up
-}
-
-void MainWindow::showReviewChanges()
-{
-    if (!m_reviewDialog) {
-        m_reviewDialog = new ReviewChangesDialog(this);
-        m_reviewDialog->setAttribute(Qt::WA_DeleteOnClose);
-        connect(m_reviewDialog, &ReviewChangesDialog::refreshRequested, this,
-                [this] { runSync(Op::Changes, false); });
-        connect(m_reviewDialog, &ReviewChangesDialog::syncRequested, this, [this] {
-            if (m_reviewDialog)
-                m_reviewDialog->close();
+        connect(m_serverWindow, &ServerWindow::changesRequested, this, [this] {
+            m_serverWindow->setSummary(std::nullopt, m_app.settings().syncEditing());
+            runSync(Op::Changes, false);
+        });
+        connect(m_serverWindow, &ServerWindow::sendChangesRequested, this, [this] {
+            if (m_serverWindow)
+                m_serverWindow->showTab(ServerWindow::Tab::Status);
             runSync(Op::Push, true);   // they've just reviewed: no second confirmation
         });
-        connect(m_reviewDialog, &ReviewChangesDialog::discardRequested, this,
-                &MainWindow::discardChanges);
+        connect(m_serverWindow, &ServerWindow::discardRequested, this, &MainWindow::discardChanges);
+        m_serverWindow->setView(m_serverView);
     }
-    m_reviewDialog->setSummary(std::nullopt, m_app.settings().syncEditing());
-    m_reviewDialog->show();
-    m_reviewDialog->raise();
-    m_reviewDialog->activateWindow();
-    runSync(Op::Changes, false);
-}
-
-void MainWindow::showActivityLog()
-{
-    if (!m_activityDialog) {
-        m_activityDialog = new ActivityLogDialog(
-            QDir(QFileInfo(m_app.settings().databasePath()).absolutePath())
-                .filePath(QStringLiteral("sync-activity.log")),
-            this);
-        m_activityDialog->setAttribute(Qt::WA_DeleteOnClose);
-    }
-    m_activityDialog->reload();
-    m_activityDialog->show();
-    m_activityDialog->raise();
-    m_activityDialog->activateWindow();
+    m_serverWindow->showTab(ServerWindow::Tab(tab));
+    m_serverWindow->show();
+    m_serverWindow->raise();
+    m_serverWindow->activateWindow();
+    if (ServerWindow::Tab(tab) == ServerWindow::Tab::Status)
+        runSync(Op::Check, false);   // freshen it up
 }
 
 void MainWindow::discardChanges()
@@ -10103,8 +10082,8 @@ void MainWindow::discardChanges()
     bool releaseTicked = false;
     if (!ConfirmDialog::ask(this, c, &releaseTicked))
         return;
-    if (m_reviewDialog)
-        m_reviewDialog->close();
+    if (m_serverWindow)
+        m_serverWindow->close();
     runSync(releaseTicked ? Op::DiscardAndRelease : Op::Discard, true);
 }
 

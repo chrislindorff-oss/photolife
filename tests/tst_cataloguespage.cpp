@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -111,6 +112,12 @@ private slots:
         QVERIFY(message->isVisibleTo(&page));
         QVERIFY(message->text().contains(QStringLiteral("Removed \u201cNature Club\u201d")));
         QCOMPARE(message->property("tone").toString(), QStringLiteral("ok"));
+        if (const QString out = qEnvironmentVariable("SHOT_OUT"); !out.isEmpty()) {
+            page.resize(640, 760);
+            page.show();
+            QTest::qWait(30);
+            page.grab().save(QDir(out).filePath(QStringLiteral("photoshere.png")));
+        }
     }
 
     void storageRows()
@@ -143,6 +150,71 @@ private slots:
         auto *message = storage->findChild<QLabel *>(QStringLiteral("dialogMessage"));
         QTRY_VERIFY(message->text().contains(QStringLiteral("Removed 1 file")));
         QVERIFY(!QFile::exists(tile.fileName()));
+    }
+
+    // Photos on this computer (was its own dialog): shown for a server
+    // catalogue whose photos PhotoLife syncs; Keep These Photos saves the
+    // choice and says so.
+    void photosHere()
+    {
+        Settings &settings = m_app->settings();
+        const QString before = settings.activeProfile().id;
+        Settings::CatalogueProfile team;
+        team.server = true;
+        team.name = QStringLiteral("Photo Team");
+        team.pg.pgHost = QStringLiteral("db.example.org");
+        team.pg.pgDbName = QStringLiteral("team");
+        team.photoStore = QString::fromLatin1(Settings::kPhotoStoreS3);
+        team.photosAllTrees = true;
+        const QString id = settings.saveServerProfile(team);
+        settings.setActiveProfile(id);
+
+        CataloguesPage page(settings, nullptr);
+        QVERIFY(page.photosHere()->isHidden());   // no trees given yet (no Application)
+        libsync::PhotoSelection::TreeStats birds{7, QStringLiteral("Birds"), 120, 3 * 1048576};
+        libsync::PhotoSelection::TreeStats frogs{9, QStringLiteral("Frogs"), 30, 1048576};
+        page.setPhotoTrees({birds, frogs});
+        QVERIFY(!page.photosHere()->isHidden());
+        auto *trees = page.findChild<QListWidget *>(QStringLiteral("photoTrees"));
+        auto *summary = page.findChild<QLabel *>(QStringLiteral("photosHereSummary"));
+        auto *save = page.findChild<QPushButton *>(QStringLiteral("photosHereSave"));
+        QCOMPARE(trees->count(), 2);
+        QVERIFY(!trees->isEnabled());
+        QCOMPARE(summary->text(), QStringLiteral("Every photo is kept here"));
+        QVERIFY(!save->isEnabled());   // nothing changed yet
+
+        QRadioButton *some = nullptr;
+        for (QRadioButton *r : page.findChildren<QRadioButton *>())
+            if (r->text().startsWith(QStringLiteral("Only")))
+                some = r;
+        some->setChecked(true);
+        QVERIFY(trees->isEnabled());
+        QCOMPARE(summary->text(), QStringLiteral("No tree ticked: only unmatched photos are kept here"));
+        trees->item(0)->setCheckState(Qt::Checked);
+        QCOMPARE(summary->text(), QStringLiteral("1 of 2 tree(s) ticked"));
+        QVERIFY(save->isEnabled());
+
+        QSignalSpy changed(&page, &CataloguesPage::photosHereChanged);
+        save->click();
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(!settings.activeProfile().photosAllTrees);
+        QCOMPARE(settings.activeProfile().photoTrees, QList<int>{7});
+        QVERIFY(!save->isEnabled());
+        auto *message = page.findChild<QLabel *>(QStringLiteral("photosHereMessage"));
+        QVERIFY(message->isVisible() || !message->isHidden());
+        QCOMPARE(message->property("tone").toString(), QStringLiteral("ok"));
+        if (const QString out = qEnvironmentVariable("SHOT_OUT"); !out.isEmpty()) {
+            page.resize(640, 760);
+            page.show();
+            QTest::qWait(30);
+            page.grab().save(QDir(out).filePath(QStringLiteral("photoshere.png")));
+        }
+
+        settings.setActiveProfile(before);
+        settings.removeServerProfile(id);
+        CataloguesPage local(settings, nullptr);
+        local.setPhotoTrees({birds});
+        QVERIFY(local.photosHere()->isHidden());   // the Local catalogue: not shown
     }
 
     void basicShowsOnlyThisComputer()

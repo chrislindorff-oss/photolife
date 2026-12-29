@@ -3,6 +3,7 @@
 #include <QDialog>
 
 class QLabel;
+class QProgressBar;
 class QPushButton;
 
 namespace pl {
@@ -20,6 +21,8 @@ class CatalogueConnectDialog : public QDialog
 public:
     explicit CatalogueConnectDialog(QWidget *parent = nullptr);
 
+    // The catalogue's name, as the card's heading ("Connecting to Team Birds").
+    void setCatalogueName(const QString &name);
     void setStatus(const QString &text);
 
     // Hides the escape hatch once the outcome (reachable, unreachable, or
@@ -31,6 +34,8 @@ signals:
     void useLocalRequested();
 
 private:
+    QLabel *m_title = nullptr;
+    QProgressBar *m_busy = nullptr;
     QLabel *m_status = nullptr;
     QPushButton *m_useLocal = nullptr;
 };

@@ -2,6 +2,11 @@
 
 #include "ui/ConfirmDialog.h"
 
+#include "app/Application.h"
+#include "db/Database.h"
+#include "libsync/PhotoSyncService.h"
+#include "ui/DialogParts.h"
+
 #include "settings/Settings.h"
 #include "ui/CatalogueSettingsDialog.h"
 #include "ui/RowDelegate.h"
@@ -19,6 +24,7 @@
 #include <QLocale>
 #include <QPainter>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QStyle>
@@ -53,7 +59,7 @@ QString CataloguesPage::describeCatalogueFile(const QString &path)
 }
 
 CataloguesPage::CataloguesPage(Settings &settings, Application *app, QWidget *parent)
-    : QWidget(parent), m_settings(settings)
+    : QWidget(parent), m_settings(settings), m_app(app)
 {
     setObjectName(QStringLiteral("cataloguesPage"));
 
@@ -111,9 +117,47 @@ CataloguesPage::CataloguesPage(Settings &settings, Application *app, QWidget *pa
     box->addLayout(buttons);
     box->addWidget(m_message);
 
+    auto *photos = dialogSection(tr("Photos on this computer"), this);
+    m_photosBox = photos;
+    auto *photosIntro = dialogIntro(
+        tr("Keep every photo of this shared catalogue here, or only those of some reference trees. The rest "
+           "stay online: you can still browse them by thumbnail, and they download when you open or export "
+           "them. Photos not yet matched, matched to taxa in no tree, or downloaded by opening them are always "
+           "kept, and nothing is deleted from this computer without asking."),
+        photos);
+    m_allPhotos = new QRadioButton(tr("Every photo"), photos);
+    m_somePhotos = new QRadioButton(tr("Only the photos of these reference trees"), photos);
+    m_trees = new QListWidget(photos);
+    m_trees->setObjectName(QStringLiteral("photoTrees"));
+    useRows(m_trees);
+    m_trees->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_trees->setMinimumHeight(fontMetrics().height() * 6);
+    m_photosSummary = dialogSummary(photos);
+    m_photosSummary->setObjectName(QStringLiteral("photosHereSummary"));
+    m_photosSave = new QPushButton(tr("Keep These Photos"), photos);
+    m_photosSave->setObjectName(QStringLiteral("photosHereSave"));
+    m_photosSave->setAutoDefault(false);
+    m_photosMessage = new DialogMessage(photos);
+    m_photosMessage->setObjectName(QStringLiteral("photosHereMessage"));
+    connect(m_allPhotos, &QRadioButton::toggled, this, &CataloguesPage::updatePhotosHere);
+    connect(m_trees, &QListWidget::itemChanged, this, &CataloguesPage::updatePhotosHere);
+    connect(m_photosSave, &QPushButton::clicked, this, &CataloguesPage::savePhotosHere);
+    auto *photosFoot = new QHBoxLayout;
+    photosFoot->addWidget(m_photosSummary, 1);
+    photosFoot->addWidget(m_photosSave);
+    auto *photosLayout = new QVBoxLayout(photos);
+    photosLayout->addWidget(photosIntro);
+    photosLayout->addWidget(m_allPhotos);
+    photosLayout->addWidget(m_somePhotos);
+    photosLayout->addWidget(m_trees, 1);
+    photosLayout->addLayout(photosFoot);
+    photosLayout->addWidget(m_photosMessage);
+    photos->hide();
+
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(catalogues, 1);
+    layout->addWidget(photos, 1);
     if (app) {
         auto *disk = new QGroupBox(tr("On this computer"), this);
         m_storage = new StoragePanel(*app, disk);
@@ -153,6 +197,79 @@ void CataloguesPage::reload()
             m_list->setCurrentItem(item);
     }
     updateButtons();
+    if (m_app && m_settings.activeProfile().syncsPhotos())
+        setPhotoTrees(libsync::PhotoSelection::treeStats(m_app->database().connectionName()));
+}
+
+void CataloguesPage::setPhotoTrees(const QList<libsync::PhotoSelection::TreeStats> &trees)
+{
+    const Settings::CatalogueProfile profile = m_settings.activeProfile();
+    m_photosBox->setVisible(profile.syncsPhotos());
+    const QSignalBlocker blockList(m_trees);
+    const QSignalBlocker blockAll(m_allPhotos);
+    m_trees->clear();
+    for (const auto &tree : trees) {
+        auto *item = new QListWidgetItem(tree.name, m_trees);
+        item->setData(IdRole, tree.id);
+        item->setData(CountRole, tr("%Ln photo(s)", nullptr, tree.photos) + QStringLiteral(" \u00b7 ")
+                                     + QLocale().formattedDataSize(tree.bytes));
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setCheckState(profile.photoTrees.contains(tree.id) ? Qt::Checked : Qt::Unchecked);
+    }
+    m_allPhotos->setChecked(profile.photosAllTrees);
+    m_somePhotos->setChecked(!profile.photosAllTrees);
+    m_photosMessage->clear();
+    updatePhotosHere();
+}
+
+QList<int> CataloguesPage::tickedTrees() const
+{
+    QList<int> out;
+    for (int i = 0; i < m_trees->count(); ++i)
+        if (m_trees->item(i)->checkState() == Qt::Checked)
+            out << m_trees->item(i)->data(IdRole).toInt();
+    return out;
+}
+
+void CataloguesPage::updatePhotosHere()
+{
+    const bool some = m_somePhotos->isChecked();
+    m_trees->setEnabled(some);
+    const QList<int> ticked = tickedTrees();
+    if (!some) {
+        m_photosSummary->setText(tr("Every photo is kept here"));
+    } else {
+        m_photosSummary->setText(ticked.isEmpty()
+                                     ? tr("No tree ticked: only unmatched photos are kept here")
+                                     : tr("%n of %1 tree(s) ticked", nullptr, int(ticked.size())).arg(m_trees->count()));
+    }
+    const Settings::CatalogueProfile profile = m_settings.activeProfile();
+    QList<int> saved = profile.photoTrees;
+    QList<int> now = ticked;
+    std::sort(saved.begin(), saved.end());
+    std::sort(now.begin(), now.end());
+    const bool changed = profile.photosAllTrees != !some || (some && saved != now);
+    m_photosSave->setEnabled(changed);
+}
+
+void CataloguesPage::savePhotosHere()
+{
+    if (m_app && m_app->photoSync().isRunning()) {
+        m_photosMessage->show(tr("Wait for the photo sync under way to finish, then try again."),
+                              QStringLiteral("warn"));
+        return;
+    }
+    Settings::CatalogueProfile profile = m_settings.activeProfile();
+    if (!profile.syncsPhotos())
+        return;
+    profile.photosAllTrees = m_allPhotos->isChecked();
+    profile.photoTrees = tickedTrees();
+    m_settings.saveServerProfile(profile);
+    updatePhotosHere();
+    m_photosMessage->show(tr("Saved. PhotoLife is checking which photos to download, and which copies here "
+                             "can go."),
+                          QStringLiteral("ok"));
+    emit photosHereChanged();
 }
 
 QString CataloguesPage::selectedId() const
