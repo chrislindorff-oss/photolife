@@ -52,6 +52,8 @@ class OrganiseView : public QWidget
 public:
     explicit OrganiseView(Application &app, QWidget *parent = nullptr);
     ~OrganiseView() override;
+    // Settings changed in File > Settings: show what they say now.
+    void reloadSettings();
 
     void chooseFolder();
     void openFolder(const QString &folder);

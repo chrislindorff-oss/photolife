@@ -1030,6 +1030,11 @@ OrganiseView::OrganiseView(Application &app, QWidget *parent) : QWidget(parent),
 
 OrganiseView::~OrganiseView() = default;
 
+void OrganiseView::reloadSettings()
+{
+    m_placesButton->setChecked(m_app.settings().organiseShowPlaces());
+}
+
 void OrganiseView::chooseFolder()
 {
     QString start = m_session.folder();

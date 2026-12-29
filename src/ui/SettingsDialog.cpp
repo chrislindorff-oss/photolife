@@ -1,11 +1,19 @@
 #include "ui/SettingsDialog.h"
 
 #include "settings/Settings.h"
+#include "collection/FileNamePattern.h"
+#include "geo/GeotagWriter.h"
 #include "ui/AppearancePage.h"
+#include "ui/FileNamingDialog.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QLineEdit>
+#include <QScreen>
 #include <QFont>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -50,6 +58,45 @@ QString rankLabel(const QString &rank)
     return rank.isEmpty() ? rank : rank.at(0).toUpper() + rank.mid(1);
 }
 
+// A folder field: the path (read-only, chosen with Choose…) and, if
+// `clearable`, a button to have none.
+QHBoxLayout *folderRow(QLineEdit *field, QPushButton *choose, QPushButton *clear)
+{
+    field->setReadOnly(true);
+    auto *row = new QHBoxLayout;
+    row->addWidget(field, 1);
+    row->addWidget(choose);
+    if (clear)
+        row->addWidget(clear);
+    for (QPushButton *b : {choose, clear})
+        if (b)
+            b->setAutoDefault(false);
+    return row;
+}
+
+// Two made-up photos for the naming preview (Settings has no catalogue).
+QList<FileNamingDialog::Sample> namingSamples(const QString &author)
+{
+    collection::NameFields a;
+    a.scientificName = QStringLiteral("Caladenia carnea");
+    a.commonName = QStringLiteral("Pink Fingers");
+    a.captured = QDateTime(QDate(2025, 9, 14), QTime(10, 32));
+    a.town = QStringLiteral("Anglesea");
+    a.state = QStringLiteral("Victoria");
+    a.country = QStringLiteral("Australia");
+    a.author = author;
+    a.originalStem = QStringLiteral("DSC_4127");
+    a.sequence = 1;
+    collection::NameFields b = a;
+    b.scientificName = QStringLiteral("Diuris orientis");
+    b.commonName = QStringLiteral("Wallflower Orchid");
+    b.captured = QDateTime(QDate(2025, 10, 2), QTime(14, 5));
+    b.town = QStringLiteral("Bacchus Marsh");
+    b.originalStem = QStringLiteral("DSC_4302");
+    b.sequence = 2;
+    return {{a, QStringLiteral(".jpg")}, {b, QStringLiteral(".nef")}};
+}
+
 } // namespace
 
 const QList<QStringList> &SettingsDialog::rankBands()
@@ -89,21 +136,18 @@ SettingsDialog::SettingsDialog(Settings &settings, bool advancedFeatures, QWidge
 
     m_pages = new QListWidget(this);
     m_pages->setObjectName(QStringLiteral("settingsPages"));
-    m_pages->addItems({tr("General"), tr("Appearance"), tr("Reference Trees")});
-    m_pages->setFixedWidth(m_pages->sizeHintForColumn(0) + fontMetrics().averageCharWidth() * 6);
     m_pages->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_stack = new QStackedWidget(this);
+    connect(m_pages, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
+        if (item)
+            m_stack->setCurrentWidget(m_pageWidgets.value(item->data(Qt::UserRole).toInt()));
+    });
 
     m_appearance = new AppearancePage(settings);
-    m_stack = new QStackedWidget(this);
-    QSize fits;   // the widest page's width, the tallest's height
-    for (QWidget *page : {buildGeneralPage(), static_cast<QWidget *>(m_appearance), buildTreesPage()}) {
-        fits = fits.expandedTo(page->sizeHint());
-        m_stack->addWidget(scrolling(page));
-    }
-    // Wide enough for every page (they only scroll down, on a short screen).
-    m_stack->setMinimumWidth(fits.width() + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 4);
-    m_fitsHeight = fits.height();
-    connect(m_pages, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
+    insertPage(Page::General, tr("General"), buildGeneralPage());
+    insertPage(Page::Appearance, tr("Appearance"), m_appearance);
+    insertPage(Page::ReferenceTrees, tr("Reference Trees"), buildTreesPage());
+    insertPage(Page::OrganiseNaming, tr("Organise & Naming"), buildOrganisePage());
     m_pages->setCurrentRow(0);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
@@ -117,8 +161,53 @@ SettingsDialog::SettingsDialog(Settings &settings, bool advancedFeatures, QWidge
     layout->addWidget(buttons);
 
     sync(advancedFeatures);
+    fitPages();
+}
+
+void SettingsDialog::insertPage(Page page, const QString &title, QWidget *widget)
+{
+    // In Page order, whenever it's added.
+    int row = 0;
+    while (row < m_pages->count() && m_pages->item(row)->data(Qt::UserRole).toInt() < int(page))
+        ++row;
+    auto *item = new QListWidgetItem(title);
+    item->setData(Qt::UserRole, int(page));
+    m_pages->insertItem(row, item);
+    QWidget *scroll = scrolling(widget);
+    m_pageWidgets.insert(int(page), scroll);
+    m_pageContents.insert(int(page), widget);
+    m_stack->addWidget(scroll);
+}
+
+void SettingsDialog::addPage(Page page, const QString &title, QWidget *widget)
+{
+    insertPage(page, title, widget);
+    sync(m_advanced);
+    fitPages();
+}
+
+void SettingsDialog::fitPages()
+{
+    m_pages->setFixedWidth(m_pages->sizeHintForColumn(0) + fontMetrics().averageCharWidth() * 6);
+    QSize fits;   // the widest page's width, the tallest's height
+    for (QWidget *page : std::as_const(m_pageContents))
+        fits = fits.expandedTo(page->sizeHint());
+    // Wide enough for every page (they only scroll down, on a short screen).
+    m_stack->setMinimumWidth(fits.width() + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 4);
+    m_fitsHeight = fits.height();
     // Tall enough for the tallest page too, if the screen has room.
-    resize(sizeHint().width(), sizeHint().height() + qMax(0, m_fitsHeight - m_stack->sizeHint().height()));
+    const QSize hint = sizeHint();
+    const int screenHeight = screen() ? screen()->availableGeometry().height() * 9 / 10 : 900;
+    resize(qMax(width(), hint.width()),
+           qMin(screenHeight, qMax(height(), hint.height() + qMax(0, m_fitsHeight - m_stack->sizeHint().height()))));
+}
+
+bool SettingsDialog::isPageShown(Page page) const
+{
+    for (int row = 0; row < m_pages->count(); ++row)
+        if (m_pages->item(row)->data(Qt::UserRole).toInt() == int(page))
+            return !m_pages->item(row)->isHidden();
+    return false;
 }
 
 QWidget *SettingsDialog::buildGeneralPage()
@@ -236,6 +325,205 @@ QWidget *SettingsDialog::buildTreesPage()
     return page;
 }
 
+QWidget *SettingsDialog::buildOrganisePage()
+{
+    auto *page = new QWidget;
+    using RawMode = geo::GeotagWriter::RawMode;
+
+    // Import from Card.
+    auto *card = new QGroupBox(tr("Import from Card"), page);
+    m_cardFolder = new QLineEdit(card);
+    m_cardFolder->setObjectName(QStringLiteral("settingsCardFolder"));
+    m_cardFolder->setPlaceholderText(QDir::toNativeSeparators(QDir::homePath() + QStringLiteral("/Pictures")));
+    auto *chooseCard = new QPushButton(tr("Choose…"), card);
+    connect(chooseCard, &QPushButton::clicked, this, [this] {
+        const QString start = m_cardFolder->text().isEmpty() ? m_cardFolder->placeholderText() : m_cardFolder->text();
+        const QString dir = QFileDialog::getExistingDirectory(this, tr("Import Photos Into"), start);
+        if (!dir.isEmpty()) {
+            m_settings.setCardImportFolder(dir);
+            syncOrganise();
+        }
+    });
+    auto *cardForm = new QFormLayout(card);
+    cardForm->addRow(tr("Day folders go in:"), folderRow(m_cardFolder, chooseCard, nullptr));
+    cardForm->addRow(QString(), note(tr("Each day on the card gets its own folder there, e.g. \u201c2026-11-13 "
+                                        "Anakie\u201d. Import from Card can choose another folder each time."),
+                                     card));
+
+    // Organise.
+    auto *organise = new QGroupBox(tr("Organise New Photos"), page);
+    m_gpxFolder = new QLineEdit(organise);
+    m_gpxFolder->setObjectName(QStringLiteral("settingsGpxFolder"));
+    m_gpxFolder->setPlaceholderText(tr("None: only .gpx files beside the photos"));
+    auto *chooseGpx = new QPushButton(tr("Choose…"), organise);
+    auto *clearGpx = new QPushButton(tr("None"), organise);
+    clearGpx->setToolTip(tr("Look for GPS tracks only beside the photos"));
+    connect(chooseGpx, &QPushButton::clicked, this, [this] {
+        const QString dir = QFileDialog::getExistingDirectory(this, tr("Folder of GPS Tracks"),
+                                                              m_gpxFolder->text().isEmpty() ? QDir::homePath()
+                                                                                            : m_gpxFolder->text());
+        if (!dir.isEmpty()) {
+            m_settings.setGpxTracksFolder(dir);
+            syncOrganise();
+        }
+    });
+    connect(clearGpx, &QPushButton::clicked, this, [this] {
+        m_settings.setGpxTracksFolder(QString());
+        syncOrganise();
+    });
+    m_renameOnOrganise = new QCheckBox(tr("Organise into Folders also renames the photos"), organise);
+    m_renameOnOrganise->setToolTip(tr("Named for their taxon, where they were taken and the date. Organise "
+                                      "into Folders asks each time, starting from this."));
+    m_showPlaces = new QCheckBox(tr("Show each photo's place (looked up from its GPS)"), organise);
+    connect(m_renameOnOrganise, &QCheckBox::toggled, this, [this](bool on) {
+        if (!m_syncing)
+            m_settings.setOrganiseRenameOnOrganise(on);
+    });
+    connect(m_showPlaces, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_syncing)
+            return;
+        m_settings.setOrganiseShowPlaces(on);
+        emit organiseSettingsChanged();
+    });
+    auto *organiseForm = new QFormLayout(organise);
+    organiseForm->addRow(tr("GPS tracks folder:"), folderRow(m_gpxFolder, chooseGpx, clearGpx));
+    organiseForm->addRow(QString(), note(tr("Organise also looks here for a track that covers a folder's "
+                                            "photos, to place the ones without GPS."),
+                                         organise));
+    organiseForm->addRow(QString(), m_renameOnOrganise);
+    organiseForm->addRow(QString(), m_showPlaces);
+
+    // Location and maps.
+    auto *location = new QGroupBox(tr("Location and maps"), page);
+    m_rawMode = new QButtonGroup(this);
+    auto *rawBox = new QVBoxLayout;
+    for (const auto &[mode, text] : {std::pair{RawMode::Sidecar, tr("In an .xmp sidecar file only")},
+                                     std::pair{RawMode::SidecarAndRaw, tr("In an .xmp sidecar and inside the RAW")},
+                                     std::pair{RawMode::RawOnly, tr("Inside the RAW only (no .xmp file)")}}) {
+        auto *b = new QRadioButton(text, location);
+        m_rawMode->addButton(b, int(mode));
+        rawBox->addWidget(b);
+    }
+    rawBox->addWidget(note(tr("Where Set Location, Organise and the GPS track save a RAW photo's location. "
+                              "Inside the RAW works for NEF, CR2, ARW, DNG and the like; a JPEG always has it "
+                              "inside."),
+                           location));
+    connect(m_rawMode, &QButtonGroup::idToggled, this, [this](int id, bool on) {
+        if (!on || m_syncing)
+            return;
+        const auto mode = RawMode(id);
+        m_settings.setGeotagWriteIntoRaw(mode != RawMode::Sidecar);
+        m_settings.setGeotagRawSidecar(mode == RawMode::SidecarAndRaw);
+    });
+    m_mapLayer = new QButtonGroup(this);
+    auto *street = new QRadioButton(tr("Street map"), location);
+    auto *aerial = new QRadioButton(tr("Aerial photos"), location);
+    m_mapLayer->addButton(street, 0);
+    m_mapLayer->addButton(aerial, 1);
+    auto *layerRow = new QHBoxLayout;
+    layerRow->addWidget(street);
+    layerRow->addWidget(aerial);
+    layerRow->addStretch(1);
+    connect(m_mapLayer, &QButtonGroup::idToggled, this, [this](int id, bool on) {
+        if (!on || m_syncing)
+            return;
+        m_settings.setMapSatellite(id == 1);
+        emit organiseSettingsChanged();
+    });
+    auto *locationForm = new QFormLayout(location);
+    locationForm->addRow(tr("Save a RAW's location:"), rawBox);
+    locationForm->addRow(tr("Maps show:"), layerRow);
+
+    // File names.
+    auto *names = new QGroupBox(tr("File names"), page);
+    m_author = new QLineEdit(names);
+    m_author->setObjectName(QStringLiteral("settingsAuthor"));
+    m_author->setPlaceholderText(tr("Your name, for the Author part of a name"));
+    connect(m_author, &QLineEdit::editingFinished, this, [this] {
+        if (!m_syncing)
+            m_settings.setExportAuthorName(m_author->text().trimmed());
+    });
+    m_exportPattern = new QLabel(names);
+    m_exportPattern->setObjectName(QStringLiteral("settingsExportPattern"));
+    m_exportPattern->setWordWrap(true);
+    m_renamePattern = new QLabel(names);
+    m_renamePattern->setObjectName(QStringLiteral("settingsRenamePattern"));
+    m_renamePattern->setWordWrap(true);
+    auto *changeExport = new QPushButton(tr("Change…"), names);
+    changeExport->setObjectName(QStringLiteral("settingsChangeExportPattern"));
+    auto *changeRename = new QPushButton(tr("Change…"), names);
+    changeRename->setObjectName(QStringLiteral("settingsChangeRenamePattern"));
+    for (QPushButton *b : {changeExport, changeRename})
+        b->setAutoDefault(false);
+    connect(changeExport, &QPushButton::clicked, this, [this] { changePattern(true); });
+    connect(changeRename, &QPushButton::clicked, this, [this] { changePattern(false); });
+    const auto patternRow = [](QLabel *label, QPushButton *change) {
+        auto *row = new QHBoxLayout;
+        row->addWidget(label, 1);
+        row->addWidget(change, 0, Qt::AlignTop);
+        return row;
+    };
+    auto *namesForm = new QFormLayout(names);
+    namesForm->addRow(tr("Author:"), m_author);
+    namesForm->addRow(tr("Exported copies:"), patternRow(m_exportPattern, changeExport));
+    namesForm->addRow(tr("Rename Files on Drive:"), patternRow(m_renamePattern, changeRename));
+    namesForm->addRow(QString(), note(tr("Export uses its pattern when \u201cRename the copied files\u201d is "
+                                         "ticked; Rename Files on Drive when building the whole name from parts."),
+                                      names));
+
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    for (QGroupBox *g : {card, organise, location, names})
+        layout->addWidget(g);
+    layout->addStretch(1);
+    return page;
+}
+
+void SettingsDialog::changePattern(bool forExport)
+{
+    collection::FileNamePattern pattern =
+        forExport ? m_settings.exportFileNamePattern() : m_settings.libraryRenamePattern();
+    if (pattern.isEmpty())
+        pattern = FileNamingDialog::defaultPattern();
+    FileNamingDialog dialog(namingSamples(m_settings.exportAuthorName()), pattern, m_settings.exportAuthorName(),
+                            forExport ? tr("Build the name each exported copy gets. Parts a photo has no value "
+                                           "for are left out of its name.")
+                                      : tr("Build each photo's new name for Rename Files on Drive. Parts a photo "
+                                           "has no value for are left out of its name."),
+                            this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    if (forExport)
+        m_settings.setExportFileNamePattern(dialog.pattern());
+    else
+        m_settings.setLibraryRenamePattern(dialog.pattern());
+    m_settings.setExportAuthorName(dialog.authorName());
+    syncOrganise();
+}
+
+void SettingsDialog::syncOrganise()
+{
+    using RawMode = geo::GeotagWriter::RawMode;
+    m_syncing = true;
+    m_cardFolder->setText(QDir::toNativeSeparators(m_settings.cardImportFolder()));
+    m_gpxFolder->setText(QDir::toNativeSeparators(m_settings.gpxTracksFolder()));
+    m_renameOnOrganise->setChecked(m_settings.organiseRenameOnOrganise());
+    m_showPlaces->setChecked(m_settings.organiseShowPlaces());
+    const RawMode raw = geo::GeotagWriter::rawMode(m_settings.geotagWriteIntoRaw(), m_settings.geotagRawSidecar());
+    if (QAbstractButton *b = m_rawMode->button(int(raw)))
+        b->setChecked(true);
+    if (QAbstractButton *b = m_mapLayer->button(m_settings.mapSatellite() ? 1 : 0))
+        b->setChecked(true);
+    if (!m_author->hasFocus())
+        m_author->setText(m_settings.exportAuthorName());
+    const auto describe = [](const collection::FileNamePattern &p) {
+        return (p.isEmpty() ? FileNamingDialog::defaultPattern() : p).describe();
+    };
+    m_exportPattern->setText(describe(m_settings.exportFileNamePattern()));
+    m_renamePattern->setText(describe(m_settings.libraryRenamePattern()));
+    m_syncing = false;
+}
+
 void SettingsDialog::setHiddenRanks(const QStringList &hidden)
 {
     const QStringList before = m_settings.treeHiddenRanks();
@@ -247,16 +535,34 @@ void SettingsDialog::setHiddenRanks(const QStringList &hidden)
 
 void SettingsDialog::showPage(Page page)
 {
-    m_pages->setCurrentRow(int(page));
+    for (int row = 0; row < m_pages->count(); ++row) {
+        QListWidgetItem *item = m_pages->item(row);
+        if (item->data(Qt::UserRole).toInt() == int(page) && !item->isHidden())
+            m_pages->setCurrentItem(item);
+    }
 }
 
 SettingsDialog::Page SettingsDialog::currentPage() const
 {
-    return Page(m_pages->currentRow());
+    QListWidgetItem *item = m_pages->currentItem();
+    return item ? Page(item->data(Qt::UserRole).toInt()) : Page::General;
 }
 
 void SettingsDialog::sync(bool advancedFeatures)
 {
+    m_advanced = advancedFeatures;
+    // The pages that apply: iNaturalist in Advanced; Catalogues in Advanced
+    // or on a server (the way back to the Local one stays at hand).
+    for (int row = 0; row < m_pages->count(); ++row) {
+        QListWidgetItem *item = m_pages->item(row);
+        const auto page = Page(item->data(Qt::UserRole).toInt());
+        const bool shown = page == Page::Inaturalist ? advancedFeatures
+                           : page == Page::Catalogues ? advancedFeatures || m_settings.syncEnabled()
+                                                      : true;
+        item->setHidden(!shown);
+        if (!shown && item == m_pages->currentItem())
+            m_pages->setCurrentRow(0);
+    }
     m_syncing = true;
     if (QAbstractButton *b = m_features->button(advancedFeatures ? 1 : 0))
         b->setChecked(true);
@@ -264,6 +570,7 @@ void SettingsDialog::sync(bool advancedFeatures)
     m_photoAtStartup->setChecked(m_settings.photoOfDayAtStartup());
     m_syncing = false;
     syncRanks();
+    syncOrganise();
 }
 
 void SettingsDialog::syncRanks()

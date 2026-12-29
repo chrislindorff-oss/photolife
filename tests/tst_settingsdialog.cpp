@@ -3,11 +3,15 @@
 // Show All / Main Ranks Only) -- and sync() following changes made elsewhere.
 
 #include "settings/Settings.h"
+#include "ui/FileNamingDialog.h"
 #include "ui/SettingsDialog.h"
 #include "ui/ThemeManager.h"
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDir>
+#include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QRadioButton>
@@ -57,16 +61,85 @@ private slots:
         SettingsDialog dialog(settings, false);
         auto *list = dialog.findChild<QListWidget *>(QStringLiteral("settingsPages"));
         QVERIFY(list);
-        QCOMPARE(list->count(), 3);
+        QCOMPARE(list->count(), 4);
         QCOMPARE(list->item(0)->text(), QStringLiteral("General"));
+        QCOMPARE(list->item(3)->text(), QStringLiteral("Organise & Naming"));
         QCOMPARE(dialog.currentPage(), SettingsDialog::Page::General);
         auto *stack = dialog.findChild<QStackedWidget *>();
         dialog.showPage(SettingsDialog::Page::ReferenceTrees);
         QCOMPARE(list->currentRow(), 2);
-        QCOMPARE(stack->currentIndex(), 2);
+        QCOMPARE(dialog.currentPage(), SettingsDialog::Page::ReferenceTrees);
         dialog.showPage(SettingsDialog::Page::Appearance);
         QCOMPARE(stack->currentIndex(), 1);
         QVERIFY(withText<QRadioButton>(&dialog, QStringLiteral("Darkroom")));   // the Appearance page
+
+        // Pages added later go in their place; iNaturalist only in Advanced,
+        // Catalogues in Advanced or on a server.
+        dialog.addPage(SettingsDialog::Page::Catalogues, QStringLiteral("Catalogues"), new QWidget);
+        dialog.addPage(SettingsDialog::Page::Inaturalist, QStringLiteral("iNaturalist"), new QWidget);
+        QCOMPARE(list->count(), 6);
+        QCOMPARE(list->item(4)->text(), QStringLiteral("iNaturalist"));
+        QCOMPARE(list->item(5)->text(), QStringLiteral("Catalogues"));
+        QVERIFY(!dialog.isPageShown(SettingsDialog::Page::Inaturalist));
+        QVERIFY(!dialog.isPageShown(SettingsDialog::Page::Catalogues));
+        dialog.showPage(SettingsDialog::Page::Inaturalist);   // hidden: stays put
+        QCOMPARE(dialog.currentPage(), SettingsDialog::Page::Appearance);
+        dialog.sync(true);
+        QVERIFY(dialog.isPageShown(SettingsDialog::Page::Inaturalist));
+        QVERIFY(dialog.isPageShown(SettingsDialog::Page::Catalogues));
+        dialog.showPage(SettingsDialog::Page::Catalogues);
+        QCOMPARE(dialog.currentPage(), SettingsDialog::Page::Catalogues);
+        dialog.sync(false);   // gone from under it: back to General
+        QCOMPARE(dialog.currentPage(), SettingsDialog::Page::General);
+    }
+
+    void organisePage()
+    {
+        Settings settings;
+        settings.setGpxTracksFolder(QStringLiteral("/tracks"));
+        SettingsDialog dialog(settings, false);
+        dialog.showPage(SettingsDialog::Page::OrganiseNaming);
+        QSignalSpy changed(&dialog, &SettingsDialog::organiseSettingsChanged);
+
+        auto *gpx = dialog.findChild<QLineEdit *>(QStringLiteral("settingsGpxFolder"));
+        QCOMPARE(QDir::fromNativeSeparators(gpx->text()), QStringLiteral("/tracks"));
+        withText<QPushButton>(&dialog, QStringLiteral("None"))->click();
+        QVERIFY(Settings().gpxTracksFolder().isEmpty());
+        QVERIFY(gpx->text().isEmpty());
+
+        auto *rename = withText<QCheckBox>(&dialog, QStringLiteral("Organise into Folders also renames the photos"));
+        rename->setChecked(!rename->isChecked());
+        QCOMPARE(Settings().organiseRenameOnOrganise(), rename->isChecked());
+        auto *places = withText<QCheckBox>(&dialog, QStringLiteral("Show each photo's place (looked up from its GPS)"));
+        places->setChecked(!places->isChecked());
+        QCOMPARE(Settings().organiseShowPlaces(), places->isChecked());
+        QCOMPARE(changed.size(), 1);
+
+        // The RAW location: the same three ways as Set Location.
+        withText<QRadioButton>(&dialog, QStringLiteral("Inside the RAW only (no .xmp file)"))->click();
+        QVERIFY(Settings().geotagWriteIntoRaw() && !Settings().geotagRawSidecar());
+        withText<QRadioButton>(&dialog, QStringLiteral("In an .xmp sidecar and inside the RAW"))->click();
+        QVERIFY(Settings().geotagWriteIntoRaw() && Settings().geotagRawSidecar());
+        withText<QRadioButton>(&dialog, QStringLiteral("In an .xmp sidecar file only"))->click();
+        QVERIFY(!Settings().geotagWriteIntoRaw());
+
+        withText<QRadioButton>(&dialog, QStringLiteral("Aerial photos"))->click();
+        QVERIFY(Settings().mapSatellite());
+        QCOMPARE(changed.size(), 2);
+
+        auto *author = dialog.findChild<QLineEdit *>(QStringLiteral("settingsAuthor"));
+        author->setText(QStringLiteral("Chris"));
+        emit author->editingFinished();
+        QCOMPARE(Settings().exportAuthorName(), QStringLiteral("Chris"));
+
+        // The patterns, described (the default until one is built).
+        auto *pattern = dialog.findChild<QLabel *>(QStringLiteral("settingsExportPattern"));
+        QCOMPARE(pattern->text(), FileNamingDialog::defaultPattern().describe());
+        collection::FileNamePattern mine;
+        mine.parts = {collection::NamePart{collection::NameToken::CommonName, {}}};
+        settings.setLibraryRenamePattern(mine);
+        dialog.sync(false);
+        QCOMPARE(dialog.findChild<QLabel *>(QStringLiteral("settingsRenamePattern"))->text(), mine.describe());
     }
 
     void generalPage()
@@ -159,7 +232,7 @@ private slots:
             ThemeManager::instance().apply(*qApp, p);
             SettingsDialog dialog(settings, true);
             dialog.show();
-            for (int page = 0; page < 3; ++page) {
+            for (int page = 0; page < 4; ++page) {
                 dialog.showPage(SettingsDialog::Page(page));
                 QCoreApplication::processEvents();
                 QVERIFY(dialog.grab().save(QStringLiteral("%1/settings-%2-%3.png")

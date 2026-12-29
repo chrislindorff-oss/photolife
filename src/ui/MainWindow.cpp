@@ -2942,6 +2942,12 @@ void MainWindow::showSettings(int page)
                 &GettingStartedPanel::setShowAtStartup);
         connect(m_settingsDialog, &SettingsDialog::defaultRanksChanged, this,
                 [this] { applyHiddenRanks(defaultHiddenRanks()); });
+        connect(m_settingsDialog, &SettingsDialog::organiseSettingsChanged, this, [this] {
+            if (m_mapView)
+                m_mapView->setSatellite(m_app.settings().mapSatellite());
+            if (m_organiseView)
+                m_organiseView->reloadSettings();
+        });
     } else {
         m_settingsDialog->sync(m_advancedFeatures);   // changed elsewhere meanwhile
     }
