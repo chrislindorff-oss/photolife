@@ -3,11 +3,13 @@
 #include "app/Application.h"
 #include "inat/InatToken.h"
 #include "net/INatClient.h"
-#include "ui/Theme.h"
+#include "ui/DialogParts.h"
 
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QFrame>
+#include <QStyle>
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QLabel>
@@ -56,21 +58,59 @@ InatTokenGetter::InatTokenGetter(Application &app)
     connect(&app, &QObject::destroyed, this, [this] { delete this; });
     setWindowTitle(tr("Get Your iNaturalist Token"));
 
-    auto *steps = new QLabel(
-        tr("1. iNaturalist's token page is open in your browser. Sign in there if it asks.<br>"
-           "2. On that page press <b>%1</b>, then <b>%2</b>.<br><br>"
-           "PhotoLife takes the token from what you copied: there's nothing to paste.")
-            .arg(keys(QKeySequence::SelectAll), keys(QKeySequence::Copy)),
-        this);
-    steps->setWordWrap(true);
+    setObjectName(QStringLiteral("inatTokenGetter"));
+
+    auto *intro = dialogIntro(tr("PhotoLife takes your token from what you copy: there's nothing to paste."), this);
+    // The three steps, as Getting Started shows its own.
+    struct Step
+    {
+        QString title, detail;
+    };
+    const QList<Step> steps = {
+        {tr("Open the token page"), tr("iNaturalist's token page is open in your browser.")},
+        {tr("Sign in"), tr("Sign in to iNaturalist there, if it asks.")},
+        {tr("Copy the page"),
+         tr("Press %1, then %2.").arg(keys(QKeySequence::SelectAll), keys(QKeySequence::Copy))},
+    };
+    auto *stepsLayout = new QVBoxLayout;
+    stepsLayout->setSpacing(8);
+    for (int i = 0; i < steps.size(); ++i) {
+        auto *card = new QFrame(this);
+        card->setObjectName(QStringLiteral("guideCard"));
+        auto *badge = new QLabel(QString::number(i + 1), card);
+        badge->setObjectName(QStringLiteral("guideBadge"));
+        badge->setAlignment(Qt::AlignCenter);
+        badge->setFixedSize(22, 22);
+        auto *title = new QLabel(steps.at(i).title, card);
+        QFont bold = title->font();
+        bold.setWeight(QFont::DemiBold);
+        title->setFont(bold);
+        auto *detail = dialogIntro(steps.at(i).detail, card);
+        auto *words = new QVBoxLayout;
+        words->setSpacing(2);
+        words->addWidget(title);
+        words->addWidget(detail);
+        auto *row = new QHBoxLayout(card);
+        row->setContentsMargins(10, 8, 10, 8);
+        row->setSpacing(10);
+        row->addWidget(badge, 0, Qt::AlignTop);
+        row->addLayout(words, 1);
+        if (i == 0) {
+            m_again = new QPushButton(tr("Open Again"), card);
+            m_again->setToolTip(tr("Opens iNaturalist's token page again, and watches for five more minutes."));
+            row->addWidget(m_again, 0, Qt::AlignVCenter);
+        }
+        stepsLayout->addWidget(card);
+        m_cards << card;
+        m_badges << badge;
+    }
 
     m_busy = new QProgressBar(this);
     m_busy->setRange(0, 0);   // busy, for as long as it's watching
     m_busy->setTextVisible(false);
     m_busy->setMaximumHeight(6);
-    m_status = new QLabel(this);
-    m_status->setWordWrap(true);
-    m_status->setTextFormat(Qt::RichText);
+    m_status = new DialogMessage(this);
+    m_status->setObjectName(QStringLiteral("tokenStatus"));
 
     m_paste = new QLineEdit(this);
     m_paste->setPlaceholderText(tr("Or paste the token (or the whole page) here"));
@@ -81,8 +121,6 @@ InatTokenGetter::InatTokenGetter(Application &app)
             take(text, false);
     });
 
-    m_again = new QPushButton(tr("Open the Page Again"), this);
-    m_again->setToolTip(tr("Opens iNaturalist's token page again, and watches for five more minutes."));
     connect(m_again, &QPushButton::clicked, this, [this] {
         openPage();
         watch();
@@ -92,19 +130,19 @@ InatTokenGetter::InatTokenGetter(Application &app)
     m_close->setAutoDefault(false);
     connect(m_close, &QPushButton::clicked, this, &QDialog::close);
     auto *buttons = new QHBoxLayout;
-    buttons->addWidget(m_again);
     buttons->addStretch(1);
     buttons->addWidget(m_close);
 
     auto *layout = new QVBoxLayout(this);
-    layout->addWidget(steps);
-    layout->addSpacing(8);
+    layout->setSpacing(10);
+    layout->addWidget(intro);
+    layout->addLayout(stepsLayout);
     layout->addWidget(m_busy);
     layout->addWidget(m_status);
-    layout->addSpacing(8);
     layout->addWidget(m_paste);
     layout->addLayout(buttons);
-    resize(440, sizeHint().height());
+    setStepsDone(1);
+    fitToWidth(this, 460);
 
     m_tick = new QTimer(this);
     m_tick->setInterval(1000);
@@ -123,11 +161,13 @@ void InatTokenGetter::openPage()
     QDesktopServices::openUrl(QUrl(QString::fromLatin1(inat::kApiTokenPage)));
 }
 
-void InatTokenGetter::watch(const QString &waiting)
+void InatTokenGetter::watch(const QString &waiting, const QString &tone)
 {
     m_watching = true;
     m_secondsLeft = kWatchSeconds;
-    m_waiting = waiting.isEmpty() ? tr("Watching the clipboard for your token…") : waiting;
+    m_waiting = waiting.isEmpty() ? tr("Waiting for the token\u2026") : waiting;
+    m_waitingTone = tone;
+    setStepsDone(1);
     m_close->setText(tr("Cancel"));
     m_tick->start();
     tick();
@@ -140,16 +180,15 @@ void InatTokenGetter::tick()
     if (m_secondsLeft <= 0) {
         m_watching = false;
         m_tick->stop();
-        say(tr("Stopped watching the clipboard. Press <b>Open the Page Again</b> to try again, or paste the token "
-                "below."),
-             themeColors(currentThemeVariant()).warning, false);
+        say(tr("Stopped watching the clipboard. Press <b>Open Again</b> to try again, or paste the token below."),
+            QStringLiteral("warn"), false);
         return;
     }
-    say(QStringLiteral("%1 <span style=\"color:%2\">(%3:%4 left)</span>")
-             .arg(m_waiting, themeColors(currentThemeVariant()).mutedText.name())
-             .arg(m_secondsLeft / 60)
-             .arg(m_secondsLeft % 60, 2, 10, QLatin1Char('0')),
-         QColor(), true);
+    say(tr("%1 (%2:%3 left)")
+            .arg(m_waiting)
+            .arg(m_secondsLeft / 60)
+            .arg(m_secondsLeft % 60, 2, 10, QLatin1Char('0')),
+        m_waitingTone, true);
     --m_secondsLeft;
 }
 
@@ -168,16 +207,14 @@ void InatTokenGetter::take(const QString &text, bool copied)
     if (token.isEmpty()) {
         if (copied) {
             // Still watching: say so, and what to copy instead.
-            m_waiting = QStringLiteral("<span style=\"color:%1\">%2</span> ")
-                            .arg(themeColors(currentThemeVariant()).warning.name(),
-                                 tr("What you copied isn't a token. On iNaturalist's page press <b>%1</b>, then "
-                                    "<b>%2</b>, to copy the whole page.")
-                                     .arg(keys(QKeySequence::SelectAll), keys(QKeySequence::Copy)))
-                        + tr("Still watching…");
+            m_waiting = tr("What you copied isn't a token. On iNaturalist's page press <b>%1</b>, then <b>%2</b>, "
+                           "to copy the whole page. Still watching\u2026")
+                            .arg(keys(QKeySequence::SelectAll), keys(QKeySequence::Copy));
+            m_waitingTone = QStringLiteral("warn");
             tick();
         } else {
-            say(tr("That isn't a token. Copy it from iNaturalist's page, or the whole page."),
-                 themeColors(currentThemeVariant()).warning, m_watching);
+            say(tr("That isn't a token. Copy it from iNaturalist's page, or the whole page."), QStringLiteral("warn"),
+                m_watching);
         }
         return;
     }
@@ -193,19 +230,17 @@ void InatTokenGetter::take(const QString &text, bool copied)
 
 void InatTokenGetter::check(const QString &token)
 {
-    say(tr("Got your token. Checking it with iNaturalist…"), QColor(), true);
+    setStepsDone(3);
+    say(tr("Got your token. Checking it with iNaturalist\u2026"), QStringLiteral("muted"), true);
     m_app.inat().setAccessToken(token);
     QPointer<InatTokenGetter> self(this);
     m_app.inat().fetchMe([self, token](net::Outcome<QString> out) {
         if (!self)
             return;
-        const ThemeColors &colors = themeColors(currentThemeVariant());
         if (out.status == 401) {
-            self->watch(QStringLiteral("<span style=\"color:%1\">%2</span>")
-                            .arg(colors.danger.name(),
-                                 tr("iNaturalist didn't accept that token (it may be an old one). Copy it again "
-                                    "from the page."))
-                        + QStringLiteral("<br>") + tr("Watching the clipboard…"));
+            self->watch(tr("iNaturalist didn't accept that token (it may be an old one). Copy it again from the "
+                           "page."),
+                        QStringLiteral("error"));
             return;
         }
         self->m_close->setText(tr("Done"));
@@ -214,20 +249,33 @@ void InatTokenGetter::check(const QString &token)
         if (!out.ok()) {
             self->say(tr("Got your token and saved it, but couldn't reach iNaturalist to check it (%1).")
                            .arg(out.error.toHtmlEscaped()),
-                       colors.warning, false);
+                      QStringLiteral("warn"), false);
             return;
         }
-        self->say(tr("&#10003; Got it: you're <b>@%1</b> on iNaturalist. %2.").arg(out.value.toHtmlEscaped(), status(token)),
-                   colors.positive, false);
+        self->say(tr("Got it: you're <b>@%1</b> on iNaturalist. %2.").arg(out.value.toHtmlEscaped(), status(token)),
+                  QStringLiteral("ok"), false);
         QTimer::singleShot(6000, self, &QDialog::close);
     });
 }
 
-void InatTokenGetter::say(const QString &text, const QColor &color, bool busy)
+void InatTokenGetter::say(const QString &text, const QString &tone, bool busy)
 {
-    m_status->setText(color.isValid() ? QStringLiteral("<span style=\"color:%1\">%2</span>").arg(color.name(), text)
-                                      : text);
+    m_status->show(text, tone);
     m_busy->setVisible(busy);
+}
+
+void InatTokenGetter::setStepsDone(int done)
+{
+    for (int i = 0; i < m_cards.size(); ++i) {
+        const QString state = i < done ? QStringLiteral("done") : QStringLiteral("next");
+        m_cards.at(i)->setProperty("state", i < done ? QString() : state);
+        m_badges.at(i)->setProperty("state", state);
+        m_badges.at(i)->setText(i < done ? QStringLiteral("\u2713") : QString::number(i + 1));
+        for (QWidget *w : {static_cast<QWidget *>(m_cards.at(i)), static_cast<QWidget *>(m_badges.at(i))}) {
+            w->style()->unpolish(w);
+            w->style()->polish(w);
+        }
+    }
 }
 
 bool InatTokenGetter::isUsable(const QString &token)

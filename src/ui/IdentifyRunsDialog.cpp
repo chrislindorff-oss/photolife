@@ -4,6 +4,7 @@
 #include "organise/OrganiseSession.h"
 #include "settings/Settings.h"
 #include "thumb/ThumbnailCache.h"
+#include "ui/DialogParts.h"
 #include "ui/IdentifyPanel.h"
 #include "ui/InatTokenGetter.h"
 #include "ui/Theme.h"
@@ -11,6 +12,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -35,22 +37,26 @@ IdentifyRunsDialog::IdentifyRunsDialog(Application &app, const organise::Organis
     : QDialog(parent), m_app(app), m_session(session)
 {
     setWindowTitle(tr("Identify Runs with iNaturalist"));
-
-    auto *intro = new QLabel(tr("A new run starts wherever more than"), this);
-    m_gap = new QSpinBox(this);
+    setObjectName(QStringLiteral("identifyRunsDialog"));
+    auto *dialogText = dialogIntro(tr("Each run's first photo goes to iNaturalist's computer vision, one at a time: "
+                                      "scored, not posted. Photos already named are left alone."),
+                                   this);
+    auto *options = dialogSection(tr("Runs"), this);
+    auto *intro = new QLabel(tr("A new run starts wherever more than"), options);
+    m_gap = new QSpinBox(options);
     m_gap->setRange(2, 3600);
     m_gap->setValue(30);
     m_gap->setSuffix(tr(" seconds"));
-    auto *intro2 = new QLabel(tr("pass between photos. Photos already named are left alone."), this);
+    auto *intro2 = new QLabel(tr("pass between photos."), options);
     connect(m_gap, &QSpinBox::valueChanged, this, [this] {
         if (!m_running)
             propose();
     });
-    auto *gapRow = new QHBoxLayout;
+    auto *gapRow = new QHBoxLayout(options);
     gapRow->addWidget(intro);
     gapRow->addWidget(m_gap);
     gapRow->addWidget(intro2, 1);
-    m_commonNames = new QCheckBox(tr("Name with common names"), this);
+    m_commonNames = new QCheckBox(tr("Name with common names"), options);
     m_commonNames->setToolTip(tr("Name the runs with the suggestions' common names (Flame Robin) rather "
                                  "than their scientific names (Petroica phoenicea). A taxon without a "
                                  "common name gets its scientific name either way."));
@@ -62,8 +68,12 @@ IdentifyRunsDialog::IdentifyRunsDialog(Application &app, const organise::Organis
     });
     gapRow->addWidget(m_commonNames);
 
-    m_summary = new QLabel(this);
+    m_summary = dialogSummary(this);
+    m_summary->setObjectName(QStringLiteral("identifyRunsSummary"));
     m_table = new QTableWidget(0, 4, this);
+    m_table->setObjectName(QStringLiteral("identifyRunsTable"));
+    m_table->setProperty("rows", true);   // the rounded list frame
+    m_table->setShowGrid(false);
     m_table->setHorizontalHeaderLabels({tr("Use"), tr("First photo"), tr("Name"), tr("iNaturalist")});
     m_table->verticalHeader()->hide();
     m_table->verticalHeader()->setDefaultSectionSize(kThumbPx * 3 / 4 + 8);
@@ -76,8 +86,8 @@ IdentifyRunsDialog::IdentifyRunsDialog(Application &app, const organise::Organis
     m_table->setIconSize(QSize(kThumbPx, kThumbPx * 3 / 4));
     connect(m_table, &QTableWidget::itemChanged, this, [this] { updateButtons(); });
 
-    m_status = new QLabel(this);
-    m_status->setWordWrap(true);
+    m_status = new DialogMessage(this);
+    m_status->setObjectName(QStringLiteral("identifyRunsMessage"));
     m_identify = new QPushButton(tr("Identify"), this);
     m_identify->setToolTip(tr("Send each run's first photo to iNaturalist's computer vision, one at "
                               "a time. They're scored, not posted."));
@@ -105,7 +115,9 @@ IdentifyRunsDialog::IdentifyRunsDialog(Application &app, const organise::Organis
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     auto *layout = new QVBoxLayout(this);
-    layout->addLayout(gapRow);
+    layout->setSpacing(10);
+    layout->addWidget(dialogText);
+    layout->addWidget(options);
     layout->addWidget(m_summary);
     layout->addWidget(m_table, 1);
     layout->addLayout(statusRow);
@@ -177,9 +189,9 @@ void IdentifyRunsDialog::start()
 {
     const QString token = m_app.settings().inatApiToken();
     if (!InatTokenGetter::isUsable(token)) {
-        m_status->setText(token.isEmpty() ? tr("Identifying needs your iNaturalist token. Get one — it "
-                                               "lasts a day.")
-                                          : tr("Your iNaturalist token has expired. Get a fresh one."));
+        m_status->show(token.isEmpty() ? tr("Identifying needs your iNaturalist token. Get one: it lasts a day.")
+                                       : tr("Your iNaturalist token has expired. Get a fresh one."),
+                       QStringLiteral("warn"));
         m_getToken->show();
         return;
     }
@@ -194,7 +206,7 @@ void IdentifyRunsDialog::stop()
 {
     m_running = false;
     m_asking = -1;
-    m_status->setText(tr("Stopped."));
+    m_status->show(tr("Stopped."));
     updateButtons();
 }
 
@@ -211,13 +223,13 @@ void IdentifyRunsDialog::next()
     if (row >= m_starts.size()) {
         m_running = false;
         m_asking = -1;
-        m_status->setText(tr("Done. Check the names, change any that are wrong, then OK."));
+        m_status->show(tr("Done. Check the names, change any that are wrong, then OK."), QStringLiteral("ok"));
         updateButtons();
         return;
     }
     m_asking = row;
     const organise::Item &item = m_session.items().at(m_starts.at(row));
-    m_status->setText(tr("Asking about %1 (%2 of %3)…").arg(item.baseName).arg(row + 1).arg(m_starts.size()));
+    m_status->show(tr("Asking about %1 (%2 of %3)\u2026").arg(item.baseName).arg(row + 1).arg(m_starts.size()));
     m_table->scrollToItem(m_table->item(row, PhotoColumn));
     inat::IdentifyRequest request;
     request.key = item.previewPath;
@@ -260,16 +272,18 @@ void IdentifyRunsDialog::finished(const QString &key, const std::optional<QRectF
     if (!result.ok()) {
         if (result.status == 401) {
             m_running = false;
-            m_status->setText(tr("iNaturalist didn't accept the token — it has probably expired. Get "
-                                 "a fresh one to carry on."));
+            m_status->show(tr("iNaturalist didn't accept the token: it has probably expired. Get a fresh one to "
+                              "carry on."),
+                           QStringLiteral("error"));
             m_getToken->show();
             updateButtons();
             return;
         }
         if (result.status == 403 || result.status == 429) {
             m_running = false;
-            m_status->setText(tr("iNaturalist refused or is busy (it may be limiting requests). Try again "
-                                 "later — what's done so far is kept."));
+            m_status->show(tr("iNaturalist refused or is busy (it may be limiting requests). Try again later: "
+                              "what's done so far is kept."),
+                           QStringLiteral("warn"));
             updateButtons();
             return;
         }

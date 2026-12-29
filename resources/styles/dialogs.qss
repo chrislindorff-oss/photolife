@@ -205,3 +205,31 @@ QListWidget[rows="true"], QTreeWidget[rows="true"], QListView[rows="true"], QTre
     border: 1px solid @borderSubtle@;
     border-radius: @radiusSmall@px;
 }
+
+/* An on-off filter drawn as a chip (UploadPhotoPicker). */
+QCheckBox[chip="true"] {
+    border: 1px solid @borderSubtle@;
+    border-radius: 11px;
+    padding: 2px 10px;
+    spacing: 0px;
+}
+
+QCheckBox[chip="true"]::indicator,
+QCheckBox[chip="true"]::indicator:checked,
+QCheckBox[chip="true"]::indicator:checked:enabled,
+QCheckBox[chip="true"]::indicator:disabled {
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: transparent;
+    image: none;
+}
+
+QCheckBox[chip="true"]:checked {
+    background: @selectedRow@;
+    border: 1px solid @accent@;
+}
+
+QCheckBox[chip="true"]:hover {
+    border: 1px solid @accent@;
+}

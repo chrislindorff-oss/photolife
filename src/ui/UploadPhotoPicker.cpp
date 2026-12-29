@@ -4,6 +4,7 @@
 #include "db/Database.h"
 #include "scan/FileScanner.h"
 #include "thumb/ThumbnailCache.h"
+#include "ui/DialogParts.h"
 
 #include <QCheckBox>
 #include <QDateEdit>
@@ -14,6 +15,7 @@
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
+#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -183,7 +185,9 @@ UploadPhotoPicker::UploadPhotoPicker(Application &app, QWidget *parent)
     : QDialog(parent), m_app(app)
 {
     setWindowTitle(tr("Add Photos to Upload"));
-    resize(900, 640);
+    setObjectName(QStringLiteral("uploadPhotoPicker"));
+    resize(900, 660);
+    auto *find = dialogSection(tr("Find"), this);
 
     m_useDates = new QCheckBox(tr("Taken between"), this);
     m_from = new QDateEdit(QDate::currentDate().addMonths(-1), this);
@@ -195,12 +199,6 @@ UploadPhotoPicker::UploadPhotoPicker(Application &app, QWidget *parent)
     }
     connect(m_useDates, &QCheckBox::toggled, m_from, &QWidget::setEnabled);
     connect(m_useDates, &QCheckBox::toggled, m_to, &QWidget::setEnabled);
-    auto *dates = new QHBoxLayout;
-    dates->addWidget(m_useDates);
-    dates->addWidget(m_from);
-    dates->addWidget(new QLabel(tr("and"), this));
-    dates->addWidget(m_to);
-    dates->addStretch(1);
 
     m_folder = new QLineEdit(this);
     m_folder->setPlaceholderText(tr("Any folder — type part of its name, or Browse for one"));
@@ -213,7 +211,6 @@ UploadPhotoPicker::UploadPhotoPicker(Application &app, QWidget *parent)
     auto *folderRow = new QHBoxLayout;
     folderRow->addWidget(m_folder, 1);
     folderRow->addWidget(browse);
-    folderRow->addWidget(m_subfolders);
 
     m_newBanner = new QWidget(this);
     m_newText = new QLabel(m_newBanner);
@@ -234,12 +231,24 @@ UploadPhotoPicker::UploadPhotoPicker(Application &app, QWidget *parent)
     m_notOnInat = new QCheckBox(tr("Only photos not yet on iNaturalist"), this);
     m_notOnInat->setChecked(true);
 
-    auto *form = new QFormLayout;
-    form->addRow(dates);
+    // The on-off filters as chips, the dates beside theirs.
+    for (QCheckBox *chip : {m_notOnInat, m_subfolders, m_useDates})
+        chip->setProperty("chip", true);
+    auto *chips = new QHBoxLayout;
+    chips->setSpacing(8);
+    chips->addWidget(m_notOnInat);
+    chips->addWidget(m_subfolders);
+    chips->addWidget(m_useDates);
+    chips->addWidget(m_from);
+    chips->addWidget(new QLabel(tr("and"), this));
+    chips->addWidget(m_to);
+    chips->addStretch(1);
+
+    auto *form = new QFormLayout(find);
+    form->addRow(tr("Species:"), m_species);
     form->addRow(tr("Folder:"), folderRow);
     form->addRow(m_newBanner);
-    form->addRow(tr("Species:"), m_species);
-    form->addRow(m_notOnInat);
+    form->addRow(chips);
 
     m_list = new QListWidget(this);
     m_list->setViewMode(QListView::IconMode);
@@ -257,7 +266,8 @@ UploadPhotoPicker::UploadPhotoPicker(Application &app, QWidget *parent)
             accept();
     });
 
-    m_count = new QLabel(this);
+    m_count = dialogSummary(this);
+    m_count->setObjectName(QStringLiteral("pickerSummary"));
     auto *selectAll = new QPushButton(tr("Select All"), this);
     connect(selectAll, &QPushButton::clicked, m_list, &QListWidget::selectAll);
 
@@ -268,12 +278,14 @@ UploadPhotoPicker::UploadPhotoPicker(Application &app, QWidget *parent)
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     auto *bottom = new QHBoxLayout;
-    bottom->addWidget(m_count, 1);
     bottom->addWidget(selectAll);
+    bottom->addStretch(1);
     bottom->addWidget(buttons);
 
     auto *layout = new QVBoxLayout(this);
-    layout->addLayout(form);
+    layout->setSpacing(10);
+    layout->addWidget(find);
+    layout->addWidget(m_count);
     layout->addWidget(m_list, 1);
     layout->addLayout(bottom);
 
@@ -339,7 +351,7 @@ void UploadPhotoPicker::search()
     }
     countNew();
     m_count->setText(found.size() >= filter.limit
-                         ? tr("Showing the newest %1 photos — narrow the search to see others.").arg(found.size())
+                         ? tr("Showing the newest %1 photos: narrow the search to see others.").arg(found.size())
                          : found.size() == 1 ? tr("1 photo found.")
                                              : tr("%1 photos found.").arg(found.size()));
     updateAdd();

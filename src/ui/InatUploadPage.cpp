@@ -1,6 +1,7 @@
 #include "ui/InatUploadPage.h"
 
 #include "ui/ConfirmDialog.h"
+#include "ui/DialogParts.h"
 
 #include "ui/AnnotationsDialog.h"
 
@@ -36,6 +37,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDropEvent>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLineEdit>
@@ -993,8 +995,11 @@ void InatUploadPage::identify()
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     auto *layout = new QVBoxLayout(&dialog);
-    auto *label = new QLabel(tr("Pick what <b>%1</b> shows:").arg(photo.label.toHtmlEscaped()), &dialog);
-    layout->addWidget(label);
+    layout->setSpacing(10);
+    layout->addWidget(dialogIntro(tr("iNaturalist's computer vision suggests what <b>%1</b> shows: choose one. "
+                                     "It's scored, not posted.")
+                                      .arg(photo.label.toHtmlEscaped()),
+                                  &dialog));
     layout->addWidget(panel, 1);
     layout->addWidget(buttons);
     dialog.resize(560, 520);
@@ -1048,10 +1053,27 @@ void InatUploadPage::setDate()
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *message = new DialogMessage(&dialog);
+    auto check = [&] {
+        const bool later = edit->dateTime() > QDateTime::currentDateTime();
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(!later);
+        if (later)
+            message->show(tr("That's still to come: choose when it was seen."), QStringLiteral("warn"));
+        else
+            message->clear();
+    };
+    connect(edit, &QDateTimeEdit::dateTimeChanged, &dialog, check);
+    auto *section = dialogSection(tr("Seen"), &dialog);
+    auto *sectionLayout = new QVBoxLayout(section);
+    sectionLayout->addWidget(edit);
     auto *layout = new QVBoxLayout(&dialog);
-    layout->addWidget(new QLabel(tr("None of these photos has a date. When was it seen?"), &dialog));
-    layout->addWidget(edit);
+    layout->setSpacing(10);
+    layout->addWidget(dialogIntro(tr("None of these photos has a date. When was it seen?"), &dialog));
+    layout->addWidget(section);
+    layout->addWidget(message);
     layout->addWidget(buttons);
+    check();
+    fitToWidth(&dialog, 360);
     if (dialog.exec() != QDialog::Accepted)
         return;
     row.obs.when = edit->dateTime();
@@ -1184,20 +1206,21 @@ void InatUploadPage::editNote(int r)
         return;
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Note"));
-    auto *label = new QLabel(tr("Note for <b>%1</b>, sent as the observation's description:")
-                                 .arg(speciesText(m_rows.at(r).obs.taxon).toHtmlEscaped()),
-                             &dialog);
-    label->setWordWrap(true);
+    auto *label = dialogIntro(tr("Note for <b>%1</b>, sent as the observation's description.")
+                                  .arg(speciesText(m_rows.at(r).obs.taxon).toHtmlEscaped()),
+                              &dialog);
     auto *edit = new QPlainTextEdit(m_rows.at(r).obs.note, &dialog);
     edit->setTabChangesFocus(true);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    edit->setPlaceholderText(tr("Behaviour, habitat, what it was on\u2026"));
     auto *layout = new QVBoxLayout(&dialog);
+    layout->setSpacing(10);
     layout->addWidget(label);
     layout->addWidget(edit, 1);
     layout->addWidget(buttons);
-    dialog.resize(480, 260);
+    dialog.resize(480, 280);
     edit->setFocus();
     edit->moveCursor(QTextCursor::End);
     if (dialog.exec() != QDialog::Accepted)

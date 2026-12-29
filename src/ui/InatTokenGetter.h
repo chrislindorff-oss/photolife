@@ -4,11 +4,14 @@
 #include <QString>
 
 class QColor;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QProgressBar;
 class QPushButton;
 class QTimer;
+
+class TestPhase14Dialogs;
 
 namespace pl {
 
@@ -41,24 +44,31 @@ public:
     static constexpr int kWatchSeconds = 5 * 60;
 
 private:
+    friend class ::TestPhase14Dialogs;   // builds one without opening the browser
     explicit InatTokenGetter(Application &app);
     void openPage();
     // (Re)starts the five minutes; `waiting` is what the status says meanwhile.
-    void watch(const QString &waiting = {});
+    void watch(const QString &waiting = {}, const QString &tone = QStringLiteral("muted"));
     void tick();
     void clipboardChanged();
     // `text` copied or pasted: the token in it, or why there isn't one.
     void take(const QString &text, bool copied);
     void check(const QString &token);
-    void say(const QString &text, const QColor &color, bool busy);
+    // tone: muted | ok | warn | error, as DialogMessage.
+    void say(const QString &text, const QString &tone, bool busy);
+    // The step cards: 0 the page opened, 1 signed in, 2 copied; done ones ticked.
+    void setStepsDone(int done);
 
     Application &m_app;
     QTimer *m_tick = nullptr;
     int m_secondsLeft = 0;
     bool m_watching = false;
     QString m_waiting;   // what the status says while watching
+    QString m_waitingTone;
 
-    QLabel *m_status = nullptr;
+    QList<QFrame *> m_cards;
+    QList<QLabel *> m_badges;
+    class DialogMessage *m_status = nullptr;
     QProgressBar *m_busy = nullptr;
     QLineEdit *m_paste = nullptr;
     QPushButton *m_again = nullptr;

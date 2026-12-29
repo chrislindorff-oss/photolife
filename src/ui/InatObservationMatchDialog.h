@@ -186,7 +186,8 @@ private:
     QLabel *m_ownCaption = nullptr;
     QToolButton *m_ownPrevious = nullptr;
     QToolButton *m_ownNext = nullptr;
-    QLabel *m_status = nullptr;
+    class DialogMessage *m_status = nullptr;
+    QLabel *m_pairSummary = nullptr;
     QListWidget *m_candidates = nullptr;
     QPushButton *m_pairButton = nullptr;
     QPushButton *m_unpairButton = nullptr;

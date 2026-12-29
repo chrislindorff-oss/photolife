@@ -53,7 +53,7 @@ private:
     QCheckBox *m_commonNames = nullptr;
     QLabel *m_summary = nullptr;
     QTableWidget *m_table = nullptr;
-    QLabel *m_status = nullptr;
+    class DialogMessage *m_status = nullptr;
     QPushButton *m_identify = nullptr;
     QPushButton *m_getToken = nullptr;
     QPushButton *m_ok = nullptr;

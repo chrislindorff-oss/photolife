@@ -43,6 +43,7 @@ private:
     QListWidget *m_hitList = nullptr;
     QListWidget *m_theirs = nullptr;
     QLabel *m_details = nullptr;
+    QLabel *m_summary = nullptr;
     QPushButton *m_addTo = nullptr;
     Choice m_choice = UploadNew;
 };

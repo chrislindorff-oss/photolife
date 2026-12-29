@@ -6,6 +6,15 @@
 #include "TestHome.h"
 
 #include "FakeTransport.h"
+#include "app/Application.h"
+#include "catalogue/PhotoOfTheDay.h"
+#include "settings/Settings.h"
+#include "ui/GpxGeotagDialog.h"
+#include "ui/InatTokenGetter.h"
+#include "ui/PhotoOfTheDayDialog.h"
+#include "ui/TripsDialog.h"
+#include "ui/UploadDuplicateDialog.h"
+#include "ui/UploadPhotoPicker.h"
 #include "collection/ContactSheetWriter.h"
 #include "net/HttpClient.h"
 #include "net/INatClient.h"
@@ -27,6 +36,8 @@
 #include <QComboBox>
 #include <QDateEdit>
 #include <QDialogButtonBox>
+#include <QFrame>
+#include <QTimer>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -163,8 +174,109 @@ class TestPhase14Dialogs : public QObject
 {
     Q_OBJECT
 
+    QTemporaryDir m_home;
+    std::unique_ptr<Application> m_app;
+
+    InatTokenGetter *tokenGetter() { return new InatTokenGetter(*m_app); }
+
+    catalogue::PhotoOfTheDay::Pick pick() const
+    {
+        catalogue::PhotoOfTheDay::Pick p;
+        p.captureId = 1;
+        p.path = m_home.filePath(QStringLiteral("robin.jpg"));
+        p.name = QStringLiteral("Petroica boodang");
+        p.commonName = QStringLiteral("Scarlet Robin");
+        p.rank = QStringLiteral("species");
+        p.capturedOn = QStringLiteral("2025-03-03T08:10:00");
+        p.latitude = -37.905;
+        p.longitude = 144.213;
+        p.bestShot = true;
+        return p;
+    }
+
+    // Runs `look` on the next modal dialog that opens, then closes it.
+    void onNextModal(std::function<void(QDialog *)> look)
+    {
+        QTimer::singleShot(50, [look] {
+            if (auto *d = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                look(d);
+                d->reject();
+            }
+        });
+    }
+
 private slots:
-    void initTestCase() { testhome::use(); }
+    void initTestCase()
+    {
+        QVERIFY(m_home.isValid());
+        testhome::use(m_home.path());
+        m_app = std::make_unique<Application>();
+        m_app->setInteractive(false);
+        QVERIFY(m_app->initialize());
+        auto fake = std::make_unique<FakeTransport>();   // never the real iNaturalist
+        fake->responder = [](const net::Transport::Request &, int) { return FakeTransport::httpStatus(404); };
+        m_app->http().setTransportForTesting(std::move(fake));
+    }
+
+    void tokenSteps()
+    {
+        InatTokenGetter *getter = tokenGetter();
+        const QList<QFrame *> cards = getter->findChildren<QFrame *>(QStringLiteral("guideCard"));
+        QCOMPARE(cards.size(), 3);
+        const QList<QLabel *> badges = getter->findChildren<QLabel *>(QStringLiteral("guideBadge"));
+        QCOMPARE(badges.value(0)->text(), QStringLiteral("\u2713"));   // the page is opened
+        QCOMPARE(badges.value(0)->property("state").toString(), QStringLiteral("done"));
+        QCOMPARE(badges.value(2)->property("state").toString(), QStringLiteral("next"));
+        delete getter;
+    }
+
+    void gpxGeotagSays()
+    {
+        QTemporaryDir dir;
+        // Two within 5 minutes of a track point; one has only a date.
+        const QList<QDateTime> taken = {QDateTime(QDate(2025, 3, 3), QTime(8, 2), Qt::UTC).toLocalTime(),
+                                        QDateTime(QDate(2025, 3, 3), QTime(9, 3), Qt::UTC).toLocalTime(), QDateTime()};
+        GpxGeotagDialog dialog(*m_app, taken);
+        auto *summary = named<QLabel>(&dialog, "gpxSummary");
+        QVERIFY(summary->text().startsWith(QStringLiteral("Choose the track")));
+        dialog.useTrack(writeTrack(dir));
+        QCOMPARE(summary->text(), QStringLiteral("2 of 3 photo(s) fall on the track"));
+        auto *message = named<DialogMessage>(&dialog, "gpxMessage");
+        QCOMPARE(message->tone(), QStringLiteral("warn"));
+        QCOMPARE(dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->text(),
+                 QStringLiteral("Geotag 2 Photo(s)"));
+    }
+
+    void photoOfTheDayChips()
+    {
+        PhotoOfTheDayDialog dialog(*m_app, pick());
+        const QList<QLabel *> chips = dialog.findChildren<QLabel *>(QStringLiteral("photoOfTheDayChip"));
+        QCOMPARE(chips.size(), 4);   // when, where, file, best shot
+        QCOMPARE(chips.last()->property("tone").toString(), QStringLiteral("gold"));
+        QVERIFY(buttonText(&dialog, QStringLiteral("Open File")));
+    }
+
+    void tripsRows()
+    {
+        m_app->settings().setLifeListTrips({QStringLiteral("Grampians\t2025-03-01\t2025-03-05\tGrampians")});
+        bool looked = false;
+        onNextModal([&](QDialog *d) {
+            auto *list = d->findChild<QListWidget *>(QStringLiteral("tripsList"));
+            QCOMPARE(list->count(), 1);
+            QCOMPARE(list->item(0)->data(RowDelegate::CountRole).toString(), QStringLiteral("5 day(s)"));
+            QCOMPARE(d->findChild<QLabel *>(QStringLiteral("tripsSummary"))->text(), QStringLiteral("1 trip(s)"));
+            // Naming it is the first thing asked.
+            d->findChild<QLineEdit *>(QStringLiteral("tripName"))->clear();
+            list->setCurrentRow(-1);
+            d->findChild<QLineEdit *>(QStringLiteral("tripName"))->clear();
+            d->findChild<QPushButton *>(QStringLiteral("tripAdd"))->click();
+            auto *message = d->findChild<DialogMessage *>(QStringLiteral("tripsMessage"));
+            QCOMPARE(message->text(), QStringLiteral("Give the trip a name."));
+            looked = true;
+        });
+        QVERIFY(!trips::edit(*m_app, nullptr));
+        QVERIFY(looked);
+    }
 
     void duplicatesRows()
     {
@@ -429,6 +541,30 @@ private slots:
                 initial.title = QStringLiteral("Orchids");
                 ContactSheetDialog d(initial, QStringLiteral("/tmp/orchids.pdf"), 120, 96);
                 shoot(d, "contactsheet");
+            }
+            {
+                InatTokenGetter *getter = tokenGetter();
+                shoot(*getter, "token");
+                delete getter;
+                PhotoOfTheDayDialog potd(*m_app, pick());
+                potd.resize(900, 600);
+                shoot(potd, "photooftheday");
+                onNextModal([&](QDialog *d) {
+                    d->grab().save(QStringLiteral("%1/trips-%2.png").arg(out, QLatin1String(look.name)));
+                });
+                trips::edit(*m_app, nullptr);
+                UploadPhotoPicker picker(*m_app);
+                shoot(picker, "uploadpicker");
+                inat::UploadPhoto mine;
+                mine.label = QStringLiteral("Scarlet Robin 1.JPG");
+                inat::DuplicateHit hit;
+                hit.existing.id = 123456;
+                hit.existing.taxonName = QStringLiteral("Petroica boodang");
+                hit.existing.date = QDate(2025, 3, 3);
+                hit.existing.placeGuess = QStringLiteral("Anakie, Victoria");
+                hit.reasons = QStringLiteral("the same species, 3 minutes and 40 m apart");
+                UploadDuplicateDialog duplicate(*m_app, {mine, mine}, {hit});
+                shoot(duplicate, "uploadduplicate");
             }
             {
                 QTemporaryDir dir;

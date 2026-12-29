@@ -1,4 +1,5 @@
 #include "ui/InatObservationMatchDialog.h"
+#include "ui/DialogParts.h"
 
 #include "geo/Distance.h"
 #include "net/INatClient.h"
@@ -188,8 +189,11 @@ InatObservationMatchDialog::InatObservationMatchDialog(net::INatClient &inat, ne
     const bool anyTimed = std::any_of(m_items.cbegin(), m_items.cend(),
                                       [](const Selection::Photo &p) { return p.taken.isValid(); });
 
-    m_status = new QLabel(this);
-    m_status->setWordWrap(true);
+    m_pairSummary = dialogSummary(this);
+    m_pairSummary->setObjectName(QStringLiteral("matchSummary"));
+    m_pairSummary->setText(tr("%n photo(s)", nullptr, int(m_items.size())));
+    m_status = new DialogMessage(this);
+    m_status->setObjectName(QStringLiteral("matchMessage"));
 
     // How near in time: narrow first; the counts say what widening would add.
     m_window = Window(std::clamp(m_selection.window, 0, 2));
@@ -436,7 +440,11 @@ InatObservationMatchDialog::InatObservationMatchDialog(net::INatClient &inat, ne
         connect(box, &QCheckBox::clicked, this, [this, box] { m_touched.insert(box); });
 
     m_summary = new QLabel(this);
+    m_summary->setObjectName(QStringLiteral("matchApplySummary"));
     m_summary->setWordWrap(true);
+    m_applyHeading->setObjectName(QStringLiteral("dialogIntro"));
+    m_applyHeading->setProperty("dialogPart", QStringLiteral("intro"));
+    m_applyHeading->setWordWrap(true);
 
     auto *speciesBox = new QVBoxLayout;
     speciesBox->addWidget(m_applySpecies);
@@ -466,7 +474,8 @@ InatObservationMatchDialog::InatObservationMatchDialog(net::INatClient &inat, ne
     options->addLayout(speciesBox, 3);
     options->addLayout(coordinatesBox, 2);
     options->addLayout(rememberBox, 2);
-    auto *applyBox = new QVBoxLayout;
+    auto *applySection = dialogSection(tr("Take from each observation"), this);
+    auto *applyBox = new QVBoxLayout(applySection);
     applyBox->addWidget(m_applyHeading);
     applyBox->addLayout(options);
     applyBox->addWidget(m_summary);
@@ -477,10 +486,12 @@ InatObservationMatchDialog::InatObservationMatchDialog(net::INatClient &inat, ne
     connect(m_buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     auto *layout = new QVBoxLayout(this);
+    layout->setSpacing(10);
+    layout->addWidget(m_pairSummary);
     layout->addLayout(windowRow);
     layout->addWidget(m_status);
     layout->addLayout(middle, 1);
-    layout->addLayout(applyBox);
+    layout->addWidget(applySection);
     layout->addWidget(m_buttons);
 
     connect(&m_photos, &net::PhotoCache::ready, this, [this](const QString &url) { onPhotoReady(url); });
@@ -495,7 +506,7 @@ InatObservationMatchDialog::InatObservationMatchDialog(net::INatClient &inat, ne
     if (!m_items.isEmpty())
         m_photoList->setCurrentRow(0, QItemSelectionModel::NoUpdate);
     showOwnPhoto();
-    m_status->setText(tr("Searching your iNaturalist observations…"));
+    m_status->show(tr("Searching your iNaturalist observations\u2026"));
     populateCandidates();
     runSearch(0, 1);
 }
@@ -821,7 +832,7 @@ void InatObservationMatchDialog::runSearch(int run, int page)
             if (!self)
                 return;
             if (!out.ok()) {
-                self->m_status->setText(tr("Search failed: %1").arg(out.error));
+                self->m_status->show(tr("Search failed: %1").arg(out.error), QStringLiteral("error"));
                 self->populateCandidates();
                 return;
             }
@@ -1039,7 +1050,14 @@ void InatObservationMatchDialog::updateStatus()
                     + tr("%n not paired: select them, then double-click their observation (or press Enter).",
                          nullptr, left);
     }
-    m_status->setText(text);
+    m_status->show(text, !m_observations.isEmpty() && pairedCount() < m_items.size() ? QStringLiteral("warn")
+                                                                                      : QStringLiteral("muted"));
+    const int paired = pairedCount();
+    const int left = int(m_items.size()) - paired;
+    QStringList parts{tr("%n photo(s)", nullptr, int(m_items.size())), tr("%1 paired").arg(paired)};
+    if (left > 0)
+        parts << tr("%1 without an observation").arg(left);
+    m_pairSummary->setText(parts.join(QStringLiteral(" \u00B7 ")));
 }
 
 void InatObservationMatchDialog::updateOptions()
@@ -1069,9 +1087,9 @@ void InatObservationMatchDialog::updateOptions()
     if (used.size() != 1)
         only.reset();
 
-    m_applyHeading->setText(paired == 0 ? tr("<b>Apply to the paired photos</b> — none paired yet.")
-                                        : tr("<b>Apply to the %n paired photo(s), each from its own observation:</b>",
-                                             nullptr, paired));
+    m_applyHeading->setText(paired == 0 ? tr("For the paired photos: none paired yet.")
+                                        : tr("For the %n paired photo(s), each from its own observation.", nullptr,
+                                             paired));
     const auto setDefault = [this](QCheckBox *box, bool on) {
         if (!m_touched.contains(box))
             box->setChecked(on);

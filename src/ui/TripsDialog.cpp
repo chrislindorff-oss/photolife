@@ -192,7 +192,8 @@ bool edit(Application &app, QWidget *parent, int *added)
     form->addRow(tr("Dates:"), dates);
     form->addRow(tr("Places:"), place);
     auto *sectionButtons = new QHBoxLayout;
-    sectionButtons->addWidget(message, 1);
+    sectionButtons->addWidget(message, 10);
+    sectionButtons->addStretch(1);   // the buttons their own size while there's no message
     sectionButtons->addWidget(save);
     sectionButtons->addWidget(add);
     auto *sectionLayout = new QVBoxLayout(section);
