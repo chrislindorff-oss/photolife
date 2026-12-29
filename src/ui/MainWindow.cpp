@@ -8011,13 +8011,25 @@ void MainWindow::manageLibraryFolders()
 {
     if (!ensureCanEdit())
         return;
-    if (m_app.scanService().isRunning()) {
-        QMessageBox::information(this, tr("Manage Library Folders"),
-                                 tr("Wait for the current scan to finish first."));
-        return;
-    }
 
     LibraryFoldersDialog dialog(m_app, this);
+    // A scan running (or started from here) is shown on its folders, and
+    // nothing that changes the library is offered until it's done.
+    scan::ScanService &scanner = m_app.scanService();
+    if (scanner.isRunning())
+        dialog.setScanning(scanner.roots());
+    connect(&scanner, &scan::ScanService::started, &dialog, [&dialog, &scanner] { dialog.setScanning(scanner.roots()); });
+    connect(&scanner, &scan::ScanService::finished, &dialog, [&dialog] { dialog.setScanning({}); });
+    connect(&dialog, &LibraryFoldersDialog::addFolderRequested, this, [this, &dialog] {
+        addWatchedFolder();
+        dialog.reload();
+    });
+    connect(&dialog, &LibraryFoldersDialog::rescanRequested, this, [this](const QString &root) {
+        if (m_app.scanService().isRunning())
+            return;
+        m_app.scanService().start({root});
+        beginScanProgress(tr("Rescanning %1").arg(QDir::toNativeSeparators(root)));
+    });
     // Sorted: everything there is catalogued and matched again, once the
     // dialog is closed.
     QStringList sorted;

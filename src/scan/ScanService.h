@@ -25,6 +25,8 @@ public:
     ~ScanService() override;
 
     bool isRunning() const { return m_running; }
+    // The folders the running (or last) scan was given.
+    QStringList roots() const { return m_roots; }
 
 public slots:
     void start(const QStringList &roots);
@@ -45,6 +47,7 @@ private:
     Worker *m_worker = nullptr;
     std::shared_ptr<std::atomic_bool> m_cancel;
     bool m_running = false;
+    QStringList m_roots;
 };
 
 } // namespace pl::scan

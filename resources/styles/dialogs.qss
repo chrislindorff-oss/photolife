@@ -77,3 +77,26 @@ QLabel#newTreeSize[tone="size"] {
     color: @textPrimary@;
     font-weight: 600;
 }
+
+/* ---------- Dialog intro and message lines (LibraryFoldersDialog, ...) ---------- */
+
+QLabel#dialogIntro {
+    color: @textMuted@;
+}
+
+/* A result or problem, shown in the dialog rather than a message box. */
+QLabel#dialogMessage {
+    border-radius: @radiusSmall@px;
+    padding: 6px 8px;
+}
+
+QLabel#dialogMessage[tone="muted"] { color: @textMuted@; }
+QLabel#dialogMessage[tone="ok"] { color: @statusOk@; border: 1px solid @statusOk@; }
+QLabel#dialogMessage[tone="warn"] { color: @statusWarn@; border: 1px solid @statusWarn@; }
+QLabel#dialogMessage[tone="error"] { color: @statusErr@; border: 1px solid @statusErr@; }
+
+QListWidget#libraryFolders {
+    background: @surface@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radiusSmall@px;
+}

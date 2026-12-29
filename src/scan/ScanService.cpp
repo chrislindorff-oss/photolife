@@ -95,6 +95,7 @@ void ScanService::start(const QStringList &roots)
     if (m_running)
         return;
     m_running = true;
+    m_roots = roots;
     m_cancel = std::make_shared<std::atomic_bool>(false);
 
     m_worker = new Worker(m_descriptor, roots, m_cancel);
