@@ -505,8 +505,40 @@ QToolButton#inatAccountChip[needsSetup="true"] {
 
 /* The frame round the photo: the canvas lifted a shade, its text light on it
    (or dark, on a light mat), whatever the app's theme. */
-QDialog#imageViewer, QDialog#compareViewer {
+QDialog#imageViewer, QDialog#compareViewer, QDialog#referencePhoto, QDialog#photoOfTheDay {
     background: @viewerCanvas@;
+}
+
+QDialog#photoOfTheDay QLabel, QDialog#photoOfTheDay QCheckBox {
+    color: @viewerChromeText@;
+    background: transparent;
+}
+
+QDialog#photoOfTheDay QLabel[viewerMuted="true"] {
+    color: @viewerChromeMuted@;
+}
+
+QDialog#photoOfTheDay QLabel[viewerMark="true"][tone="gold"] {
+    color: #E8B52C;
+    border-color: #E8B52C;
+}
+
+QDialog#photoOfTheDay QPushButton {
+    background: @viewerChrome@;
+    color: @viewerChromeText@;
+    border: 1px solid @viewerChromeBorder@;
+}
+
+QDialog#photoOfTheDay QPushButton:hover {
+    background: @viewerChromeHover@;
+}
+
+QDialog#photoOfTheDay QPushButton:default {
+    border: 1px solid @accent@;
+}
+
+QLabel#referencePhotoImage {
+    color: @viewerChromeMuted@;
 }
 
 QFrame#viewerBar {

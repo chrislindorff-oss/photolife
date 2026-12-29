@@ -5,7 +5,9 @@
 #include <QDialog>
 #include <QList>
 
-class QTreeWidget;
+class QLabel;
+class QListWidget;
+class QPushButton;
 
 namespace pl {
 
@@ -28,9 +30,12 @@ public:
 
 private:
     void setAllChecked(bool checked);
+    void updateSummary();
 
     QList<match::StaleDecision> m_stale;   // index = row
-    QTreeWidget *m_list = nullptr;
+    QListWidget *m_list = nullptr;
+    QLabel *m_summary = nullptr;
+    QPushButton *m_apply = nullptr;
 };
 
 } // namespace pl

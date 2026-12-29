@@ -150,6 +150,8 @@ qt_add_library(photolife_core STATIC
     ui/StatusTaskWidget.h   ui/StatusTaskWidget.cpp
     ui/CompareViewer.h      ui/CompareViewer.cpp
     ui/DuplicatesDialog.h   ui/DuplicatesDialog.cpp
+    ui/MissingPhotosDialog.h ui/MissingPhotosDialog.cpp
+    ui/DateRangeDialog.h    ui/DateRangeDialog.cpp
     ui/CaptureDelegate.h    ui/CaptureDelegate.cpp
     ui/ContactSheetDialog.h ui/ContactSheetDialog.cpp
     ui/CoveragePanel.h      ui/CoveragePanel.cpp

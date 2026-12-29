@@ -15,6 +15,7 @@ class QSpinBox;
 namespace pl {
 
 class ContactSheetPreview;
+class DialogMessage;
 
 // Settings for exporting the Reference Photos tab as a PDF contact sheet:
 // page and grid (thumbnail size), headings, captions, photo credits and the
@@ -48,6 +49,8 @@ private:
     QSpinBox *m_columns = nullptr;
     QCheckBox *m_cropSquare = nullptr;
     QLabel *m_summary = nullptr;
+    QLabel *m_detail = nullptr;
+    DialogMessage *m_message = nullptr;
     ContactSheetPreview *m_preview = nullptr;
 
     QLineEdit *m_title = nullptr;

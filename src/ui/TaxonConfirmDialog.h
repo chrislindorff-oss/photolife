@@ -44,7 +44,7 @@ private:
     QLineEdit *m_query = nullptr;
     QComboBox *m_rank = nullptr;
     QListWidget *m_candidates = nullptr;
-    QLabel *m_status = nullptr;
+    class DialogMessage *m_status = nullptr;
     QDialogButtonBox *m_buttons = nullptr;
     QList<pl::taxonomy::Taxon> m_taxa;   // indices line up with m_candidates rows
 };

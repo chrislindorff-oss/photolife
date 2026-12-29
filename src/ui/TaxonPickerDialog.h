@@ -8,6 +8,7 @@
 
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 
 namespace pl {
 
@@ -31,6 +32,8 @@ private:
     pl::match::CandidateFinder m_finder;
     QLineEdit *m_search = nullptr;
     QListWidget *m_candidates = nullptr;
+    class DialogMessage *m_message = nullptr;
+    QPushButton *m_choose = nullptr;
 };
 
 } // namespace pl

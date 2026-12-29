@@ -3,7 +3,9 @@
 #include <QLabel>
 #include <QString>
 
+class QAbstractItemView;
 class QGroupBox;
+class QPushButton;
 class QWidget;
 
 namespace pl {
@@ -18,6 +20,15 @@ QLabel *dialogIntro(const QString &text, QWidget *parent);
 QLabel *dialogSummary(QWidget *parent);
 // A titled group of controls.
 QGroupBox *dialogSection(const QString &title, QWidget *parent);
+
+// Draw a list's items as two-line rows (RowDelegate: bold name and chips, a
+// muted detail and a count), in the rounded list frame the dialogs share.
+void useRows(QAbstractItemView *view);
+
+// A button that deletes, removes or overwrites: filled red (risk="danger").
+void markRisky(QPushButton *button);
+// The safe button as the default, outlined rather than filled, beside a risky one.
+void markQuietDefault(QPushButton *button);
 
 // "#dialogMessage[tone]": a result or problem shown in the dialog itself.
 // Hidden while there's nothing to say.

@@ -78,7 +78,7 @@ ConfirmDialog::ConfirmDialog(const Confirm &c, QWidget *parent)
     auto *acceptButton = new QPushButton(c.accept.isEmpty() ? tr("OK") : c.accept, this);
     acceptButton->setObjectName(QStringLiteral("confirmAccept"));
     if (c.risky)
-        acceptButton->setProperty("risk", QStringLiteral("danger"));
+        markRisky(acceptButton);
     connect(acceptButton, &QPushButton::clicked, this, choice(0));
     buttons->addWidget(acceptButton);
     choices << acceptButton;
@@ -100,9 +100,10 @@ ConfirmDialog::ConfirmDialog(const Confirm &c, QWidget *parent)
         b->setAutoDefault(false);
     const int which = c.byDefault == -2 ? (c.risky ? -1 : 0) : c.byDefault;
     QPushButton *byDefault = which >= 0 && which < choices.size() ? choices.at(which) : cancel;
-    byDefault->setDefault(true);
     if (byDefault == cancel)
-        cancel->setProperty("quiet", true);   // the default, without the accent fill
+        markQuietDefault(cancel);   // the default, without the accent fill
+    else
+        byDefault->setDefault(true);
     byDefault->setFocus();
 }
 

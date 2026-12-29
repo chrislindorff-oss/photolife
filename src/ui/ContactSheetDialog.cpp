@@ -1,5 +1,7 @@
 #include "ui/ContactSheetDialog.h"
 
+#include "ui/DialogParts.h"
+
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -162,6 +164,7 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetOptions &initial,
     : QDialog(parent), m_speciesCount(speciesCount), m_withPhotoCount(withPhotoCount)
 {
     setWindowTitle(tr("Export Contact Sheet"));
+    setObjectName(QStringLiteral("contactSheetDialog"));
 
     // --- Layout ------------------------------------------------------------
     m_pageSize = new QComboBox(this);
@@ -193,17 +196,12 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetOptions &initial,
     m_cropSquare->setChecked(initial.cropSquare);
     m_cropSquare->setToolTip(tr("Off: each photo is shown whole, fitted inside its square."));
 
-    m_summary = new QLabel(this);
-    m_summary->setWordWrap(true);
-
-    auto *layoutForm = new QFormLayout;
-    layoutForm->addRow(tr("Page size:"), m_pageSize);
-    layoutForm->addRow(tr("Orientation:"), m_orientation);
-    layoutForm->addRow(tr("Thumbnail size:"), sizeRow);
-    layoutForm->addRow(QString(), m_cropSquare);
-    layoutForm->addRow(QString(), m_summary);
-    auto *layoutBox = new QGroupBox(tr("Layout"), this);
-    layoutBox->setLayout(layoutForm);
+    m_summary = dialogSummary(this);
+    m_summary->setObjectName(QStringLiteral("contactSheetSummary"));
+    m_detail = dialogIntro(QString(), this);
+    m_detail->setObjectName(QStringLiteral("contactSheetDetail"));
+    m_message = new DialogMessage(this);
+    m_message->setObjectName(QStringLiteral("contactSheetMessage"));
 
     // --- Headings ----------------------------------------------------------
     m_title = new QLineEdit(initial.title, this);
@@ -241,14 +239,6 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetOptions &initial,
     showRow->addWidget(m_showPageNumbers);
     showRow->addStretch(1);
 
-    auto *headingForm = new QFormLayout;
-    headingForm->addRow(tr("Title:"), m_title);
-    headingForm->addRow(tr("Subtitle:"), m_subtitle);
-    headingForm->addRow(tr("Group by:"), m_groupBy);
-    headingForm->addRow(QString(), m_groupNewRow);
-    headingForm->addRow(tr("Show:"), showRow);
-    auto *headingBox = new QGroupBox(tr("Headings"), this);
-    headingBox->setLayout(headingForm);
 
     // --- Captions ----------------------------------------------------------
     m_captionScientific = new QCheckBox(tr("Scientific name"), this);
@@ -258,16 +248,6 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetOptions &initial,
     m_includeMissing = new QCheckBox(tr("Include species with no reference photo"), this);
     m_includeMissing->setChecked(initial.includeMissing);
     m_includeMissing->setEnabled(withPhotoCount < speciesCount);
-
-    auto *captionLayout = new QVBoxLayout;
-    auto *nameRow = new QHBoxLayout;
-    nameRow->addWidget(m_captionScientific);
-    nameRow->addWidget(m_captionCommon);
-    nameRow->addStretch(1);
-    captionLayout->addLayout(nameRow);
-    captionLayout->addWidget(m_includeMissing);
-    auto *captionBox = new QGroupBox(tr("Captions"), this);
-    captionBox->setLayout(captionLayout);
 
     // --- Credits -----------------------------------------------------------
     m_creditsPage = new QRadioButton(tr("Numbered list on a credits page at the end"), this);
@@ -282,34 +262,60 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetOptions &initial,
     case ContactSheetOptions::CreditsUnderPhoto: m_creditsUnder->setChecked(true); break;
     case ContactSheetOptions::CreditsPage: m_creditsPage->setChecked(true); break;
     }
-    auto *creditsNote = new QLabel(
-        tr("<small>Most iNaturalist photos are Creative Commons licensed, which requires "
-           "crediting the photographer when you share them.</small>"),
-        this);
-    creditsNote->setWordWrap(true);
-    auto *creditsLayout = new QVBoxLayout;
-    creditsLayout->addWidget(m_creditsPage);
-    creditsLayout->addWidget(m_creditsUnder);
-    creditsLayout->addWidget(m_creditsNone);
-    creditsLayout->addWidget(creditsNote);
-    auto *creditsBox = new QGroupBox(tr("Photo Credits"), this);
-    creditsBox->setLayout(creditsLayout);
+    auto *creditsNote = dialogIntro(tr("Creative Commons photos need their photographer credited."), this);
+    creditsNote->setToolTip(tr("Most iNaturalist photos are Creative Commons licensed, which requires crediting "
+                               "the photographer when you share them."));
 
     // --- Output ------------------------------------------------------------
     m_path = new QLineEdit(initialPath, this);
-    auto *browseButton = new QPushButton(tr("Browse…"), this);
+    m_path->setObjectName(QStringLiteral("contactSheetPath"));
+    auto *browseButton = new QPushButton(tr("Choose\u2026"), this);
+    browseButton->setAutoDefault(false);
     connect(browseButton, &QPushButton::clicked, this, &ContactSheetDialog::browse);
     auto *pathRow = new QHBoxLayout;
     pathRow->addWidget(m_path, 1);
     pathRow->addWidget(browseButton);
-    auto *outputBox = new QGroupBox(tr("Save As"), this);
-    outputBox->setLayout(pathRow);
+
+    // --- The four groups ---------------------------------------------------
+    auto *whatBox = dialogSection(tr("What"), this);
+    auto *whatForm = new QFormLayout(whatBox);
+    whatForm->addRow(tr("Title:"), m_title);
+    whatForm->addRow(tr("Subtitle:"), m_subtitle);
+    whatForm->addRow(tr("Group by:"), m_groupBy);
+    whatForm->addRow(QString(), m_groupNewRow);
+    whatForm->addRow(QString(), m_includeMissing);
+
+    auto *layoutBox = dialogSection(tr("Layout"), this);
+    auto *layoutForm = new QFormLayout(layoutBox);
+    layoutForm->addRow(tr("Page size:"), m_pageSize);
+    layoutForm->addRow(tr("Orientation:"), m_orientation);
+    layoutForm->addRow(tr("Thumbnails:"), sizeRow);
+    layoutForm->addRow(QString(), m_cropSquare);
+    layoutForm->addRow(tr("Show:"), showRow);
+
+    auto *captionBox = dialogSection(tr("Captions"), this);
+    auto *captionForm = new QFormLayout(captionBox);
+    auto *nameRow = new QHBoxLayout;
+    nameRow->addWidget(m_captionScientific);
+    nameRow->addWidget(m_captionCommon);
+    nameRow->addStretch(1);
+    captionForm->addRow(tr("Names:"), nameRow);
+    auto *creditsColumn = new QVBoxLayout;
+    creditsColumn->addWidget(m_creditsPage);
+    creditsColumn->addWidget(m_creditsUnder);
+    creditsColumn->addWidget(m_creditsNone);
+    creditsColumn->addWidget(creditsNote);
+    captionForm->addRow(tr("Photo credits:"), creditsColumn);
+
+    auto *outputBox = dialogSection(tr("File"), this);
+    auto *outputForm = new QFormLayout(outputBox);
+    outputForm->addRow(tr("Save as:"), pathRow);
 
     // --- Preview -----------------------------------------------------------
     m_preview = new ContactSheetPreview(this);
     auto *previewLayout = new QVBoxLayout;
     previewLayout->addWidget(m_preview, 1);
-    auto *previewBox = new QGroupBox(tr("Page Preview"), this);
+    auto *previewBox = dialogSection(tr("Page Preview"), this);
     previewBox->setLayout(previewLayout);
 
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -318,19 +324,27 @@ ContactSheetDialog::ContactSheetDialog(const ContactSheetOptions &initial,
     connect(m_buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     auto *settingsColumn = new QVBoxLayout;
+    settingsColumn->addWidget(whatBox);
     settingsColumn->addWidget(layoutBox);
-    settingsColumn->addWidget(headingBox);
     settingsColumn->addWidget(captionBox);
-    settingsColumn->addWidget(creditsBox);
+    settingsColumn->addWidget(outputBox);
+    settingsColumn->addStretch(1);
 
     auto *columns = new QHBoxLayout;
     columns->addLayout(settingsColumn, 3);
     columns->addWidget(previewBox, 2);
 
+    auto *foot = new QHBoxLayout;
+    foot->addWidget(m_message, 1);
+    foot->addWidget(m_buttons);
+
     auto *root = new QVBoxLayout(this);
+    root->setSpacing(10);
+    root->addWidget(m_summary);
+    root->addWidget(m_detail);
     root->addLayout(columns, 1);
-    root->addWidget(outputBox);
-    root->addWidget(m_buttons);
+    root->addLayout(foot);
+    resize(sizeHint().expandedTo(QSize(760, 0)));
 
     // --- Live updates ------------------------------------------------------
     connect(m_preset, &QComboBox::activated, this, &ContactSheetDialog::onPresetChanged);
@@ -412,20 +426,26 @@ void ContactSheetDialog::updateSummary()
     const int photos = o.includeMissing ? m_speciesCount : m_withPhotoCount;
     const int pages = std::max(1, int(std::ceil(double(photos) / l.perPage())));
 
-    QString text = tr("≈ %1 mm thumbnails · %2 per page · %3 photos on about %n page(s)",
-                      nullptr, pages)
-                       .arg(qRound(l.thumb))
-                       .arg(l.perPage())
-                       .arg(photos);
+    QString pagesText = tr("about %n page(s)", nullptr, pages);
     if (!o.groupRank.isEmpty() && o.groupNewRow)
-        text += tr(", more with group headings");
+        pagesText += tr(", more with group headings");
     if (o.credits == ContactSheetOptions::CreditsPage)
-        text += tr(", plus credits");
-    m_summary->setText(text);
+        pagesText += tr(", plus credits");
+    m_summary->setText(tr("%n species on %1", nullptr, photos).arg(pagesText));
+    m_detail->setText(tr("\u2248 %1 mm thumbnails \u00B7 %2 per page").arg(qRound(l.thumb)).arg(l.perPage()));
     m_preview->setOptions(o);
 
-    m_buttons->button(QDialogButtonBox::Ok)
-        ->setEnabled(photos > 0 && !m_path->text().trimmed().isEmpty());
+    const bool noPath = m_path->text().trimmed().isEmpty();
+    if (photos == 0)
+        m_message->show(m_speciesCount > 0 ? tr("None of these species has a reference photo yet: tick Include "
+                                                "species with no reference photo, or Fetch Reference Photos first.")
+                                           : tr("There are no species to put on the sheet."),
+                        QStringLiteral("warn"));
+    else if (noPath)
+        m_message->show(tr("Choose where to save the PDF."), QStringLiteral("warn"));
+    else
+        m_message->clear();
+    m_buttons->button(QDialogButtonBox::Ok)->setEnabled(photos > 0 && !noPath);
 }
 
 } // namespace pl

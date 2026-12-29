@@ -5,7 +5,7 @@
 #include <QString>
 
 class QLabel;
-class QPushButton;
+class QToolButton;
 
 namespace pl::net {
 class PhotoCache;
@@ -42,9 +42,11 @@ private:
     QString m_url;
     qint64 m_inatId = 0;
 
-    QLabel *m_image;
-    QLabel *m_caption;
-    QPushButton *m_openInat;
+    QLabel *m_image = nullptr;
+    QLabel *m_title = nullptr;
+    QLabel *m_common = nullptr;
+    QLabel *m_rights = nullptr;
+    QToolButton *m_openInat = nullptr;
 
     QPixmap m_current;
 };

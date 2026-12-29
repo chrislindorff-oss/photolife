@@ -2,6 +2,8 @@
 
 #include "app/AppHome.h"
 #include "ui/ConfirmDialog.h"
+#include "ui/DateRangeDialog.h"
+#include "ui/MissingPhotosDialog.h"
 
 #include "app/Application.h"
 #include "app/StorageStats.h"
@@ -2478,56 +2480,19 @@ void MainWindow::showPhotosWithNoPlace()
 
 void MainWindow::chooseDates()
 {
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Choose Dates"));
     const QDate today = QDate::currentDate();
-    auto *from = new QDateEdit(m_photoFilter.hasPeriod() ? m_photoFilter.from : today.addMonths(-1), &dialog);
-    auto *to = new QDateEdit(m_photoFilter.hasPeriod() && m_photoFilter.to.isValid() ? m_photoFilter.to : today,
-                             &dialog);
-    for (QDateEdit *d : {from, to}) {
-        d->setCalendarPopup(true);
-        d->setDisplayFormat(QStringLiteral("d MMM yyyy"));
-        d->setMaximumDate(today);
-    }
-    auto *oneDay = new QPushButton(tr("Just That Day"), &dialog);
-    oneDay->setToolTip(tr("Only the photos taken on the From day"));
-    auto *month = new QPushButton(tr("Its Month"), &dialog);
-    month->setToolTip(tr("The whole month the From day is in"));
-    for (QPushButton *b : {oneDay, month})
-        b->setAutoDefault(false);
-    connect(oneDay, &QPushButton::clicked, &dialog, [from, to] { to->setDate(from->date()); });
-    connect(month, &QPushButton::clicked, &dialog, [from, to] {
-        const QDate first(from->date().year(), from->date().month(), 1);
-        from->setDate(first);
-        to->setDate(std::min(first.addMonths(1).addDays(-1), QDate::currentDate()));
-    });
-    auto *form = new QFormLayout;
-    form->addRow(tr("From:"), from);
-    form->addRow(tr("To:"), to);
-    auto *quick = new QHBoxLayout;
-    quick->addWidget(oneDay);
-    quick->addWidget(month);
-    quick->addStretch(1);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    auto *layout = new QVBoxLayout(&dialog);
-    auto *intro = new QLabel(tr("Count only the photos taken between these days (both included)."), &dialog);
-    intro->setWordWrap(true);
-    layout->addWidget(intro);
-    layout->addLayout(form);
-    layout->addLayout(quick);
-    layout->addWidget(buttons);
-    if (dialog.exec() != QDialog::Accepted || from->date() > to->date()) {
+    DateRangeDialog dialog(m_photoFilter.hasPeriod() ? m_photoFilter.from : today.addMonths(-1),
+                           m_photoFilter.hasPeriod() && m_photoFilter.to.isValid() ? m_photoFilter.to : today, this);
+    if (dialog.exec() != QDialog::Accepted || dialog.from() > dialog.to()) {
         fillTakenCombo();   // back to what was chosen
         return;
     }
+    const QDate start = dialog.from();
     // This month so far still reads as the month.
-    QDate end = to->date();
-    if (from->date().day() == 1 && end == today && today.month() == from->date().month()
-        && today.year() == from->date().year())
-        end = from->date().addMonths(1).addDays(-1);
-    choosePeriod(from->date(), end, QString());
+    QDate end = dialog.to();
+    if (start.day() == 1 && end == today && today.month() == start.month() && today.year() == start.year())
+        end = start.addMonths(1).addDays(-1);
+    choosePeriod(start, end, QString());
 }
 
 void MainWindow::showPlacePicker()
@@ -5983,76 +5948,10 @@ void MainWindow::removeMissingCaptures()
 
     // Show exactly which entries would go; every one is ticked, and the user can
     // untick any they want to keep.
-    QDialog dlg(this);
-    dlg.setWindowTitle(tr("Remove Missing Photos"));
-    auto *layout = new QVBoxLayout(&dlg);
-
-    auto *intro = new QLabel(
-        tr("%n catalogued photo(s) point at a file that is no longer on your drive "
-           "— usually left behind when a file was renamed or moved.\n\n"
-           "Ticked entries will be removed from PhotoLife's catalogue. No files are "
-           "deleted from your drive.",
-           nullptr, int(missing.size())),
-        &dlg);
-    intro->setWordWrap(true);
-    layout->addWidget(intro);
-
-    auto *list = new QListWidget(&dlg);
-    list->setAlternatingRowColors(true);
-    for (const auto &mc : missing) {
-        const QString what = mc.missingPaths.isEmpty()
-                                 ? QDir(mc.folderPath).filePath(mc.baseName)
-                                 : mc.missingPaths.join(QStringLiteral("   +   "));
-        auto *item = new QListWidgetItem(what, list);
-        item->setToolTip(what);
-        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        item->setCheckState(Qt::Checked);
-        item->setData(Qt::UserRole, mc.captureId);
-    }
-    layout->addWidget(list, 1);
-
-    auto *buttons = new QHBoxLayout;
-    auto *checkAll = new QPushButton(tr("Tick All"), &dlg);
-    auto *checkNone = new QPushButton(tr("Untick All"), &dlg);
-    connect(checkAll, &QPushButton::clicked, &dlg, [list] {
-        for (int i = 0; i < list->count(); ++i)
-            list->item(i)->setCheckState(Qt::Checked);
-    });
-    connect(checkNone, &QPushButton::clicked, &dlg, [list] {
-        for (int i = 0; i < list->count(); ++i)
-            list->item(i)->setCheckState(Qt::Unchecked);
-    });
-    buttons->addWidget(checkAll);
-    buttons->addWidget(checkNone);
-    buttons->addStretch(1);
-
-    auto *box = new QDialogButtonBox(&dlg);
-    QPushButton *removeButton =
-        box->addButton(tr("Remove Ticked"), QDialogButtonBox::AcceptRole);
-    box->addButton(QDialogButtonBox::Cancel);
-    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    auto updateRemoveButton = [list, removeButton] {
-        int ticked = 0;
-        for (int i = 0; i < list->count(); ++i)
-            ticked += list->item(i)->checkState() == Qt::Checked ? 1 : 0;
-        removeButton->setEnabled(ticked > 0);
-        removeButton->setText(tr("Remove %n Ticked", nullptr, ticked));
-    };
-    connect(list, &QListWidget::itemChanged, &dlg, updateRemoveButton);
-    updateRemoveButton();
-    buttons->addWidget(box);
-    layout->addLayout(buttons);
-
-    dlg.resize(720, 420);
+    MissingPhotosDialog dlg(missing, this);
     if (dlg.exec() != QDialog::Accepted)
         return;
-
-    QList<int> ids;
-    for (int i = 0; i < list->count(); ++i) {
-        if (list->item(i)->checkState() == Qt::Checked)
-            ids.append(list->item(i)->data(Qt::UserRole).toInt());
-    }
+    const QList<int> ids = dlg.ticked();
     if (ids.isEmpty())
         return;
 

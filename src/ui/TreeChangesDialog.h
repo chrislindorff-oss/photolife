@@ -6,6 +6,7 @@
 #include <QList>
 
 class QComboBox;
+class QLabel;
 class QTreeWidget;
 
 namespace pl {
@@ -34,7 +35,10 @@ public:
     QList<Choice> choices() const;
 
 private:
+    void updateSummary();
+
     QTreeWidget *m_tree = nullptr;
+    QLabel *m_summary = nullptr;
     QList<taxonomy::TreeChange> m_changes;
     QList<QComboBox *> m_actions;   // one per change, in order
 };

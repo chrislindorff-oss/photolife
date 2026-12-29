@@ -1,6 +1,8 @@
 #include "ui/TaxonConfirmDialog.h"
 
 #include "net/INatClient.h"
+#include "ui/DialogParts.h"
+#include "ui/RowDelegate.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -20,10 +22,16 @@ TaxonConfirmDialog::TaxonConfirmDialog(pl::net::INatClient &inat, const QString 
 {
     setWindowTitle(title.isEmpty() ? tr("Confirm Root Taxon") : title);
     setModal(true);
-    resize(420, 480);
+    setObjectName(QStringLiteral("taxonConfirmDialog"));
+    resize(500, 520);
+    auto *intro = dialogIntro(tr("The iNaturalist taxa that match: choose the one you mean. Nothing is downloaded "
+                                 "until you do."),
+                              this);
 
     m_query = new QLineEdit(initialQuery, this);
-    m_query->setPlaceholderText(tr("Search iNaturalist taxa…"));
+    m_query->setObjectName(QStringLiteral("taxonConfirmQuery"));
+    m_query->setPlaceholderText(tr("Search iNaturalist taxa\u2026"));
+    m_query->setClearButtonEnabled(true);
     connect(m_query, &QLineEdit::returnPressed, this, &TaxonConfirmDialog::runSearch);
 
     m_rank = new QComboBox(this);
@@ -47,10 +55,13 @@ TaxonConfirmDialog::TaxonConfirmDialog(pl::net::INatClient &inat, const QString 
     searchRow->addWidget(m_rank);
     searchRow->addWidget(searchButton);
 
-    m_status = new QLabel(this);
-    m_status->setWordWrap(true);
+    m_status = new DialogMessage(this);
+    m_status->setObjectName(QStringLiteral("taxonConfirmMessage"));
 
     m_candidates = new QListWidget(this);
+    m_candidates->setObjectName(QStringLiteral("taxonConfirmList"));
+    m_candidates->setUniformItemSizes(true);
+    useRows(m_candidates);
     connect(m_candidates, &QListWidget::itemDoubleClicked, this, &QDialog::accept);
     connect(m_candidates, &QListWidget::currentRowChanged, this, [this](int row) {
         m_buttons->button(QDialogButtonBox::Ok)->setEnabled(row >= 0);
@@ -60,11 +71,14 @@ TaxonConfirmDialog::TaxonConfirmDialog(pl::net::INatClient &inat, const QString 
     connect(m_buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(m_buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     m_buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+    m_buttons->button(QDialogButtonBox::Ok)->setText(tr("Use This Taxon"));
 
     auto *layout = new QVBoxLayout(this);
+    layout->setSpacing(10);
+    layout->addWidget(intro);
     layout->addLayout(searchRow);
-    layout->addWidget(m_status);
     layout->addWidget(m_candidates, 1);
+    layout->addWidget(m_status);
     layout->addWidget(m_buttons);
 
     runSearch();
@@ -94,25 +108,25 @@ void TaxonConfirmDialog::runSearch()
     m_candidates->clear();
 
     if (query.isEmpty()) {
-        m_status->setText(tr("Enter a taxon to search for."));
+        m_status->show(tr("Enter a taxon to search for."));
         return;
     }
 
     setBusy(true);
-    m_status->setText(tr("Searching for \"%1\"…").arg(query));
+    m_status->show(tr("Searching for \u201c%1\u201d\u2026").arg(query));
 
     m_inat.searchTaxa(query, rank, [this, query](pl::net::Outcome<QList<pl::taxonomy::Taxon>> out) {
         setBusy(false);
         if (!out.ok()) {
-            m_status->setText(tr("Search failed: %1").arg(out.error));
+            m_status->show(tr("Search failed: %1").arg(out.error), QStringLiteral("error"));
             populateCandidates({});
             return;
         }
         if (out.value.isEmpty())
-            m_status->setText(tr("No taxon matched \"%1\". Try a different name or rank.")
-                                  .arg(query));
+            m_status->show(tr("No taxon matched \u201c%1\u201d. Try a different name or rank.").arg(query),
+                           QStringLiteral("warn"));
         else
-            m_status->setText(tr("%1 taxon/taxa matched \"%2\".").arg(out.value.size()).arg(query));
+            m_status->show(tr("%n taxon/taxa matched \u201c%1\u201d.", nullptr, int(out.value.size())).arg(query));
         populateCandidates(out.value);
     });
 }
@@ -123,14 +137,13 @@ void TaxonConfirmDialog::populateCandidates(const QList<pl::taxonomy::Taxon> &ca
 
     for (int i = 0; i < m_taxa.size(); ++i) {
         const pl::taxonomy::Taxon &t = m_taxa.at(i);
-        QString label = t.name;
+        auto *item = new QListWidgetItem(t.name, m_candidates);
         if (!t.commonName.isEmpty() && t.commonName != t.name)
-            label += QStringLiteral("  ·  %1").arg(t.commonName);
-        label += QStringLiteral("   [%1]").arg(t.rank);
+            item->setData(RowDelegate::DetailRole, t.commonName);
+        QStringList chips{t.rank + QStringLiteral("|muted")};
         if (!t.isActive)
-            label += QStringLiteral("   (inactive/synonym)");
-
-        auto *item = new QListWidgetItem(label, m_candidates);
+            chips.prepend(tr("inactive") + QStringLiteral("|warn"));
+        item->setData(RowDelegate::ChipsRole, chips);
         item->setData(Qt::UserRole, i);
     }
 

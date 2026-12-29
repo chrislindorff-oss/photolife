@@ -1,0 +1,399 @@
+// The windows and dialogs Phase 14 reworked: each opened offscreen with a
+// small fixture, checking its summary, rows and inline messages, and that no
+// system message box stands in for them. SHOT_OUT=<dir> also saves a picture
+// of each in light, dark, and dark compact at 125%.
+
+#include "TestHome.h"
+
+#include "FakeTransport.h"
+#include "collection/ContactSheetWriter.h"
+#include "net/HttpClient.h"
+#include "net/INatClient.h"
+#include "net/PhotoCache.h"
+#include "ui/ConfirmDialog.h"
+#include "ui/ContactSheetDialog.h"
+#include "ui/DateRangeDialog.h"
+#include "ui/DialogParts.h"
+#include "ui/DuplicatesDialog.h"
+#include "ui/MissingPhotosDialog.h"
+#include "ui/ReferencePhotoDialog.h"
+#include "ui/RowDelegate.h"
+#include "ui/StaleMatchDialog.h"
+#include "ui/TaxonConfirmDialog.h"
+#include "ui/ThemeManager.h"
+#include "ui/TreeChangesDialog.h"
+
+#include <QComboBox>
+#include <QDateEdit>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QTemporaryDir>
+#include <QTreeWidget>
+#include <QUrlQuery>
+#include <QtTest>
+
+#include <functional>
+#include <memory>
+
+using namespace pl;
+
+namespace {
+
+QList<catalogue::DuplicateGroup> duplicates()
+{
+    catalogue::DuplicateGroup a;
+    a.size = 4'200'000;
+    a.paths = {QStringLiteral("/photos/2025/Grampians/IMG_0412.JPG"),
+               QStringLiteral("/photos/backup/Grampians/IMG_0412.JPG")};
+    catalogue::DuplicateGroup b;
+    b.size = 25'000'000;
+    b.paths = {QStringLiteral("/photos/2024/Otways/_A7R0101.ARW"), QStringLiteral("/photos/2024/Otways/copy/_A7R0101.ARW"),
+               QStringLiteral("/photos/old/_A7R0101.ARW")};
+    return {b, a};
+}
+
+QList<scan::CatalogueMaintenance::MissingCapture> missing()
+{
+    QList<scan::CatalogueMaintenance::MissingCapture> out;
+    for (int i = 0; i < 4; ++i) {
+        scan::CatalogueMaintenance::MissingCapture m;
+        m.captureId = 10 + i;
+        m.baseName = QStringLiteral("Eopsaltria australis %1").arg(i + 1);
+        m.folderPath = QStringLiteral("/photos/2025/Birds");
+        m.missingPaths = {QStringLiteral("/photos/2025/Birds/Eopsaltria australis %1.JPG").arg(i + 1)};
+        out << m;
+    }
+    return out;
+}
+
+QList<match::StaleDecision> stale()
+{
+    match::StaleDecision a;
+    a.captureId = 1;
+    a.baseName = QStringLiteral("Caladenia carnea 3");
+    a.decidedName = QStringLiteral("Caladenia fuscata");
+    a.suggestedName = QStringLiteral("Caladenia carnea");
+    match::StaleDecision b = a;
+    b.captureId = 2;
+    b.baseName = QStringLiteral("Pterostylis nutans 1");
+    b.decidedName = QStringLiteral("Pterostylis pedunculata");
+    b.suggestedName = QStringLiteral("Pterostylis nutans");
+    return {a, b};
+}
+
+QList<taxonomy::TreeChange> changes()
+{
+    taxonomy::TreeChange renamed;
+    renamed.kind = taxonomy::TreeChange::Renamed;
+    renamed.taxon.inatId = 1;
+    renamed.taxon.name = QStringLiteral("Caladenia dilatata");
+    renamed.taxon.rank = QStringLiteral("species");
+    renamed.taxon.photos = 3;
+    taxonomy::Taxon to;
+    to.inatId = 2;
+    to.name = QStringLiteral("Arachnorchis dilatata");
+    renamed.replacements = {to};
+    taxonomy::TreeChange sub;
+    sub.kind = taxonomy::TreeChange::SubspeciesNotRecorded;
+    sub.taxon.inatId = 3;
+    sub.taxon.name = QStringLiteral("Petroica boodang leggii");
+    sub.taxon.rank = QStringLiteral("subspecies");
+    taxonomy::TreeChange sub2 = sub;
+    sub2.taxon.inatId = 4;
+    sub2.taxon.name = QStringLiteral("Petroica boodang campbelli");
+    return {renamed, sub, sub2};
+}
+
+template <typename T>
+T *named(QWidget *w, const char *name)
+{
+    return w->findChild<T *>(QString::fromLatin1(name));
+}
+
+QPushButton *buttonText(QWidget *w, const QString &text)
+{
+    for (QPushButton *b : w->findChildren<QPushButton *>())
+        if (b->text() == text)
+            return b;
+    return nullptr;
+}
+
+// No QMessageBox among the top-level widgets.
+bool noMessageBox()
+{
+    for (QWidget *w : QApplication::topLevelWidgets())
+        if (w->inherits("QMessageBox") && w->isVisible())
+            return false;
+    return true;
+}
+
+} // namespace
+
+class TestPhase14Dialogs : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase() { testhome::use(); }
+
+    void duplicatesRows()
+    {
+        DuplicatesDialog dialog(duplicates(), 2);
+        auto *summary = named<QLabel>(&dialog, "duplicatesSummary");
+        QVERIFY(summary);
+        QVERIFY(summary->text().startsWith(QStringLiteral("2 file(s) have a copy elsewhere: 3 spare copies")));
+        auto *tree = named<QTreeWidget>(&dialog, "duplicateGroups");
+        QCOMPARE(tree->topLevelItemCount(), 2);
+        QCOMPARE(tree->property("rows").toBool(), true);
+        QTreeWidgetItem *top = tree->topLevelItem(0);
+        QCOMPARE(top->text(0), QStringLiteral("_A7R0101.ARW"));
+        QCOMPARE(top->data(0, RowDelegate::ChipsRole).toStringList().value(0), QStringLiteral("3 copies|accent"));
+        QCOMPARE(top->childCount(), 3);
+        auto *show = named<QPushButton>(&dialog, "duplicatesShow");
+        QVERIFY(!show->isEnabled());
+        tree->setCurrentItem(top);
+        QVERIFY(!show->isEnabled());   // a group isn't a copy
+        tree->setCurrentItem(top->child(1));
+        QVERIFY(show->isEnabled());
+        auto *message = dialog.findChild<DialogMessage *>();
+        QVERIFY(message && !message->isHidden());
+        QCOMPARE(message->tone(), QStringLiteral("warn"));
+
+        DuplicatesDialog none({}, 0);
+        QVERIFY(named<QLabel>(&none, "duplicatesSummary")->text().startsWith(QStringLiteral("No duplicates")));
+        QVERIFY(named<QTreeWidget>(&none, "duplicateGroups")->isHidden());
+    }
+
+    void missingTicks()
+    {
+        MissingPhotosDialog dialog(missing());
+        auto *summary = named<QLabel>(&dialog, "missingSummary");
+        auto *remove = named<QPushButton>(&dialog, "missingRemove");
+        auto *list = named<QListWidget>(&dialog, "missingList");
+        QCOMPARE(summary->text(), QStringLiteral("4 of 4 photo(s) ticked"));
+        QCOMPARE(remove->text(), QStringLiteral("Remove 4 from PhotoLife"));
+        QCOMPARE(remove->property("risk").toString(), QStringLiteral("danger"));
+        QVERIFY(!remove->isDefault());
+        list->item(1)->setCheckState(Qt::Unchecked);
+        QCOMPARE(summary->text(), QStringLiteral("3 of 4 photo(s) ticked"));
+        QCOMPARE(dialog.ticked(), (QList<int>{10, 12, 13}));
+        buttonText(&dialog, QStringLiteral("Untick All"))->click();
+        QVERIFY(!remove->isEnabled());
+        buttonText(&dialog, QStringLiteral("Tick All"))->click();
+        QCOMPARE(dialog.ticked().size(), 4);
+        QCOMPARE(list->item(0)->data(RowDelegate::DetailRole).toString(),
+                 QDir::toNativeSeparators(QStringLiteral("/photos/2025/Birds")));
+    }
+
+    void staleRows()
+    {
+        StaleMatchDialog dialog(stale());
+        auto *summary = named<QLabel>(&dialog, "staleSummary");
+        auto *list = named<QListWidget>(&dialog, "staleList");
+        QCOMPARE(summary->text(), QStringLiteral("2 of 2 photo(s) ticked to use the new name"));
+        QVERIFY(list->item(0)->data(RowDelegate::DetailRole).toString().contains(QStringLiteral("Caladenia fuscata")));
+        list->item(0)->setCheckState(Qt::Unchecked);
+        QCOMPARE(dialog.toReassociate().size(), 1);
+        QCOMPARE(dialog.toKeep().value(0).captureId, qint64(1));
+        QCOMPARE(named<QPushButton>(&dialog, "staleApply")->text(), QStringLiteral("Use the New Names for 1"));
+    }
+
+    void treeChangesSummary()
+    {
+        TreeChangesDialog dialog(changes(), QStringLiteral("Victorian Birds"), QStringLiteral("Victoria"));
+        auto *summary = named<QLabel>(&dialog, "treeChangesSummary");
+        QVERIFY(summary);
+        QCOMPARE(summary->text(),
+                 QStringLiteral("3 change(s). Apply: 1 moved to a new name, 2 asked about again later"));
+        // Headings and rows: Renamed, its row, Subspecies..., two rows.
+        auto *tree = named<QTreeWidget>(&dialog, "treeChangesList");
+        QCOMPARE(tree->topLevelItemCount(), 5);
+        QCOMPARE(tree->topLevelItem(1)->data(0, RowDelegate::CountRole).toString(), QStringLiteral("3 photo(s)"));
+        buttonText(&dialog, QStringLiteral("Prune 2 Subspecies Without Photos"))->click();
+        QCOMPARE(summary->text(), QStringLiteral("3 change(s). Apply: 1 moved to a new name, 2 pruned"));
+        const QList<TreeChangesDialog::Choice> choices = dialog.choices();
+        QCOMPARE(int(choices.value(0).action), int(TreeChangesDialog::Action::Move));
+        QCOMPARE(choices.value(0).moveTo.name, QStringLiteral("Arachnorchis dilatata"));
+        QCOMPARE(int(choices.value(2).action), int(TreeChangesDialog::Action::Prune));
+    }
+
+    void dateRangeSaysWhy()
+    {
+        const QDate today = QDate::currentDate();
+        DateRangeDialog dialog(today.addDays(-10), today.addDays(-3));
+        auto *message = named<DialogMessage>(&dialog, "dateRangeMessage");
+        auto *ok = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+        QVERIFY(ok->isEnabled());
+        QVERIFY(message->isHidden());
+        named<QDateEdit>(&dialog, "dateFrom")->setDate(today.addDays(-1));
+        QVERIFY(!ok->isEnabled());
+        QVERIFY(!message->isHidden());
+        QVERIFY(message->text().startsWith(QStringLiteral("From is after To")));
+        buttonText(&dialog, QStringLiteral("Just That Day"))->click();
+        QVERIFY(ok->isEnabled());
+        QCOMPARE(dialog.to(), dialog.from());
+    }
+
+    void contactSheetMessages()
+    {
+        collection::ContactSheetOptions initial;
+        initial.title = QStringLiteral("Orchids");
+        ContactSheetDialog dialog(initial, QStringLiteral("/tmp/x.pdf"), 10, 8);
+        auto *summary = named<QLabel>(&dialog, "contactSheetSummary");
+        QVERIFY(summary->text().startsWith(QStringLiteral("8 species on about ")));
+        auto *message = named<DialogMessage>(&dialog, "contactSheetMessage");
+        QVERIFY(message->isHidden());
+        named<QLineEdit>(&dialog, "contactSheetPath")->clear();
+        QVERIFY(!message->isHidden());
+        QCOMPARE(message->text(), QStringLiteral("Choose where to save the PDF."));
+        QVERIFY(!dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->isEnabled());
+
+        ContactSheetDialog nothing(initial, QStringLiteral("/tmp/x.pdf"), 5, 0);
+        QVERIFY(named<DialogMessage>(&nothing, "contactSheetMessage")->text().startsWith(QStringLiteral("None of these")));
+    }
+
+    void taxonConfirmRows()
+    {
+        auto fake = std::make_unique<FakeTransport>();
+        fake->responder = [](const net::Transport::Request &req, int) {
+            if (QUrlQuery(req.url).queryItemValue(QStringLiteral("q")) == QStringLiteral("zzzz"))
+                return FakeTransport::ok(R"({"total_results": 0, "results": []})");
+            return FakeTransport::ok(R"({"total_results": 2, "results": [
+                {"id": 1, "rank": "genus", "name": "Orchidion", "is_active": false},
+                {"id": 47217, "rank": "family", "name": "Orchidaceae", "preferred_common_name": "orchids",
+                 "is_active": true}]})");
+        };
+        net::HttpClient http(std::move(fake), nullptr);
+        http.setMinRequestIntervalMs(0);
+        http.setMaxRetries(0);
+        net::INatClient inat(http);
+        TaxonConfirmDialog dialog(inat, QStringLiteral("orchid"), QString());
+        auto *list = named<QListWidget>(&dialog, "taxonConfirmList");
+        QTRY_COMPARE(list->count(), 2);
+        QCOMPARE(list->currentRow(), 1);   // the first active one
+        QCOMPARE(list->item(0)->data(RowDelegate::ChipsRole).toStringList(),
+                 (QStringList{QStringLiteral("inactive|warn"), QStringLiteral("genus|muted")}));
+        QCOMPARE(list->item(1)->data(RowDelegate::DetailRole).toString(), QStringLiteral("orchids"));
+        auto *message = named<DialogMessage>(&dialog, "taxonConfirmMessage");
+        QCOMPARE(message->text(), QStringLiteral("2 taxon/taxa matched \u201corchid\u201d."));
+        auto *query = named<QLineEdit>(&dialog, "taxonConfirmQuery");
+        query->setText(QStringLiteral("zzzz"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_COMPARE(message->tone(), QStringLiteral("warn"));
+        QVERIFY(message->text().startsWith(QStringLiteral("No taxon matched")));
+        QCOMPARE(dialog.chosenTaxon().has_value(), false);
+    }
+
+    void referencePhotoBar()
+    {
+        QTemporaryDir cache;
+        net::PhotoCache photos(cache.path(), QByteArray("PhotoLife-tests"));
+        ReferencePhotoDialog dialog(photos);
+        dialog.showTaxon(5, QStringLiteral("Petroica boodang"), QStringLiteral("Scarlet Robin"), QString(),
+                         QStringLiteral("(c) someone, some rights reserved (CC BY)"));
+        QCOMPARE(dialog.objectName(), QStringLiteral("referencePhoto"));
+        QCOMPARE(named<QLabel>(&dialog, "viewerTitle")->text(), QStringLiteral("Petroica boodang"));
+        QVERIFY(named<QLabel>(&dialog, "referencePhotoImage")->text().startsWith(QStringLiteral("No reference photo")));
+        QVERIFY(!named<QLabel>(&dialog, "referencePhotoRights")->isHidden());
+    }
+
+    void noSystemBoxes() { QVERIFY(noMessageBox()); }
+
+    // SHOT_OUT=<dir>: each dialog in light, dark, and dark compact at 125%.
+    void screenshots()
+    {
+        const QString out = qEnvironmentVariable("SHOT_OUT");
+        if (out.isEmpty())
+            QSKIP("SHOT_OUT not set");
+        struct Look { const char *name; ThemeMode mode; Density density; double scale; };
+        for (const Look &look : {Look{"light", ThemeMode::Light, Density::Comfortable, 1.0},
+                                 Look{"dark", ThemeMode::Dark, Density::Comfortable, 1.0},
+                                 Look{"dark-compact125", ThemeMode::Dark, Density::Compact, 1.25}}) {
+            AppearancePrefs p;
+            p.themeMode = look.mode;
+            p.density = look.density;
+            p.fontScale = look.scale;
+            ThemeManager::instance().apply(*qApp, p);
+            auto shoot = [&](QDialog &d, const char *name) {
+                d.show();
+                QTest::qWait(30);
+                d.grab().save(QStringLiteral("%1/%2-%3.png").arg(out, QLatin1String(name), QLatin1String(look.name)));
+                d.hide();
+            };
+            {
+                DuplicatesDialog d(duplicates(), 2);
+                shoot(d, "duplicates");
+            }
+            {
+                MissingPhotosDialog d(missing());
+                shoot(d, "missing");
+            }
+            {
+                Confirm c;
+                c.title = QStringLiteral("Delete Reference Tree");
+                c.text = QStringLiteral("Delete \u201cVictorian Birds\u201d?");
+                c.detail = QStringLiteral("This removes the tree and its coverage tracking. Your photos and any "
+                                          "matches already made to its taxa are not affected.");
+                c.accept = QStringLiteral("Delete");
+                c.risky = true;
+                ConfirmDialog d(c);
+                shoot(d, "confirm-risky");
+                Confirm three;
+                three.title = QStringLiteral("Paste Location");
+                three.text = QStringLiteral("2 of these photos already have a location. Replace theirs too?");
+                three.accept = QStringLiteral("Replace Theirs Too");
+                three.extra = {QStringLiteral("Keep Theirs")};
+                three.byDefault = 1;
+                ConfirmDialog d3(three);
+                shoot(d3, "confirm-three");
+                Confirm list;
+                list.title = QStringLiteral("Remove Deleted Photos Online");
+                list.text = QStringLiteral("3 photo(s) you deleted from the library folder on this computer are "
+                                           "still in the photo storage. Remove them there too?");
+                list.items = {QStringLiteral("2025/Birds/a.JPG"), QStringLiteral("2025/Birds/b.JPG"),
+                              QStringLiteral("2025/Birds/c.JPG")};
+                list.accept = QStringLiteral("Remove Online");
+                list.risky = true;
+                list.extra = {QStringLiteral("Keep Online")};
+                list.cancel = QStringLiteral("Decide Later");
+                list.byDefault = 1;
+                ConfirmDialog dl(list);
+                shoot(dl, "confirm-list");
+            }
+            {
+                StaleMatchDialog d(stale());
+                shoot(d, "stale");
+            }
+            {
+                TreeChangesDialog d(changes(), QStringLiteral("Victorian Birds"), QStringLiteral("Victoria"));
+                shoot(d, "treechanges");
+            }
+            {
+                const QDate today = QDate::currentDate();
+                DateRangeDialog d(today.addDays(-1), today.addDays(-3));
+                shoot(d, "daterange");
+            }
+            {
+                collection::ContactSheetOptions initial;
+                initial.title = QStringLiteral("Orchids");
+                ContactSheetDialog d(initial, QStringLiteral("/tmp/orchids.pdf"), 120, 96);
+                shoot(d, "contactsheet");
+            }
+            {
+                QTemporaryDir cache;
+                net::PhotoCache photos(cache.path(), QByteArray("PhotoLife-tests"));
+                ReferencePhotoDialog d(photos);
+                d.resize(640, 480);
+                d.showTaxon(5, QStringLiteral("Petroica boodang"), QStringLiteral("Scarlet Robin"), QString(),
+                            QStringLiteral("(c) someone, some rights reserved (CC BY)"));
+                shoot(d, "referencephoto");
+            }
+        }
+    }
+};
+
+QTEST_MAIN(TestPhase14Dialogs)
+#include "tst_phase14dialogs.moc"

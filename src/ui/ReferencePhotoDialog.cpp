@@ -3,10 +3,11 @@
 #include "net/PhotoCache.h"
 
 #include <QDesktopServices>
+#include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QPushButton>
+#include <QToolButton>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QUrl>
@@ -18,33 +19,49 @@ ReferencePhotoDialog::ReferencePhotoDialog(net::PhotoCache &photos, QWidget *par
     : QDialog(parent), m_photos(photos)
 {
     setModal(false);
+    setObjectName(QStringLiteral("referencePhoto"));
 
     m_image = new QLabel(this);
+    m_image->setObjectName(QStringLiteral("referencePhotoImage"));
     m_image->setAlignment(Qt::AlignCenter);
-    m_image->setBackgroundRole(QPalette::Dark);
     m_image->setMinimumSize(200, 200);
+    m_image->setWordWrap(true);
+    m_image->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
 
-    m_caption = new QLabel(this);
-    m_caption->setTextFormat(Qt::RichText);
-    m_caption->setAlignment(Qt::AlignCenter);
-    m_caption->setWordWrap(true);
+    auto *bar = new QFrame(this);
+    bar->setObjectName(QStringLiteral("viewerBar"));
+    m_title = new QLabel(bar);
+    m_title->setObjectName(QStringLiteral("viewerTitle"));
+    m_common = new QLabel(bar);
+    m_common->setProperty("viewerMuted", true);
+    m_rights = new QLabel(bar);
+    m_rights->setObjectName(QStringLiteral("referencePhotoRights"));
+    m_rights->setProperty("viewerMark", true);
+    m_rights->setProperty("viewerMuted", true);
 
-    m_openInat = new QPushButton(tr("Open on iNaturalist"), this);
-    connect(m_openInat, &QPushButton::clicked, this, [this] {
+    m_openInat = new QToolButton(bar);
+    m_openInat->setText(tr("Open on iNaturalist"));
+    m_openInat->setProperty("viewerButton", true);
+    connect(m_openInat, &QToolButton::clicked, this, [this] {
         if (m_inatId > 0)
             QDesktopServices::openUrl(
                 QUrl(QStringLiteral("https://www.inaturalist.org/taxa/%1").arg(m_inatId)));
     });
 
-    auto *nav = new QHBoxLayout;
-    nav->addStretch(1);
-    nav->addWidget(m_openInat);
-    nav->addStretch(1);
+    auto *barLayout = new QHBoxLayout(bar);
+    barLayout->setContentsMargins(12, 8, 12, 8);
+    barLayout->setSpacing(10);
+    barLayout->addWidget(m_title);
+    barLayout->addWidget(m_common);
+    barLayout->addWidget(m_rights);
+    barLayout->addStretch(1);
+    barLayout->addWidget(m_openInat);
 
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
     layout->addWidget(m_image, 1);
-    layout->addWidget(m_caption);
-    layout->addLayout(nav);
+    layout->addWidget(bar);
 
     connect(&m_photos, &net::PhotoCache::ready, this, [this](const QString &url) {
         if (url == m_url)
@@ -67,22 +84,20 @@ void ReferencePhotoDialog::showTaxon(qint64 inatId, const QString &name, const Q
     m_openInat->setEnabled(inatId > 0);
     setWindowTitle(name.isEmpty() ? tr("Reference Photo") : name);
 
-    QString caption = QStringLiteral("<h3 style='margin:0'>%1</h3>").arg(name.toHtmlEscaped());
-    if (!commonName.isEmpty() && commonName != name)
-        caption += QStringLiteral("<div>%1</div>").arg(commonName.toHtmlEscaped());
-    if (!attribution.isEmpty())
-        caption +=
-            QStringLiteral("<div style='color:gray'>%1</div>").arg(attribution.toHtmlEscaped());
-    m_caption->setText(caption);
+    m_title->setText(name);
+    m_common->setText(commonName != name ? commonName : QString());
+    m_common->setVisible(!m_common->text().isEmpty());
+    m_rights->setText(attribution);
+    m_rights->setVisible(!attribution.isEmpty());
 
     if (photoUrl.isEmpty()) {
         applyPhoto({});
-        m_image->setText(tr("No reference photo cached for this species yet.\n"
-                            "Use \"Fetch Reference Photos\" to download one."));
+        m_image->setText(tr("No reference photo cached for this species yet. Fetch Reference Photos "
+                            "downloads one."));
     } else {
         const QPixmap pm = m_photos.photo(photoUrl);
         if (pm.isNull())
-            m_image->setText(tr("Loading…"));
+            m_image->setText(tr("Loading\u2026"));
         applyPhoto(pm);
     }
 }

@@ -5,9 +5,12 @@
 #include "raw/RawPreview.h"
 #include "settings/Settings.h"
 #include "thumb/ThumbnailCache.h"
+#include "ui/Theme.h"
 
 #include <QCheckBox>
 #include <QCursor>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QGuiApplication>
@@ -58,9 +61,6 @@ private:
 
 namespace {
 
-const QColor kBackground(0x14, 0x16, 0x14);
-const QColor kText(0xee, 0xee, 0xea);
-const QColor kMuted(0xa8, 0xad, 0xa6);
 
 // Scientific names are italic from genus down.
 bool italic(const QString &rank)
@@ -87,7 +87,7 @@ QLabel *label(const QString &text, QWidget *parent, int pointSize = 0, bool bold
     font.setBold(bold);
     l->setFont(font);
     if (muted)
-        l->setObjectName(QStringLiteral("muted"));
+        l->setProperty("viewerMuted", true);
     l->setTextFormat(Qt::RichText);
     l->setWordWrap(true);
     l->setAlignment(Qt::AlignHCenter);
@@ -101,13 +101,8 @@ PhotoOfTheDayDialog::PhotoOfTheDayDialog(Application &app, const catalogue::Phot
     : QDialog(parent), m_app(app), m_pick(pick)
 {
     setWindowTitle(tr("Nature Photo of the Day"));
-    // Dark whatever the theme, like a gallery wall (a style sheet, as the
-    // theme's own would override a palette).
+    // On the viewer's canvas whatever the theme, like a gallery wall (views.qss).
     setObjectName(QStringLiteral("photoOfTheDay"));
-    setStyleSheet(QStringLiteral("#photoOfTheDay { background: %1; }"
-                                 "#photoOfTheDay QLabel, #photoOfTheDay QCheckBox { color: %2; background: transparent; }"
-                                 "#photoOfTheDay QLabel#muted { color: %3; }")
-                      .arg(kBackground.name(), kText.name(), kMuted.name()));
 
     m_photo = new PhotoArea(this);
     const QPixmap preview = m_app.thumbnails().thumbnail(pick.contentHash, pick.path, thumb::ThumbnailCache::kPreviewPx);
@@ -151,21 +146,32 @@ PhotoOfTheDayDialog::PhotoOfTheDayDialog(Application &app, const catalogue::Phot
             }
     });
 
-    QStringList facts;
+    // When, where and which file, as chips under the names.
+    auto *chips = new QHBoxLayout;
+    chips->setSpacing(8);
+    chips->addStretch(1);
+    auto chip = [&](const QString &text, const QString &tone = QString()) {
+        auto *c = new QLabel(text, this);
+        c->setObjectName(QStringLiteral("photoOfTheDayChip"));
+        c->setProperty("viewerMark", true);
+        if (!tone.isEmpty())
+            c->setProperty("tone", tone);
+        chips->addWidget(c);
+    };
     const QDateTime taken = QDateTime::fromString(pick.capturedOn, Qt::ISODate);
     if (pick.capturedOn.size() > 10 && taken.isValid())
-        facts << QStringLiteral("%1, %2").arg(QLocale().toString(taken.date(), QLocale::LongFormat),
-                                              QLocale().toString(taken.time(), QLocale::ShortFormat));
+        chip(QStringLiteral("%1, %2").arg(QLocale().toString(taken.date(), QLocale::LongFormat),
+                                          QLocale().toString(taken.time(), QLocale::ShortFormat)));
     else if (const QDate d = QDate::fromString(pick.capturedOn.left(10), Qt::ISODate); d.isValid())
-        facts << QLocale().toString(d, QLocale::LongFormat);
+        chip(QLocale().toString(d, QLocale::LongFormat));
     if (pick.latitude && pick.longitude)
-        facts << QStringLiteral("%1, %2").arg(*pick.latitude, 0, 'f', 4).arg(*pick.longitude, 0, 'f', 4);
+        chip(QStringLiteral("%1, %2").arg(*pick.latitude, 0, 'f', 4).arg(*pick.longitude, 0, 'f', 4));
     else if (!pick.folder.isEmpty())
-        facts << QFileInfo(pick.folder).fileName().toHtmlEscaped();
-    facts << QFileInfo(pick.path).fileName().toHtmlEscaped();
+        chip(QFileInfo(pick.folder).fileName());
+    chip(QFileInfo(pick.path).fileName());
     if (pick.bestShot)
-        facts << tr("★ Best Shot");
-    auto *details = label(facts.join(QStringLiteral(" · ")), this, 0, false, true);
+        chip(tr("\u2605 Best Shot"), QStringLiteral("gold"));
+    chips->addStretch(1);
 
     auto *atStartup = new QCheckBox(tr("Show a Nature Photo of the Day when PhotoLife opens"), this);
     atStartup->setChecked(m_app.settings().photoOfDayAtStartup());
@@ -177,6 +183,11 @@ PhotoOfTheDayDialog::PhotoOfTheDayDialog(Application &app, const catalogue::Phot
         emit showInLibrary(m_pick.captureId);
         accept();
     });
+    auto *open = new QPushButton(tr("Open File"), this);
+    open->setAutoDefault(false);
+    open->setToolTip(tr("Open the photo in the program your computer uses for it"));
+    connect(open, &QPushButton::clicked, this,
+            [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(m_pick.path)); });
     auto *close = new QPushButton(tr("Close"), this);
     close->setDefault(true);
     connect(close, &QPushButton::clicked, this, &QDialog::accept);
@@ -184,6 +195,7 @@ PhotoOfTheDayDialog::PhotoOfTheDayDialog(Application &app, const catalogue::Phot
     buttons->addWidget(atStartup);
     buttons->addStretch(1);
     buttons->addWidget(library);
+    buttons->addWidget(open);
     buttons->addWidget(close);
 
     auto *layout = new QVBoxLayout(this);
@@ -194,7 +206,8 @@ PhotoOfTheDayDialog::PhotoOfTheDayDialog(Application &app, const catalogue::Phot
     layout->addWidget(name);
     layout->addWidget(nameDetail);
     layout->addWidget(m_lineageLabel);
-    layout->addWidget(details);
+    layout->addSpacing(4);
+    layout->addLayout(chips);
     layout->addSpacing(6);
     layout->addLayout(buttons);
 
@@ -248,9 +261,10 @@ void PhotoOfTheDayDialog::showLineage()
         const QString text = step.known() ? scientific(step.name, step.rank) : QStringLiteral("…");
         steps << QStringLiteral("<a href=\"%1\" style=\"color:%2; text-decoration:none\">%3</a>")
                      .arg(step.inatId)
-                     .arg(kText.name(), text);
+                     .arg(currentThemeColors().viewerChromeText.name(), text);
     }
-    m_lineageLabel->setText(steps.join(QStringLiteral(" <span style=\"color:%1\">›</span> ").arg(kMuted.name())));
+    m_lineageLabel->setText(steps.join(
+        QStringLiteral(" <span style=\"color:%1\">\u203A</span> ").arg(currentThemeColors().viewerChromeMuted.name())));
     m_lineageLabel->setVisible(!steps.isEmpty());
 }
 
