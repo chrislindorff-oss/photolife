@@ -177,6 +177,7 @@ bool PhotoPanel::isEmptyShown() const
 void PhotoPanel::setHeader(const QString &title, const QString &subtitleHtml, const QList<Badge> &badges)
 {
     m_titleText = title;
+    m_titleItalic = false;
     m_subtitleHtml = subtitleHtml;
     m_badgeData = badges;
     m_empty->hide();
@@ -225,8 +226,19 @@ QString PhotoPanel::badgesText() const
     return out.join(QStringLiteral(", "));
 }
 
+void PhotoPanel::setTitleItalic(bool on)
+{
+    m_titleItalic = on;
+    render();
+}
+
 void PhotoPanel::render()
 {
+    QFont titleFont = m_title->font();
+    if (titleFont.italic() != m_titleItalic) {
+        titleFont.setItalic(m_titleItalic);
+        m_title->setFont(titleFont);
+    }
     m_title->setText(m_title->fontMetrics().elidedText(m_titleText, Qt::ElideMiddle, std::max(60, width() - 24)));
     m_title->setToolTip(m_titleText);
     // The muted spans (muted()) in the viewer's muted colour, on its chrome.

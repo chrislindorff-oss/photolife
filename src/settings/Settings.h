@@ -174,6 +174,10 @@ public:
 
     // OR of model::CaptureListModel::CaptionField bits — which fields the photo
     // grids show under each thumbnail. Defaults to just the name (bit 1).
+    // A photo's taxon shows both names; the common name first (true) or the
+    // scientific name first (false, the default). View > Display….
+    bool commonNameFirst() const;
+    void setCommonNameFirst(bool on);
     int captureCaptionFields() const;
     void setCaptureCaptionFields(int fields);
 

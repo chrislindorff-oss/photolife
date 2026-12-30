@@ -189,6 +189,8 @@ public:
     // OR of CaptionField bits controlling the grid caption. Purely a display
     // setting — no re-query needed, so this just repaints.
     void setCaptionFields(int fields);
+    // The captions again, after the order of the taxon's names changed (names::setCommonFirst).
+    void refreshCaptions();
     int captionFields() const { return m_captionFields; }
 
     int captureCount() const { return int(m_rows.size()); }

@@ -612,6 +612,16 @@ void Settings::setMainWindowState(const QByteArray &state)
     m_settings.setValue(QLatin1String(kWindowState), state);
 }
 
+bool Settings::commonNameFirst() const
+{
+    return m_settings.value(QStringLiteral("ui/commonNameFirst"), false).toBool();
+}
+
+void Settings::setCommonNameFirst(bool on)
+{
+    m_settings.setValue(QStringLiteral("ui/commonNameFirst"), on);
+}
+
 int Settings::captureCaptionFields() const
 {
     return m_settings.value(QLatin1String(kCaptionFields), 1).toInt();   // 1 = CaptionName

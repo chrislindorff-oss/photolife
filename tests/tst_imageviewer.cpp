@@ -4,6 +4,7 @@
 #include "settings/Settings.h"
 #include "thumb/ThumbnailCache.h"
 #include "ui/ImageViewer.h"
+#include "util/TaxonNames.h"
 #include "ui/ThemeTokens.h"
 #include "ui/ThemeManager.h"
 #include "ui/PhotoPanel.h"
@@ -100,6 +101,16 @@ private slots:
         viewer.setItems(list, 0);
         PhotoPanel *panel = viewer.panel();
         QCOMPARE(panel->title(), QStringLiteral("Petroica phoenicea"));
+        // Both names, the scientific one in italics; the common name first when chosen.
+        QVERIFY(panel->titleItalic());
+        QCOMPARE(panel->subtitleHtml(), QStringLiteral("Flame Robin"));
+        names::setCommonFirst(true);
+        viewer.setItems(list, 0);
+        QCOMPARE(panel->title(), QStringLiteral("Flame Robin"));
+        QVERIFY(!panel->titleItalic());
+        QCOMPARE(panel->subtitleHtml(), QStringLiteral("<i>Petroica phoenicea</i>"));
+        names::setCommonFirst(false);
+        viewer.setItems(list, 0);
         // On the viewer's chrome: its colours, readable there, in either theme.
         QVERIFY(panel->isOnDark());
         const ThemeColors &c = ThemeManager::instance().colors();

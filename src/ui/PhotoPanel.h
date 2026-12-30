@@ -40,6 +40,8 @@ public:
     bool isEmptyShown() const;
     // The photo: `subtitleHtml` is rich text. Shows the details again.
     void setHeader(const QString &title, const QString &subtitleHtml, const QList<Badge> &badges = {});
+    // The title in italics (a scientific name) until the next setHeader().
+    void setTitleItalic(bool on);
     void setRows(const QList<Row> &rows);
     // A view's own part, below the details (and a heading over it, if given).
     // A section with a stretch takes the panel's spare height (a list).
@@ -54,6 +56,8 @@ public:
     QColor toneColour(Tone tone) const;
 
     QString title() const { return m_titleText; }
+    bool titleItalic() const { return m_titleItalic; }
+    QString subtitleHtml() const { return m_subtitleHtml; }
     QString badgesText() const;   // the marks, plain, for tests
     QList<Row> rows() const { return m_rowData; }
 
@@ -79,6 +83,7 @@ private:
     QVBoxLayout *m_layout = nullptr;
     QList<QLabel *> m_rowLabels;   // heading, value, heading, value...
     QString m_titleText;
+    bool m_titleItalic = false;
     QString m_subtitleHtml;
     QList<Badge> m_badgeData;
     QList<Row> m_rowData;

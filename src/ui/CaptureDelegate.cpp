@@ -2,6 +2,7 @@
 
 #include "model/CaptureListModel.h"
 #include "ui/Theme.h"
+#include "util/TaxonNames.h"
 
 #include <QCoreApplication>
 #include <QFont>
@@ -52,6 +53,61 @@ QSize CaptureDelegate::sizeHint(const QStyleOptionViewItem &option, const QModel
     return QSize(option.decorationSize.width() + 20,
                 option.decorationSize.height() + 20 + lines * 16);
 }
+
+namespace {
+
+// "Corvus mellori · Little Raven" (or the common name first), centred in
+// `rect`, the scientific name in italics; the end cut short with "…" when
+// it doesn't fit.
+void drawTaxonLine(QPainter *painter, const QRect &rect, const QFont &font, const QString &scientific,
+                   const QString &common)
+{
+    const names::Ordered o = names::ordered(scientific, common);
+    QFont italic = font;
+    italic.setItalic(true);
+    struct Part
+    {
+        QString text;
+        QFont font;
+    };
+    QList<Part> parts{{o.first, o.firstIsScientific ? italic : font}};
+    if (!o.second.isEmpty()) {
+        parts.append({QString::fromUtf8(names::kSeparator), font});
+        parts.append({o.second, o.firstIsScientific ? font : italic});
+    }
+    // Cut from the end until it fits.
+    int room = rect.width();
+    QList<int> widths;
+    int total = 0;
+    for (const Part &p : std::as_const(parts)) {
+        widths << QFontMetrics(p.font).horizontalAdvance(p.text);
+        total += widths.last();
+    }
+    while (total > room && !parts.isEmpty()) {
+        const int last = int(parts.size()) - 1;
+        const int others = total - widths.at(last);
+        const QFontMetrics fm(parts.at(last).font);
+        if (others < room - fm.horizontalAdvance(QStringLiteral("\u2026")) && last != 1) {
+            parts[last].text = fm.elidedText(parts.at(last).text, Qt::ElideRight, room - others);
+            widths[last] = fm.horizontalAdvance(parts.at(last).text);
+            total = others + widths.at(last);
+            break;
+        }
+        total = others;
+        parts.removeLast();
+        widths.removeLast();
+    }
+    int x = rect.left() + std::max(0, (room - total) / 2);
+    for (int i = 0; i < parts.size(); ++i) {
+        painter->setFont(parts.at(i).font);
+        painter->drawText(QRect(x, rect.top(), widths.at(i), rect.height()), Qt::AlignLeft | Qt::AlignVCenter,
+                          parts.at(i).text);
+        x += widths.at(i);
+    }
+    painter->setFont(font);
+}
+
+} // namespace
 
 void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                             const QModelIndex &index) const
@@ -244,11 +300,18 @@ void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         painter->save();
         painter->setFont(font);
         painter->setPen(option.palette.color(QPalette::Text));
+        // The matched taxon's line: its scientific name in italics.
+        const QString scientific = index.data(model::CaptureListModel::MatchedNameRole).toString();
+        const QString common = index.data(model::CaptureListModel::MatchedCommonNameRole).toString();
+        const QString taxonLine = scientific.isEmpty() ? QString() : names::plain(scientific, common);
         int y = textArea.top();
         for (const QString &line : caption.split(QLatin1Char('\n'))) {
-            const QString elided = fm.elidedText(line, Qt::ElideRight, textArea.width());
-            painter->drawText(QRect(textArea.left(), y, textArea.width(), lineH),
-                              Qt::AlignHCenter | Qt::AlignVCenter, elided);
+            const QRect lineRect(textArea.left(), y, textArea.width(), lineH);
+            if (!taxonLine.isEmpty() && line == taxonLine)
+                drawTaxonLine(painter, lineRect, font, scientific, common);
+            else
+                painter->drawText(lineRect, Qt::AlignHCenter | Qt::AlignVCenter,
+                                  fm.elidedText(line, Qt::ElideRight, textArea.width()));
             y += lineH;
         }
         painter->restore();

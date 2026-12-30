@@ -248,6 +248,7 @@ qt_add_library(photolife_core STATIC
     ui/ThemeTokens.h    ui/ThemeTokens.cpp
     util/Csv.h              util/Csv.cpp
     util/PathSanitize.h     util/PathSanitize.cpp
+    util/TaxonNames.h       util/TaxonNames.cpp
 )
 
 configure_file(Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/pl/Version.h" @ONLY)

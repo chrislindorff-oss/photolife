@@ -7,6 +7,7 @@
 #include "ui/DialogParts.h"
 #include "ui/KeysDialog.h"
 #include "ui/ThemeManager.h"
+#include "util/TaxonNames.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -163,11 +164,8 @@ void CapturePanel::showOne(const QModelIndex &i)
     QString sub;
     if (species.isEmpty())
         sub = muted(tr("Not identified"));
-    else {
-        sub = QStringLiteral("<i>%1</i>").arg(species.toHtmlEscaped());
-        if (!common.isEmpty() && common != species)
-            sub += QStringLiteral(" \u00B7 ") + common.toHtmlEscaped();
-    }
+    else
+        sub = names::html(species, common);   // both names, as View > Display… orders them
 
     QList<Badge> badges;
     if (i.data(CaptureListModel::IsBestShotRole).toBool())
@@ -224,6 +222,7 @@ void CapturePanel::showMany()
     QDate first, last;
     int best = 0, located = 0, missing = 0;
     QStringList species;
+    QStringList commons;   // each one's common name, in step
     QSet<QString> folders;
     for (const QPersistentModelIndex &i : std::as_const(m_selected)) {
         if (const QDate d = takenDate(i); d.isValid()) {
@@ -234,8 +233,10 @@ void CapturePanel::showMany()
         located += i.data(CaptureListModel::HasGpsRole).toBool() ? 1 : 0;
         missing += CaptureDelegate::isMissing(i) ? 1 : 0;
         const QString name = i.data(CaptureListModel::MatchedNameRole).toString();
-        if (!name.isEmpty() && !species.contains(name))
+        if (!name.isEmpty() && !species.contains(name)) {
             species << name;
+            commons << i.data(CaptureListModel::MatchedCommonNameRole).toString();
+        }
         folders.insert(i.data(CaptureListModel::FolderPathRole).toString());
     }
 
@@ -260,7 +261,7 @@ void CapturePanel::showMany()
     else {
         QStringList shown;
         for (int k = 0; k < std::min<int>(3, int(species.size())); ++k)
-            shown << QStringLiteral("<i>%1</i>").arg(species.at(k).toHtmlEscaped());
+            shown << names::html(species.at(k), commons.at(k));
         names = shown.join(QStringLiteral("<br>"));
         if (species.size() > 3)
             names += QStringLiteral("<br>") + muted(tr("+%n more", nullptr, int(species.size()) - 3));

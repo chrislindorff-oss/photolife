@@ -1,6 +1,7 @@
 #include "model/CaptureListModel.h"
 
 #include "catalogue/RejectStore.h"
+#include "util/TaxonNames.h"
 
 #include "scan/CatalogueMaintenance.h"
 
@@ -170,8 +171,9 @@ QVariant CaptureListModel::data(const QModelIndex &index, int role) const
         QStringList lines;
         if ((m_captionFields & CaptionName) && !displayName.isEmpty())
             lines << displayName;
+        // Both names, in the order chosen (the delegate puts the scientific one in italics).
         if ((m_captionFields & CaptionTaxon) && !row.matchedName.isEmpty())
-            lines << row.matchedName;
+            lines << names::plain(row.matchedName, row.matchedCommonName);
         if ((m_captionFields & CaptionDate) && !row.capturedOn.isEmpty())
             lines << row.capturedOn.left(10);
         if ((m_captionFields & CaptionFilename) && !row.baseName.isEmpty())
@@ -193,7 +195,8 @@ QVariant CaptureListModel::data(const QModelIndex &index, int role) const
         if (!row.capturedOn.isEmpty())
             tip += QStringLiteral("\n%1 (%2)").arg(row.capturedOn, row.dateSource);
         if (!row.matchedName.isEmpty())
-            tip += QStringLiteral("\n→ %1 (%2)").arg(row.matchedName, row.matchStatus);
+            tip += QStringLiteral("\n→ %1 (%2)").arg(names::plain(row.matchedName, row.matchedCommonName),
+                                                     row.matchStatus);
         else if (!row.matchStatus.isEmpty())
             tip += QStringLiteral("\n%1").arg(row.matchStatus);
         tip += row.hasGps ? QStringLiteral("\nGPS: %1, %2")
@@ -470,6 +473,12 @@ void CaptureListModel::applyGps(int captureId, double latitude, double longitude
         emit dataChanged(idx, idx, {HasGpsRole, LatitudeRole, LongitudeRole});
         return;
     }
+}
+
+void CaptureListModel::refreshCaptions()
+{
+    if (!m_rows.isEmpty())
+        emit dataChanged(index(0), index(int(m_rows.size()) - 1), {Qt::DisplayRole, FullCaptionRole, Qt::ToolTipRole});
 }
 
 void CaptureListModel::setCaptionFields(int fields)

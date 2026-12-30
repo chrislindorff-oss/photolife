@@ -1,5 +1,7 @@
 #include "ui/ImageViewer.h"
 
+#include "util/TaxonNames.h"
+
 #include "raw/RawPreview.h"
 #include "scan/Exif.h"
 #include "settings/Settings.h"
@@ -778,9 +780,16 @@ void ImageViewer::updatePanel()
 
     // Its name, or the viewer's title for it; the common name (or the
     // owner's caption) under it.
-    const QString title = !item.species.isEmpty() ? item.species : windowTitle();
+    // Both names of its taxon, in the order View > Display… sets; the
+    // scientific one in italics.
+    const names::Ordered taxon = names::ordered(item.species, item.commonName);
+    const bool named = !item.species.isEmpty();
+    const QString title = named ? taxon.first : windowTitle();
     QString subtitle;
-    if (!item.commonName.isEmpty() && item.commonName != title)
+    if (named && !taxon.second.isEmpty())
+        subtitle = taxon.firstIsScientific ? taxon.second.toHtmlEscaped()
+                                           : QStringLiteral("<i>%1</i>").arg(taxon.second.toHtmlEscaped());
+    else if (!named && !item.commonName.isEmpty() && item.commonName != title)
         subtitle = item.commonName.toHtmlEscaped();
     else if (item.species.isEmpty() && !item.caption.isEmpty() && item.caption != item.title)
         subtitle = item.caption.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"));
@@ -792,6 +801,7 @@ void ImageViewer::updatePanel()
     if (item.onInat)
         badges.append({PhotoPanel::Tone::Ok, tr("On iNaturalist")});
     m_panel->setHeader(title, subtitle, badges);
+    m_panel->setTitleItalic(named && taxon.firstIsScientific);
 
     const QString none = PhotoPanel::muted(tr("Not known"));
     QList<PhotoPanel::Row> rows;

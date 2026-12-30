@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 
 #include "catalogue/RejectStore.h"
+#include "util/TaxonNames.h"
 #include "db/Database.h"
 #include "model/CaptureListModel.h"
 #include "taxonomy/TaxonomyStore.h"
@@ -53,6 +54,7 @@ private slots:
     void fileMissingWhenNoneOfItsFilesIsThere();
     void todoMissingShowsPhotosWhoseFilesAreGone();
     void rejectsShowOnlyWithTheRejectedFilter();
+    void taxonCaptionHasBothNames();
 
 private:
     std::unique_ptr<QTemporaryDir> m_dbDir;
@@ -852,6 +854,30 @@ void TestCaptureListModel::rejectsShowOnlyWithTheRejectedFilter()
     QCOMPARE(catalogue::RejectStore(m_db->connectionName()).keep({crow}).changed, 1);
     model.reload();
     QCOMPARE(names(model), all);
+}
+
+// The Matched Taxon caption: both names, in the order chosen.
+void TestCaptureListModel::taxonCaptionHasBothNames()
+{
+    QSqlQuery(QSqlDatabase::database(m_db->connectionName(), false))
+        .exec(QStringLiteral("UPDATE taxon SET common_name = 'Pink Fingers' WHERE inat_id = 101"));
+    CaptureListModel model(*m_db, *m_thumbs, this);
+    model.setCaptionFields(CaptureListModel::CaptionTaxon);
+    model.reload();
+    QStringList captions;
+    for (int r = 0; r < model.rowCount(); ++r)
+        captions << model.index(r, 0).data(Qt::DisplayRole).toString();
+    captions.sort();
+    QCOMPARE(captions, (QStringList{QStringLiteral("Caladenia carnea \u00b7 Pink Fingers"), QStringLiteral("Corvus mellori")}));
+    names::setCommonFirst(true);
+    QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+    model.refreshCaptions();
+    QCOMPARE(changed.size(), 1);
+    captions.clear();
+    for (int r = 0; r < model.rowCount(); ++r)
+        captions << model.index(r, 0).data(Qt::DisplayRole).toString();
+    QVERIFY(captions.contains(QStringLiteral("Pink Fingers \u00b7 Caladenia carnea")));
+    names::setCommonFirst(false);
 }
 
 QTEST_MAIN(TestCaptureListModel)

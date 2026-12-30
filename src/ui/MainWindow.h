@@ -564,6 +564,8 @@ private:
     // after confirming, every photo `model` shows) to a taxon the user picks.
     void reassignPhotos(QListView *grid, model::CaptureListModel *model);
     void applyCaptionFields(int fields);
+    // A photo's taxon: the common name first, or the scientific one (View > Display...).
+    void setCommonNameFirst(bool on);
 
     Application &m_app;
 

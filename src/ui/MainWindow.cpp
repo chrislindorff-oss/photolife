@@ -105,6 +105,7 @@
 #include "ui/TreePanelHeader.h"
 #include "ui/OrganiseView.h"
 #include "ui/RejectPhotosDialog.h"
+#include "util/TaxonNames.h"
 #include "ui/TaxonColumnView.h"
 #include "ui/LibraryFoldersDialog.h"
 #include "ui/CataloguesPage.h"
@@ -211,6 +212,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QWidgetAction>
+#include <QRadioButton>
 #include <QtConcurrent>
 
 #include <cmath>
@@ -283,6 +285,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
     // Every full-size viewer keeps its window and strip settings here, and
     // takes its thumbnails from the library's cache.
     ImageViewer::setShared(&m_app.settings(), &m_app.thumbnails());
+    names::setCommonFirst(m_app.settings().commonNameFirst());   // a photo's taxon: which name first
 
     m_model = new model::CaptureListModel(m_app.database(), m_app.thumbnails(), this);
     m_treeModel = new model::TaxonomyTreeModel(m_app.database(), this);
@@ -1408,6 +1411,26 @@ void MainWindow::buildViewMenu()
         });
         auto *action = new QWidgetAction(displayMenu);
         action->setDefaultWidget(box);
+        displayMenu->addAction(action);
+    }
+    // The matched taxon shows both its names: which comes first (the
+    // scientific one is in italics either way). Radio buttons, as the
+    // fields are tick boxes: the menu stays open.
+    displayMenu->addSection(tr("Matched taxon"));
+    auto *namesOrder = new QButtonGroup(displayMenu);
+    for (const auto &[commonFirst, label] : {std::pair{false, tr("Scientific Name First")},
+                                             std::pair{true, tr("Common Name First")}}) {
+        auto *radio = new QRadioButton(label, displayMenu);
+        radio->setObjectName(commonFirst ? QStringLiteral("commonNameFirst") : QStringLiteral("scientificNameFirst"));
+        radio->setToolTip(commonFirst ? tr("Little Raven \u00b7 Corvus mellori") : tr("Corvus mellori \u00b7 Little Raven"));
+        radio->setChecked(m_app.settings().commonNameFirst() == commonFirst);
+        namesOrder->addButton(radio);
+        connect(radio, &QRadioButton::toggled, this, [this, commonFirst](bool on) {
+            if (on)
+                setCommonNameFirst(commonFirst);
+        });
+        auto *action = new QWidgetAction(displayMenu);
+        action->setDefaultWidget(radio);
         displayMenu->addAction(action);
     }
 
@@ -3337,6 +3360,15 @@ void MainWindow::reassignPhotos(QListView *grid, model::CaptureListModel *model)
 
     statusBar()->showMessage(
         tr("Reassigned %1 of %2 photo(s).").arg(ok).arg(captureIds.size()), 6000);
+}
+
+void MainWindow::setCommonNameFirst(bool on)
+{
+    m_app.settings().setCommonNameFirst(on);
+    names::setCommonFirst(on);
+    for (model::CaptureListModel *m : {m_model, m_taxonModel, m_bestShotModel, m_untreedModel})
+        if (m)
+            m->refreshCaptions();
 }
 
 void MainWindow::applyCaptionFields(int fields)
