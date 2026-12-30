@@ -36,6 +36,10 @@ TodoFilterBar::TodoFilterBar(bool withNotInTree, QWidget *parent)
         layout->addWidget(addChip(tr("Not in a tree"),
                                   tr("Named, but the species isn't in any of your reference trees."),
                                   CaptureListModel::TodoNotInTree));
+    layout->addWidget(addChip(tr("Missing"),
+                              tr("Their files aren't where PhotoLife has them: moved, renamed or deleted outside "
+                                 "PhotoLife. Library \u2192 Missing Photos\u2026 looks for them, or removes them."),
+                              CaptureListModel::TodoMissing));
     m_clear = new QToolButton(this);
     m_clear->setText(tr("Clear"));
     m_clear->setAutoRaise(true);

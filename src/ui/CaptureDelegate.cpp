@@ -253,6 +253,7 @@ QSet<QString> &onlineOnlyPaths()
 
 void CaptureDelegate::setOnlineOnly(QSet<QString> paths)
 {
+    model::CaptureListModel::setOnlineOnly(paths);   // its Missing filter leaves them out too
     onlineOnlyPaths() = std::move(paths);
 }
 

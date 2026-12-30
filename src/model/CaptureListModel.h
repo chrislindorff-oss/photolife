@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QIcon>
 #include <QList>
+#include <QSet>
 #include <QMetaType>
 #include <QString>
 
@@ -141,6 +142,8 @@ public:
         TodoToUpload = 2,     // named and located, but no iNaturalist observation
         TodoNoLocation = 4,   // no coordinates
         TodoNotInTree = 8,    // named, but its taxon isn't in any reference tree
+        TodoMissing = 16,     // none of its files where the catalogue has them (looked for
+                              // on the drive as the rows load, so not in todoClause())
     };
     void setTodoFilter(int flags);
     // Only photos inside a map area (Shift-drag on the map, or a saved
@@ -154,7 +157,11 @@ public:
     const coverage::PhotoFilter &photoFilter() const { return m_photoFilter; }
     // The WHERE clause for `flags` over fetchRows()'s columns (empty: none);
     // exposed for tests.
-    static QString todoClause(int flags);
+    // `missing`: the photos TodoMissing stands for (found on the drive).
+    static QString todoClause(int flags, const QList<int> &missing = {});
+    // Photos kept online only (photo sync): not Missing. Set with the grids'
+    // ONLINE badges (CaptureDelegate::setOnlineOnly).
+    static void setOnlineOnly(const QSet<QString> &paths);
 
     // Search: only photos where every word (case aside) is in the photo's
     // name, its taxon's scientific or common name, its file name, folder,
@@ -232,6 +239,7 @@ public:
         int todo = 0;     // TodoFlag bits
         std::optional<geo::GeoBox> area;
         coverage::PhotoFilter photo;
+        QSet<QString> onlineOnly;   // for TodoMissing: kept online, so not missing
     };
 
     // Whether `a` comes before `b` in `sort` (exposed for tests).

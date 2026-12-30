@@ -50,6 +50,7 @@ private slots:
     void sortsByDateOrSpecies();
     void changingTheSortKeepsTheSelection();
     void fileMissingWhenNoneOfItsFilesIsThere();
+    void todoMissingShowsPhotosWhoseFilesAreGone();
 
 private:
     std::unique_ptr<QTemporaryDir> m_dbDir;
@@ -760,6 +761,55 @@ void TestCaptureListModel::fileMissingWhenNoneOfItsFilesIsThere()
     QVERIFY(QFile::remove(crowFile));
     model.reload();
     QVERIFY(missing(QStringLiteral("Corvus mellori")));
+}
+
+// The Missing chip: photos none of whose files is there, looked for as the
+// rows load; with another chip, those needing either; one kept online only
+// isn't missing.
+void TestCaptureListModel::todoMissingShowsPhotosWhoseFilesAreGone()
+{
+    QSqlDatabase db = QSqlDatabase::database(m_db->connectionName(), false);
+    const QString crowFile = m_dbDir->filePath(QStringLiteral("crow.jpg"));
+    QFile f(crowFile);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("crow");
+    f.close();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE rendition SET path = ? WHERE path = '/lib/crow.jpg'"));
+    q.addBindValue(crowFile);
+    QVERIFY(q.exec());
+    // The crow's file is there; /lib/orchid.jpg isn't. The crow has no location.
+
+    CaptureListModel model(*m_db, *m_thumbs, this);
+    model.reload();
+    QSignalSpy spy(&model, &QAbstractItemModel::modelReset);
+    auto apply = [&](int flags) {
+        spy.clear();
+        model.setTodoFilter(flags);
+        return spy.wait(2000);
+    };
+    QVERIFY(apply(CaptureListModel::TodoMissing));
+    QCOMPARE(names(model), QStringList{QStringLiteral("Caladenia carnea")});
+    QVERIFY(apply(CaptureListModel::TodoMissing | CaptureListModel::TodoNoLocation));
+    QCOMPARE(names(model), (QStringList{QStringLiteral("Caladenia carnea"), QStringLiteral("Corvus mellori")}));
+
+    // Kept online only: not missing.
+    CaptureListModel::setOnlineOnly({QStringLiteral("/lib/orchid.jpg")});
+    QVERIFY(apply(CaptureListModel::TodoMissing));
+    QCOMPARE(model.rowCount(), 0);
+    CaptureListModel::setOnlineOnly({});
+
+    // Nothing missing: none, not all.
+    const QString orchidFile = m_dbDir->filePath(QStringLiteral("orchid.jpg"));
+    QVERIFY(QFile(crowFile).copy(orchidFile));
+    q.prepare(QStringLiteral("UPDATE rendition SET path = ? WHERE path = '/lib/orchid.jpg'"));
+    q.addBindValue(orchidFile);
+    QVERIFY(q.exec());
+    model.setTodoFilter(0);
+    QVERIFY(apply(CaptureListModel::TodoMissing));
+    QCOMPARE(model.rowCount(), 0);
+    QVERIFY(CaptureListModel::todoClause(CaptureListModel::TodoMissing).contains(QStringLiteral("1 = 0")));
+    QVERIFY(CaptureListModel::todoClause(CaptureListModel::TodoMissing, {3, 7}).contains(QStringLiteral("id IN (3,7)")));
 }
 
 QTEST_MAIN(TestCaptureListModel)

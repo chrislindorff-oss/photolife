@@ -1,5 +1,7 @@
 #include "model/CaptureListModel.h"
 
+#include "scan/CatalogueMaintenance.h"
+
 #include <algorithm>
 
 #include "geo/SavedPlaces.h"
@@ -352,7 +354,20 @@ void CaptureListModel::setTodoFilter(int flags)
     reloadAsync();
 }
 
-QString CaptureListModel::todoClause(int flags)
+namespace {
+QSet<QString> &onlineOnlyPaths()
+{
+    static QSet<QString> paths;
+    return paths;
+}
+} // namespace
+
+void CaptureListModel::setOnlineOnly(const QSet<QString> &paths)
+{
+    onlineOnlyPaths() = paths;
+}
+
+QString CaptureListModel::todoClause(int flags, const QList<int> &missing)
 {
     const QString named = QStringLiteral("match_status IN ('auto', 'confirmed') AND matched_id IS NOT NULL");
     QStringList any;
@@ -372,6 +387,14 @@ QString CaptureListModel::todoClause(int flags)
     if (flags & TodoNotInTree)
         any << named + QStringLiteral(" AND NOT EXISTS (SELECT 1 FROM project_taxon pt "
                                       "WHERE pt.taxon_id = matched_id)");
+    if (flags & TodoMissing) {
+        QStringList ids;
+        ids.reserve(missing.size());
+        for (int id : missing)
+            ids << QString::number(id);
+        any << (ids.isEmpty() ? QStringLiteral("1 = 0")
+                              : QStringLiteral("id IN (%1)").arg(ids.join(QLatin1Char(','))));
+    }
     if (any.isEmpty())
         return {};
     return QStringLiteral("((") + any.join(QStringLiteral(") OR (")) + QStringLiteral("))");
@@ -484,7 +507,8 @@ void CaptureListModel::reload()
 
     if (m_db.isOpen()) {
         const QueryParams params{m_statusFilter, m_taxonScope, m_projectScope, m_bestShotOnly,
-                                 m_taxonSet, m_gpsFilter, m_search, m_todoFilter, m_area, m_photoFilter};
+                                 m_taxonSet, m_gpsFilter, m_search, m_todoFilter, m_area, m_photoFilter,
+                                 (m_todoFilter & TodoMissing) ? onlineOnlyPaths() : QSet<QString>()};
         m_rows = fetchRows(QSqlDatabase::database(m_db.connectionName(), false), params);
         sortRows();
     }
@@ -586,7 +610,9 @@ void CaptureListModel::reloadAsync()
     const quint64 generation = ++m_generation;
     emit requestFetch(generation, QueryParams{m_statusFilter, m_taxonScope, m_projectScope,
                                               m_bestShotOnly, m_taxonSet, m_gpsFilter, m_search,
-                                              m_todoFilter, m_area, m_photoFilter});
+                                              m_todoFilter, m_area, m_photoFilter,
+                                              (m_todoFilter & TodoMissing) ? onlineOnlyPaths()
+                                                                           : QSet<QString>()});
 }
 
 void CaptureListModel::onRowsReady(quint64 generation, QList<Row> rows)
@@ -675,7 +701,14 @@ QList<CaptureListModel::Row> CaptureListModel::fetchRows(QSqlDatabase db,
             clauses << QStringLiteral("(latitude IS NOT NULL AND longitude IS NOT NULL)");
         else if (params.gpsFilter == GpsFilter::Without)
             clauses << QStringLiteral("(latitude IS NULL OR longitude IS NULL)");
-        if (const QString todo = todoClause(params.todo); !todo.isEmpty())
+        // Missing: looked for on the drive (on this, the loading thread).
+        QList<int> missing;
+        if (params.todo & TodoMissing) {
+            const scan::CatalogueMaintenance maint(db.connectionName());
+            for (const auto &mc : maint.capturesWithMissingFiles(params.onlineOnly))
+                missing << mc.captureId;
+        }
+        if (const QString todo = todoClause(params.todo, missing); !todo.isEmpty())
             clauses << todo;
         if (params.area)
             clauses << geo::boxClause(*params.area, QStringLiteral("latitude"), QStringLiteral("longitude"));

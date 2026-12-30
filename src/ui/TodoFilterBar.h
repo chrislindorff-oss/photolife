@@ -7,7 +7,7 @@ class QToolButton;
 namespace pl {
 
 // "To do:" chips above a photo grid: Unnamed, To upload, No location, Not in
-// a tree. Each is a CaptureListModel::TodoFlag; several show the photos
+// a tree, Missing. Each is a CaptureListModel::TodoFlag; several show the photos
 // needing any of them, and they combine with the grid's search and scope.
 class TodoFilterBar : public QWidget
 {
