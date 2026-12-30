@@ -18,6 +18,17 @@ struct TargetRow
     bool seen = false;
     int yourPhotos = 0;     // anywhere
     bool onTrip = false;    // photographed on the trip
+    QList<bool> atHotspot;  // recorded at each of the sheet's hotspots, in their order
+};
+
+// One of the trip's hotspots, for the sheet's list of them.
+struct SheetHotspot
+{
+    int number = 0;     // on the map, in visiting order
+    QString name;
+    QString day;        // when it's visited, as shown (empty: any day)
+    QString kind;       // "iNaturalist place", "2 km circle"
+    int species = -1;   // recorded there in the search months (-1: not asked)
 };
 
 struct TargetSheet
@@ -26,6 +37,7 @@ struct TargetSheet
     QString subtitle;   // "Near Anakie, Victoria, within 25 km · 12 Oct 2026 – 15 Oct 2026 · Birds"
     QList<TargetRow> rows;
     QImage map;   // the place on a street map, the circle searched (the PDF only); null: none
+    QList<SheetHotspot> hotspots;   // the trip's, in visiting order
 };
 
 // One header row, then one row per target. Fields with a comma, quote or

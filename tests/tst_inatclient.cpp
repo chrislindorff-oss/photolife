@@ -45,6 +45,7 @@ private slots:
     void identificationsAreComparedThroughTheTree();
     void recordsByMonthNearAPlace();
     void speciesNearAPlaceAsksByRadiusAndMonth();
+    void hotspotCalls();
 
 private:
     FakeTransport *m_transport = nullptr;
@@ -677,6 +678,84 @@ void TestINatClient::addObservationPhotoPostsTheFile()
     QCOMPARE(req.bearerToken, QStringLiteral("eyJ.token"));
     QVERIFY(req.body.contains("name=\"observation_photo[observation_id]\"\r\n\r\n901\r\n"));
     QVERIFY(req.body.contains("name=\"file\"; filename=\"Flame Robin 1.jpg\"\r\nContent-Type: image/jpeg\r\n\r\nJPEGDATA\r\n"));
+}
+
+void TestINatClient::hotspotCalls()
+{
+    wire([](const Transport::Request &req, int) {
+        const QString path = req.url.path();
+        if (path.endsWith(QLatin1String("/places/nearby")))
+            return FakeTransport::ok(R"({"total_results": 3, "results": {
+                "standard": [{"id": 7830, "name": "Victoria", "admin_level": 10,
+                              "bounding_box_geojson": {"type": "Polygon", "coordinates": [[[141, -39], [141, -34], [150, -34], [150, -39], [141, -39]]]}}],
+                "community": [{"id": 68795, "name": "Brisbane Ranges", "admin_level": null,
+                              "bounding_box_geojson": {"type": "Polygon", "coordinates": [[[144.1, -37.9], [144.1, -37.7], [144.3, -37.7], [144.3, -37.9], [144.1, -37.9]]]},
+                              "geometry_geojson": {"type": "Polygon", "coordinates": [[[144.1, -37.9], [144.1, -37.7], [144.3, -37.7], [144.1, -37.9]]]}},
+                              {"id": 7830, "name": "Victoria again"}]}})");
+        if (path.contains(QLatin1String("/grid/")))
+            return FakeTransport::ok(R"({"grid": ["  !  "], "keys": ["", "1", "2"], "data": {
+                "1": {"cellCount": 3, "latitude": -37.95, "longitude": 144.15},
+                "2": {"cellCount": 1, "latitude": -37.9, "longitude": 144.2},
+                "3": {"cellCount": 2}}})");
+        if (path.endsWith(QLatin1String("/observations/histogram")))
+            return FakeTransport::ok(R"({"results": {"month_of_year": {"1": 1, "2": 2, "3": 3, "4": 0, "5": 0,
+                "6": 0, "7": 0, "8": 0, "9": 0, "10": 0, "11": 0, "12": 9}}})");
+        return FakeTransport::ok(R"({"total_results": 42, "page": 1, "per_page": 1, "results": []})");
+    });
+
+    // Species in a park: place_id, not a circle.
+    Outcome<SpeciesCountsPage> counts;
+    bool done = false;
+    m_inat->speciesCountsInPlace(3, 68795, {3, 4}, 1, 1, [&](auto o) { counts = o; done = true; });
+    QTRY_VERIFY(done);
+    QVERIFY(counts.ok());
+    QCOMPARE(counts.value.totalResults, 42);
+    QUrlQuery q(m_transport->received.last().url);
+    QCOMPARE(q.queryItemValue(QStringLiteral("place_id")), QStringLiteral("68795"));
+    QCOMPARE(q.queryItemValue(QStringLiteral("month")), QStringLiteral("3,4"));
+    QCOMPARE(q.queryItemValue(QStringLiteral("taxon_id")), QStringLiteral("3"));
+    QVERIFY(!q.hasQueryItem(QStringLiteral("lat")));
+
+    // Places in a box: standard and community, each once, with its outline.
+    Outcome<QList<taxonomy::Place>> places;
+    done = false;
+    m_inat->placesNearby(-38.1, 143.95, -37.7, 144.45, [&](auto o) { places = o; done = true; });
+    QTRY_VERIFY(done);
+    QVERIFY(places.ok());
+    QCOMPARE(places.value.size(), 2);
+    QCOMPARE(places.value.at(1).name, QStringLiteral("Brisbane Ranges"));
+    QVERIFY(!places.value.at(1).adminLevel.has_value());
+    QVERIFY(!places.value.at(1).geometryGeoJson.isEmpty());
+    QCOMPARE(*places.value.at(1).bboxNeLat, -37.7);
+    q = QUrlQuery(m_transport->received.last().url);
+    QCOMPARE(q.queryItemValue(QStringLiteral("swlng")), QStringLiteral("143.95000"));
+    QCOMPARE(q.queryItemValue(QStringLiteral("nelat")), QStringLiteral("-37.70000"));
+
+    // The observation grid: each busy cell's place and count.
+    Outcome<QList<GridCell>> grid;
+    done = false;
+    m_inat->observationGrid(11, 1844, 1257, 3, {3}, [&](auto o) { grid = o; done = true; });
+    QTRY_VERIFY(done);
+    QVERIFY(grid.ok());
+    QCOMPARE(grid.value.size(), 2);   // the one without a place is left out
+    int total = 0;
+    for (const GridCell &c : grid.value)
+        total += c.count;
+    QCOMPARE(total, 4);
+    QCOMPARE(m_transport->received.last().url.path(), QStringLiteral("/v1/grid/11/1844/1257.grid.json"));
+    q = QUrlQuery(m_transport->received.last().url);
+    QCOMPARE(q.queryItemValue(QStringLiteral("month")), QStringLiteral("3"));
+
+    // A season chart in a place.
+    Outcome<QList<int>> months;
+    done = false;
+    m_inat->monthHistogramInPlace(8000, 68795, [&](auto o) { months = o; done = true; });
+    QTRY_VERIFY(done);
+    QVERIFY(months.ok());
+    QCOMPARE(months.value.size(), 12);
+    QCOMPARE(months.value.at(11), 9);
+    q = QUrlQuery(m_transport->received.last().url);
+    QCOMPARE(q.queryItemValue(QStringLiteral("place_id")), QStringLiteral("68795"));
 }
 
 QTEST_GUILESS_MAIN(TestINatClient)

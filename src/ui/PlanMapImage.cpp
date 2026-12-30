@@ -113,6 +113,8 @@ QImage PlanMapImage::paint() const
     p.setBrush(fill);
     p.setPen(QPen(green, 3));
     p.drawPolygon(ring);
+    for (const MapOverlay &o : m_overlays)
+        drawMapOverlay(p, o, [&at](double lon, double lat) { return at(lon, lat); });
     // The pin.
     const QPointF tip = at(m_longitude, m_latitude);
     QPainterPath pin;

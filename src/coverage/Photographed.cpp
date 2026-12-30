@@ -11,7 +11,7 @@
 namespace pl::coverage {
 
 QHash<qint64, int> photographedSpecies(const QString &connectionName, const PhotoFilter &filter,
-                                       std::optional<Circle> circle)
+                                       std::optional<Circle> circle, const geo::GeoShape *shape)
 {
     QHash<qint64, int> out;
     QSqlDatabase db = QSqlDatabase::database(connectionName, false);
@@ -69,6 +69,11 @@ QHash<qint64, int> photographedSpecies(const QString &connectionName, const Phot
                 continue;
             if (plan::distanceKm(circle->latitude, circle->longitude, q.value(2).toDouble(), q.value(3).toDouble())
                 > circle->radiusKm)
+                continue;
+        }
+        if (shape) {
+            if (q.value(2).isNull() || q.value(3).isNull()
+                || !geo::shapeContains(*shape, q.value(3).toDouble(), q.value(2).toDouble()))
                 continue;
         }
         const qint64 species = speciesOf(q.value(0).toLongLong());

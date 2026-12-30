@@ -16,6 +16,60 @@ QString clean(QString s)
     s.replace(kTab, QLatin1Char(' '));
     return s.simplified();
 }
+
+// A hotspot's name: nor its separators.
+QString cleanName(QString s)
+{
+    s.replace(QLatin1Char(';'), QLatin1Char(',')).replace(QLatin1Char('|'), QLatin1Char('/'));
+    return clean(s);
+}
+
+QString idList(const QList<qint64> &ids)
+{
+    QStringList out;
+    for (qint64 id : ids)
+        out << QString::number(id);
+    return out.join(QLatin1Char(','));
+}
+
+QList<qint64> parseIds(const QString &text)
+{
+    QList<qint64> out;
+    for (const QString &id : text.split(QLatin1Char(','), Qt::SkipEmptyParts))
+        if (const qint64 n = id.toLongLong(); n > 0 && !out.contains(n))
+            out << n;
+    return out;
+}
+
+std::optional<Hotspot> parseHotspot(const QString &text)
+{
+    const QStringList f = text.split(QLatin1Char('|'));
+    Hotspot h;
+    h.name = f.value(0).simplified();
+    h.placeId = std::max<qint64>(0, f.value(1).toLongLong());
+    const QStringList at = f.value(2).split(QLatin1Char(','));
+    bool okLat = false, okLon = false, okRadius = false;
+    h.latitude = at.value(0).toDouble(&okLat);
+    h.longitude = at.value(1).toDouble(&okLon);
+    h.radiusKm = at.value(2).toInt(&okRadius);
+    if (h.name.isEmpty() || !okLat || !okLon || std::abs(h.latitude) > 90 || std::abs(h.longitude) > 180)
+        return std::nullopt;
+    if (!okRadius || h.radiusKm < 1)
+        h.radiusKm = 2;
+    h.day = QDate::fromString(f.value(3), Qt::ISODate);
+    h.pinned = parseIds(f.value(4));
+    return h;
+}
+
+QString formatHotspot(const Hotspot &h)
+{
+    return QStringList{cleanName(h.name), QString::number(std::max<qint64>(0, h.placeId)),
+                       QStringLiteral("%1,%2,%3")
+                           .arg(QString::number(h.latitude, 'f', 5), QString::number(h.longitude, 'f', 5))
+                           .arg(std::max(1, h.radiusKm)),
+                       h.day.toString(Qt::ISODate), idList(h.pinned)}
+        .join(QLatin1Char('|'));
+}
 } // namespace
 
 qint64 TripPlan::lookForTaxon() const
@@ -43,6 +97,45 @@ QString TripPlan::taxonLookFor(qint64 inatId, const QString &name)
 QString TripPlan::treeLookFor(int projectId)
 {
     return QStringLiteral("tree:%1").arg(projectId);
+}
+
+QList<int> TripPlan::itinerary() const
+{
+    QList<int> order;
+    for (int i = 0; i < hotspots.size(); ++i)
+        order << i;
+    std::stable_sort(order.begin(), order.end(), [this](int a, int b) {
+        const QDate da = hotspots.at(a).day, db = hotspots.at(b).day;
+        if (da.isValid() != db.isValid())
+            return da.isValid();
+        return da.isValid() && da < db;
+    });
+    return order;
+}
+
+int TripPlan::hotspotNumber(int index) const
+{
+    return int(itinerary().indexOf(index)) + 1;
+}
+
+QString TripPlan::searchKey(int hotspot) const
+{
+    QString area;
+    if (hotspot >= 0 && hotspot < hotspots.size()) {
+        const Hotspot &h = hotspots.at(hotspot);
+        area = h.isPlace() ? QStringLiteral("p%1").arg(h.placeId)
+                           : QStringLiteral("c%1,%2,%3")
+                                 .arg(QString::number(h.latitude, 'f', 5), QString::number(h.longitude, 'f', 5))
+                                 .arg(h.radiusKm);
+    } else {
+        area = QStringLiteral("c%1,%2,%3")
+                   .arg(QString::number(latitude, 'f', 5), QString::number(longitude, 'f', 5))
+                   .arg(radiusKm);
+    }
+    QStringList m;
+    for (int month : months())
+        m << QString::number(month);
+    return QStringLiteral("%1|%2|%3").arg(area, m.join(QLatin1Char(',')), lookFor);
 }
 
 std::optional<geo::GeoBox> TripPlan::circleBox() const
@@ -105,9 +198,10 @@ TripPlan parseTrip(const QString &line)
         }
     }
     std::sort(p.alsoMonths.begin(), p.alsoMonths.end());
-    for (const QString &id : f.value(8).split(QLatin1Char(','), Qt::SkipEmptyParts))
-        if (const qint64 n = id.toLongLong(); n > 0 && !p.pinned.contains(n))
-            p.pinned << n;
+    p.pinned = parseIds(f.value(8));
+    for (const QString &text : f.value(9).split(QLatin1Char(';'), Qt::SkipEmptyParts))
+        if (auto h = parseHotspot(text))
+            p.hotspots << *h;
     return p;
 }
 
@@ -128,10 +222,11 @@ QString formatTrip(const TripPlan &p)
         if (m >= 1 && m <= 12 && !flags.contains(QStringLiteral("also%1").arg(m)))
             flags << QStringLiteral("also%1").arg(m);
     extra << clean(p.placeLabel) << clean(p.lookFor) << flags.join(QLatin1Char(','));
-    QStringList ids;
-    for (qint64 id : p.pinned)
-        ids << QString::number(id);
-    extra << ids.join(QLatin1Char(','));
+    extra << idList(p.pinned);
+    QStringList spots;
+    for (const Hotspot &h : p.hotspots)
+        spots << formatHotspot(h);
+    extra << spots.join(QLatin1Char(';'));
     // A plain trip stays four fields, as the Trips editor writes it.
     while (!extra.isEmpty() && extra.last().isEmpty())
         extra.removeLast();

@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QUuid>
@@ -436,6 +437,122 @@ void INatClient::speciesCountsNear(qint64 taxonId, double latitude, double longi
     getSpeciesCountsPage(url, std::move(done));
 }
 
+void INatClient::speciesCountsInPlace(qint64 taxonId, qint64 placeId, const QList<int> &months, int page,
+                                      int perPage, std::function<void(Outcome<SpeciesCountsPage>)> done)
+{
+    QUrl url(m_baseUrl + QStringLiteral("/observations/species_counts"));
+    QUrlQuery q;
+    if (taxonId > 0)
+        q.addQueryItem(QStringLiteral("taxon_id"), QString::number(taxonId));
+    q.addQueryItem(QStringLiteral("place_id"), QString::number(placeId));
+    QStringList monthList;
+    for (int m : months)
+        if (m >= 1 && m <= 12)
+            monthList << QString::number(m);
+    if (!monthList.isEmpty())
+        q.addQueryItem(QStringLiteral("month"), monthList.join(QLatin1Char(',')));
+    q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
+    q.addQueryItem(QStringLiteral("page"), QString::number(page));
+    q.addQueryItem(QStringLiteral("per_page"), QString::number(perPage));
+    url.setQuery(q);
+    getSpeciesCountsPage(url, std::move(done));
+}
+
+void INatClient::placesNearby(double swLat, double swLng, double neLat, double neLng,
+                              std::function<void(Outcome<QList<pl::taxonomy::Place>>)> done)
+{
+    QUrl url(m_baseUrl + QStringLiteral("/places/nearby"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("nelat"), QString::number(neLat, 'f', 5));
+    q.addQueryItem(QStringLiteral("nelng"), QString::number(neLng, 'f', 5));
+    q.addQueryItem(QStringLiteral("swlat"), QString::number(swLat, 'f', 5));
+    q.addQueryItem(QStringLiteral("swlng"), QString::number(swLng, 'f', 5));
+    q.addQueryItem(QStringLiteral("per_page"), QStringLiteral("100"));
+    url.setQuery(q);
+    request(url, [done = std::move(done)](HttpResponse resp) {
+        Outcome<QList<pl::taxonomy::Place>> out;
+        if (!resp.error.isEmpty() || !resp.ok()) {
+            out.error = resp.error.isEmpty() ? QStringLiteral("HTTP %1").arg(resp.status) : resp.error;
+            done(out);
+            return;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(resp.body);
+        const QJsonObject results = doc.object().value(QStringLiteral("results")).toObject();
+        if (!doc.isObject()) {
+            out.error = QStringLiteral("unexpected reply");
+            done(out);
+            return;
+        }
+        QSet<qint64> seen;
+        for (const QString &kind : {QStringLiteral("standard"), QStringLiteral("community")})
+            for (const QJsonValue &v : results.value(kind).toArray()) {
+                const pl::taxonomy::Place place = inat::parsePlace(v.toObject());
+                if (place.inatId > 0 && !seen.contains(place.inatId)) {
+                    seen.insert(place.inatId);
+                    out.value << place;
+                }
+            }
+        done(out);
+    });
+}
+
+void INatClient::observationGrid(int zoom, int x, int y, qint64 taxonId, const QList<int> &months,
+                                 std::function<void(Outcome<QList<GridCell>>)> done)
+{
+    QUrl url(m_baseUrl + QStringLiteral("/grid/%1/%2/%3.grid.json").arg(zoom).arg(x).arg(y));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
+    if (taxonId > 0)
+        q.addQueryItem(QStringLiteral("taxon_id"), QString::number(taxonId));
+    QStringList monthList;
+    for (int m : months)
+        if (m >= 1 && m <= 12)
+            monthList << QString::number(m);
+    if (!monthList.isEmpty())
+        q.addQueryItem(QStringLiteral("month"), monthList.join(QLatin1Char(',')));
+    url.setQuery(q);
+    request(url, [done = std::move(done)](HttpResponse resp) {
+        Outcome<QList<GridCell>> out;
+        if (!resp.error.isEmpty() || !resp.ok()) {
+            out.error = resp.error.isEmpty() ? QStringLiteral("HTTP %1").arg(resp.status) : resp.error;
+            done(out);
+            return;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(resp.body);
+        if (!doc.isObject()) {
+            out.error = QStringLiteral("unexpected reply");
+            done(out);
+            return;
+        }
+        // The grid's strings only say which cell is which key: each key's
+        // data has its place and count.
+        const QJsonObject data = doc.object().value(QStringLiteral("data")).toObject();
+        for (auto it = data.constBegin(); it != data.constEnd(); ++it) {
+            const QJsonObject cell = it.value().toObject();
+            const QJsonValue lat = cell.value(QStringLiteral("latitude"));
+            const QJsonValue lng = cell.value(QStringLiteral("longitude"));
+            if (!lat.isDouble() || !lng.isDouble())
+                continue;
+            out.value << GridCell{lat.toDouble(), lng.toDouble(), std::max(1, cell.value(QStringLiteral("cellCount")).toInt(1))};
+        }
+        done(out);
+    });
+}
+
+void INatClient::monthHistogramInPlace(qint64 taxonId, qint64 placeId,
+                                       std::function<void(Outcome<QList<int>>)> done)
+{
+    QUrl url(m_baseUrl + QStringLiteral("/observations/histogram"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("taxon_id"), QString::number(taxonId));
+    q.addQueryItem(QStringLiteral("place_id"), QString::number(placeId));
+    q.addQueryItem(QStringLiteral("date_field"), QStringLiteral("observed"));
+    q.addQueryItem(QStringLiteral("interval"), QStringLiteral("month_of_year"));
+    q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
+    url.setQuery(q);
+    getMonthHistogram(url, std::move(done));
+}
+
 void INatClient::monthHistogram(qint64 taxonId, double latitude, double longitude, double radiusKm,
                                 std::function<void(Outcome<QList<int>>)> done)
 {
@@ -449,6 +566,11 @@ void INatClient::monthHistogram(qint64 taxonId, double latitude, double longitud
     q.addQueryItem(QStringLiteral("interval"), QStringLiteral("month_of_year"));
     q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
     url.setQuery(q);
+    getMonthHistogram(url, std::move(done));
+}
+
+void INatClient::getMonthHistogram(const QUrl &url, std::function<void(Outcome<QList<int>>)> done)
+{
     request(url, [done = std::move(done)](HttpResponse resp) {
         Outcome<QList<int>> out;
         if (!resp.error.isEmpty() || !resp.ok()) {

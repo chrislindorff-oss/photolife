@@ -102,6 +102,70 @@ private slots:
         QVERIFY(parseTrip(QStringLiteral("T\t\t\t\t\t\t\talso13,alsox,also0")).alsoMonths.isEmpty());
     }
 
+    void hotspots()
+    {
+        TripPlan p;
+        p.name = QStringLiteral("Anakie");
+        p.from = QDate(2027, 3, 1);
+        p.to = QDate(2027, 3, 4);
+        p.hasPlace = true;
+        p.latitude = -37.9;
+        p.longitude = 144.2;
+        Hotspot park;
+        park.name = QStringLiteral("Brisbane Ranges NP; the gorge | north");   // no separators get in
+        park.placeId = 12345;
+        park.latitude = -37.85;
+        park.longitude = 144.25;
+        park.radiusKm = 6;
+        park.day = QDate(2027, 3, 3);
+        park.pinned = {8000};
+        Hotspot pond;
+        pond.name = QStringLiteral("Sewage pond");
+        pond.latitude = -37.95;
+        pond.longitude = 144.15;
+        Hotspot lookout;
+        lookout.name = QStringLiteral("Lookout");
+        lookout.latitude = -37.91;
+        lookout.longitude = 144.21;
+        lookout.radiusKm = 1;
+        lookout.day = QDate(2027, 3, 2);
+        p.hotspots = {park, pond, lookout};
+        const QString line = formatTrip(p);
+        QCOMPARE(line.count(QLatin1Char('\t')), 9);
+        const TripPlan back = parseTrip(line);
+        QCOMPARE(back.hotspots.size(), 3);
+        QCOMPARE(back.hotspots.at(0).name, QStringLiteral("Brisbane Ranges NP, the gorge / north"));
+        QVERIFY(back.hotspots.at(0).isPlace());
+        QCOMPARE(back.hotspots.at(0).placeId, qint64(12345));
+        QCOMPARE(back.hotspots.at(0).latitude, -37.85);
+        QCOMPARE(back.hotspots.at(0).radiusKm, 6);
+        QCOMPARE(back.hotspots.at(0).day, QDate(2027, 3, 3));
+        QCOMPARE(back.hotspots.at(0).pinned, QList<qint64>{8000});
+        QVERIFY(!back.hotspots.at(1).isPlace());
+        QCOMPARE(back.hotspots.at(1).radiusKm, 2);
+        QVERIFY(!back.hotspots.at(1).day.isValid());
+        QVERIFY(back.hotspots.at(1).pinned.isEmpty());
+        QCOMPARE(back.hotspots.at(2).radiusKm, 1);
+
+        // Visiting order: by day, then those without one as added.
+        QCOMPARE(back.itinerary(), (QList<int>{2, 0, 1}));
+        QCOMPARE(back.hotspotNumber(2), 1);
+        QCOMPARE(back.hotspotNumber(0), 2);
+        QCOMPARE(back.hotspotNumber(1), 3);
+
+        // Each search keyed by its area, months and what's looked for.
+        QVERIFY(back.searchKey(0).startsWith(QStringLiteral("p12345|3|")));
+        QVERIFY(back.searchKey(1).startsWith(QStringLiteral("c-37.95000,144.15000,2|3|")));
+        QVERIFY(back.searchKey(-1) != back.searchKey(1));
+        TripPlan other = back;
+        other.lookFor = TripPlan::taxonLookFor(3, QStringLiteral("Birds"));
+        QVERIFY(other.searchKey(0) != back.searchKey(0));
+
+        // An older line (no field 9), and a broken hotspot, are fine.
+        QVERIFY(parseTrip(QStringLiteral("T\t2027-03-01\t2027-03-02\tx")).hotspots.isEmpty());
+        QCOMPARE(parseTrip(QStringLiteral("T\t\t\t\t\t\t\t\t\tbad|0|x,y,2;Ok|0|-37,144,3||")).hotspots.size(), 1);
+    }
+
     void circles()
     {
         // Melbourne to Geelong, about 64 km.

@@ -1,7 +1,9 @@
 #pragma once
 
+#include "geo/GeoShape.h"
 #include "net/INatClient.h"
 #include "plan/TripPlan.h"
+#include "ui/MapOverlay.h"
 #include "ui/TaxonPanel.h"
 
 #include <QHash>
@@ -49,9 +51,14 @@ public:
     explicit TargetsPage(Application &app, QWidget *parent = nullptr);
 
     // The plan shown (and edited): its targets are looked for when it has a
-    // place. nullopt: no plan chosen.
-    void setPlan(const std::optional<plan::TripPlan> &plan);
+    // place. nullopt: no plan chosen. `hotspot` (an index into its hotspots):
+    // that hotspot's targets instead, searched over its own area on the
+    // trip's months; -1, the whole trip.
+    void setPlan(const std::optional<plan::TripPlan> &plan, int hotspot = -1);
     std::optional<plan::TripPlan> plan() const { return m_plan; }
+    int hotspot() const { return m_hotspot; }
+    // The taxon iNaturalist is asked about (0: all life): the group, taxon or tree's root.
+    qint64 lookForRoot() const;
     // Renamed: nothing else changes.
     void setPlanName(const QString &name)
     {
@@ -71,7 +78,7 @@ public:
     // beside the name.
     static constexpr int kSeenRole = Qt::UserRole + 6;
     static constexpr int kNameColumn = 1;
-    enum Column { CountColumn, NameColumn, YouColumn, TripColumn, PinColumn };
+    enum Column { CountColumn, NameColumn, YouColumn, TripColumn, HotspotColumn, PinColumn };
     // The season chart for the target chosen (the window puts it in the panel).
     MonthBars *monthBars() const { return m_monthBars; }
     LocationPickerMap *map() const { return m_map; }
@@ -91,6 +98,7 @@ public:
         int yourPhotos = 0;
         bool onTrip = false;
         QList<int> bestMonths;   // when its season chart was fetched
+        QList<bool> atHotspot;   // recorded at each hotspot, in visiting order (the trip's list)
     };
     QList<Row> shownRows() const;
     // CSV (.csv) or a PDF checklist (anything else), of what's listed.
@@ -111,6 +119,13 @@ public:
     // `finish`: `done(false)` is called (the export goes ahead with what's in).
     void stopFetchingMonths(bool finish = true);
     bool isFetchingMonths() const { return m_monthsRun > 0; }
+    // The same for the trip's hotspots: what each has recorded (the Hotspots
+    // column), those not asked about yet.
+    void fetchHotspotLists(std::function<void(bool complete)> done = {});
+    void stopFetchingHotspots(bool finish = true);
+    bool isFetchingHotspots() const { return m_hotspotsRun > 0; }
+    // Hotspot `index`'s species, once asked (species id -> records).
+    std::optional<QHash<qint64, int>> hotspotSpecies(int index) const;
     // The empty card's button with no plan chosen.
     void setCardActions(QAction *newPlan);
     bool isCardShown() const;
@@ -158,6 +173,27 @@ private:
     void finishExport(bool complete, const QImage &map);
     void setExporting(bool on);
     QString histogramKey(qint64 inatId) const;
+    void requestHistogram(qint64 inatId, std::function<void(net::Outcome<QList<int>>)> done);
+    // Where the list is searched: the hotspot's area, or the trip's circle.
+    struct Area
+    {
+        bool known = false;
+        double latitude = 0.0;
+        double longitude = 0.0;
+        int radiusKm = 0;
+        qint64 placeId = 0;   // a park's boundary
+        QString label;
+    };
+    Area area() const;
+    plan::Hotspot *currentHotspot();
+    const plan::Hotspot *currentHotspot() const;
+    QList<qint64> &pins();   // the trip's or the hotspot's
+    bool isPinned(qint64 id) const;
+    QList<MapOverlay> hotspotOverlays() const;
+    // A park's outline: kept on disk, or asked for (then the photos counted again).
+    const geo::GeoShape *outlineOf(qint64 placeId);
+    void updateHotspotColumn();
+    void showHotspotInputs();   // the inputs for the trip or a hotspot
     void find(int page = 1);
     void fill();
     void updateCard();
@@ -178,6 +214,12 @@ private:
     QSpinBox *m_radius = nullptr;
     QDateEdit *m_from = nullptr;
     QDateEdit *m_to = nullptr;
+    QDateEdit *m_day = nullptr;   // a hotspot's day (its minimum: none)
+    QLabel *m_nearLabel = nullptr;
+    QLabel *m_datesLabel = nullptr;
+    QLabel *m_toLabel = nullptr;
+    QLabel *m_withinLabel = nullptr;
+    int m_hotspot = -1;
     QCheckBox *m_anyTime = nullptr;
     QList<QToolButton *> m_monthChips;   // Jan..Dec: the months searched
     QComboBox *m_lookFor = nullptr;
@@ -185,10 +227,17 @@ private:
     QAbstractButton *m_includePhotographed = nullptr;
     QAbstractButton *m_pinnedOnly = nullptr;
     QAbstractButton *m_showMap = nullptr;
+    QAbstractButton *m_atHotspots = nullptr;
     QPushButton *m_export = nullptr;
     int m_monthsRun = 0;        // the fetch running for export (0: none)
     int m_monthsRuns = 0;       // runs started, so a stopped one's replies are dropped
     std::function<void(bool)> m_monthsDone;
+    int m_hotspotsRun = 0;
+    int m_hotspotsRuns = 0;
+    std::function<void(bool)> m_hotspotsDone;
+    QHash<QString, QHash<qint64, int>> m_hotspotSpecies;   // by plan::TripPlan::searchKey()
+    QHash<qint64, geo::GeoShape> m_outlines;
+    QSet<qint64> m_outlinesAsked;
     QString m_exportFile;       // being exported to (empty: no export)
     QPointer<class PlanMapImage> m_exportMapper;   // the PDF's map, while its tiles come
     QList<QPair<QPointer<QWidget>, bool>> m_lockedWhileExporting;   // and whether each was enabled

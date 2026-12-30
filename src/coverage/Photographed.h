@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coverage/PhotoFilter.h"
+#include "geo/GeoShape.h"
 
 #include <QHash>
 #include <QString>
@@ -21,8 +22,10 @@ struct Circle
 };
 
 // `filter` (a trip's dates, its circle's box...) and `circle` narrow it:
-// only photos taken then, within the circle.
+// only photos taken then, within the circle -- and with `shape` (a park's
+// outline), inside that too.
 QHash<qint64, int> photographedSpecies(const QString &connectionName, const PhotoFilter &filter = {},
-                                       std::optional<Circle> circle = std::nullopt);
+                                       std::optional<Circle> circle = std::nullopt,
+                                       const geo::GeoShape *shape = nullptr);
 
 } // namespace pl::coverage

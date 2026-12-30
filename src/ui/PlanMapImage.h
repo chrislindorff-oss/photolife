@@ -6,6 +6,8 @@
 #include <QSize>
 #include <QTimer>
 
+#include "ui/MapOverlay.h"
+
 #include <functional>
 
 namespace pl::net {
@@ -31,6 +33,8 @@ public:
     void start(std::function<void(const QImage &, bool complete)> done, int timeoutMs = 20000);
     // Now, with the tiles there are.
     void finishNow();
+    // A trip's hotspots, drawn too (before start()).
+    void setOverlays(const QList<MapOverlay> &overlays) { m_overlays = overlays; }
 
     int zoom() const { return m_zoom; }
     int tilesWanted() const { return int(m_wanted.size()); }
@@ -53,6 +57,7 @@ private:
     QTimer m_timeout;
     QTimer m_again;             // asks again for those still missing
     std::function<void(const QImage &, bool)> m_done;
+    QList<MapOverlay> m_overlays;
 };
 
 } // namespace pl

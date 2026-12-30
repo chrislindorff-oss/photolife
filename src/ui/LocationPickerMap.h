@@ -6,6 +6,8 @@
 #include <QString>
 #include <QWidget>
 
+#include "ui/MapOverlay.h"
+
 #include <optional>
 
 class QLabel;
@@ -58,6 +60,9 @@ public:
     // Planner's search area); a radius of 0 clears it.
     void setCircle(double latitude, double longitude, double radiusKm);
     bool hasCircle() const { return m_circleKm > 0; }
+    // A trip's hotspots, drawn over the circle (numbered).
+    void setOverlays(const QList<MapOverlay> &overlays);
+    const QList<MapOverlay> &overlays() const { return m_overlays; }
     void setPin(double latitude, double longitude);
     void clearPin();
     bool hasPin() const { return m_pin.has_value(); }
@@ -109,6 +114,7 @@ private:
     double m_circleLat = 0;
     double m_circleLon = 0;
     double m_circleKm = 0;
+    QList<MapOverlay> m_overlays;
     double m_centerLon = 134.0;     // Australia, until told otherwise
     double m_centerLat = -26.0;
     int m_zoom = 4;

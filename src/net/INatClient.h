@@ -69,6 +69,15 @@ struct SpeciesCountsPage
     QList<SpeciesCount> results;
 };
 
+// One busy cell of iNaturalist's observation grid (/grid/{z}/{x}/{y}.grid.json):
+// where, and how many observations it holds.
+struct GridCell
+{
+    double latitude = 0.0;
+    double longitude = 0.0;
+    int count = 0;
+};
+
 // A taxon plus the immediate context the API returns alongside it.
 struct TaxonDetail
 {
@@ -219,11 +228,30 @@ public:
                            const QList<int> &months, int page, int perPage,
                            std::function<void(Outcome<SpeciesCountsPage>)> done);
 
+    // As speciesCountsNear(), within an iNaturalist place (place_id=) instead
+    // of a circle -- a trip's hotspot that's a park.
+    void speciesCountsInPlace(qint64 taxonId, qint64 placeId, const QList<int> &months, int page, int perPage,
+                              std::function<void(Outcome<SpeciesCountsPage>)> done);
+
+    // GET /v1/places/nearby?nelat=&nelng=&swlat=&swlng=&per_page=100: the
+    // places iNaturalist knows in a box, standard and community alike (states
+    // and parks), each with its outline.
+    void placesNearby(double swLat, double swLng, double neLat, double neLng,
+                      std::function<void(Outcome<QList<pl::taxonomy::Place>>)> done);
+
+    // GET /v1/grid/{z}/{x}/{y}.grid.json?verifiable=true&taxon_id=&month=:
+    // where on a map tile observations are, cell by cell, with how many --
+    // what the Trip Planner's busy spots are found from.
+    void observationGrid(int zoom, int x, int y, qint64 taxonId, const QList<int> &months,
+                         std::function<void(Outcome<QList<GridCell>>)> done);
+
     // GET /v1/observations/histogram?interval=month_of_year&taxon_id=&lat=&lng=&radius=&verifiable=true:
     // how many records of a taxon near a spot fall in each month (any year) --
     // the Trip Planner's season chart. `done` gets 12 counts, January first.
     void monthHistogram(qint64 taxonId, double latitude, double longitude, double radiusKm,
                         std::function<void(Outcome<QList<int>>)> done);
+    // The same, within an iNaturalist place.
+    void monthHistogramInPlace(qint64 taxonId, qint64 placeId, std::function<void(Outcome<QList<int>>)> done);
 
     // GET /v1/observations/species_counts?taxon_id=&place_id=&verifiable=true&page=
     // With several places, each species once (recorded in any of them), so
@@ -287,6 +315,7 @@ private:
     void getSpeciesCountsPage(const QUrl &url,
                               std::function<void(Outcome<SpeciesCountsPage>)> done);
     void getObservationPage(const QUrl &url, std::function<void(Outcome<ObservationPage>)> done);
+    void getMonthHistogram(const QUrl &url, std::function<void(Outcome<QList<int>>)> done);
     void request(const QUrl &url, HttpClient::Handler handler, const QString &bearerToken = {});
 
     HttpClient &m_http;

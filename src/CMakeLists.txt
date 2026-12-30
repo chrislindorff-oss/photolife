@@ -35,6 +35,8 @@ qt_add_library(photolife_core STATIC
     geo/SavedPlaces.h       geo/SavedPlaces.cpp
     plan/TripPlan.h         plan/TripPlan.cpp
     plan/TargetExport.h     plan/TargetExport.cpp
+    plan/HotspotFinder.h    plan/HotspotFinder.cpp
+    plan/PlaceOutlines.h    plan/PlaceOutlines.cpp
     geo/LatLon.h            geo/LatLon.cpp
     geo/GeoShape.h          geo/GeoShape.cpp
     geo/LocalityFetcher.h   geo/LocalityFetcher.cpp
@@ -242,6 +244,8 @@ qt_add_library(photolife_core STATIC
     ui/TargetsPage.h        ui/TargetsPage.cpp
     ui/PlanView.h           ui/PlanView.cpp
     ui/MonthBars.h          ui/MonthBars.cpp
+    ui/MapOverlay.h         ui/MapOverlay.cpp
+    ui/HotspotSuggestDialog.h ui/HotspotSuggestDialog.cpp
     ui/PlanMapImage.h       ui/PlanMapImage.cpp
     ui/TaxonColumnView.h ui/TaxonColumnView.cpp
     ui/TaxonConfirmDialog.h ui/TaxonConfirmDialog.cpp

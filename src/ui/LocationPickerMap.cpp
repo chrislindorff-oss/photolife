@@ -193,6 +193,12 @@ void LocationPickerMap::setCircle(double latitude, double longitude, double radi
     update();
 }
 
+void LocationPickerMap::setOverlays(const QList<MapOverlay> &overlays)
+{
+    m_overlays = overlays;
+    update();
+}
+
 void LocationPickerMap::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
@@ -216,6 +222,8 @@ void LocationPickerMap::paintEvent(QPaintEvent *)
         p.drawPolygon(ring);
         p.setBrush(Qt::NoBrush);
     }
+    for (const MapOverlay &o : std::as_const(m_overlays))
+        drawMapOverlay(p, o, [this](double lon, double lat) { return toScreen(lon, lat); });
 
     // The GPS track: a line with a white casing, its ends marked. Points
     // that land on the one before (a long stop, or zoomed out) are skipped.

@@ -19,6 +19,24 @@ namespace pl::plan {
 //   7  flags, comma-separated: "anytime" (any month, not the trip's months),
 //      "also<n>" (month n searched too, besides the trip's)
 //   8  pinned targets' iNaturalist ids, comma-separated
+//   9  hotspots, ';' between them: "name|place id (0: a circle)|lat,lon,radiusKm|day|pinned ids"
+
+// A smaller place visited on the trip -- a park, a wetland, a busy spot --
+// searched as the trip is (its months, what to look for), over its own area:
+// an iNaturalist place's boundary, or a circle.
+struct Hotspot
+{
+    QString name;
+    qint64 placeId = 0;    // an iNaturalist place (its boundary); 0: the circle
+    double latitude = 0.0;   // the circle's middle (a place's: roughly, for the map)
+    double longitude = 0.0;
+    int radiusKm = 2;      // the circle's (a place: how big it roughly is)
+    QDate day;             // when it's visited (optional): the itinerary's order
+    QList<qint64> pinned;
+
+    bool isPlace() const { return placeId > 0; }
+};
+
 struct TripPlan
 {
     QString name;
@@ -36,6 +54,16 @@ struct TripPlan
     bool anyTime = false;
     QList<int> alsoMonths;   // searched besides the trip's months (1-12, in order)
     QList<qint64> pinned;
+    QList<Hotspot> hotspots;   // as added
+
+    // The hotspots' indexes in visiting order: those with a day by day, then
+    // the rest as added.
+    QList<int> itinerary() const;
+    // Hotspot `index`'s number on the map and in the export (1 first), by itinerary.
+    int hotspotNumber(int index) const;
+    // What a search of the trip (hotspot -1) or a hotspot depends on -- its
+    // area, the months, what's looked for -- for caching its answer.
+    QString searchKey(int hotspot = -1) const;
 
     // What `lookFor` means.
     qint64 lookForTaxon() const;      // 0: all life, or a tree

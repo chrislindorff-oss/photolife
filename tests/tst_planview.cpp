@@ -19,6 +19,8 @@
 #include "ui/MainWindow.h"
 #include "ui/MonthBars.h"
 #include "ui/NavRail.h"
+#include "plan/PlaceOutlines.h"
+#include "ui/HotspotSuggestDialog.h"
 #include "ui/PlanMapImage.h"
 #include "ui/PlanView.h"
 #include "ui/RowDelegate.h"
@@ -125,8 +127,24 @@ private slots:
                         "5": 9, "6": 0, "7": 0, "8": 0, "9": 2, "10": 30, "11": 12, "12": 7}}})");
                 if (req.url.path().endsWith(QLatin1String("/observations/species_counts"))) {
                     m_asked << QUrlQuery(req.url);
+                    // A small hotspot circle (2 km): only the raven there.
+                    if (QUrlQuery(req.url).queryItemValue(QStringLiteral("radius")) == QLatin1String("2.0"))
+                        return FakeTransport::ok(R"({"total_results": 1, "page": 1, "per_page": 500, "results": [
+                            {"count": 7, "taxon": {"id": 8000, "name": "Corvus mellori", "rank": "species",
+                             "rank_level": 10, "preferred_common_name": "Little Raven", "ancestry": "48460/1/3/7999"}}]})");
                     return FakeTransport::ok(answer());
                 }
+                if (req.url.path().endsWith(QLatin1String("/places/nearby")))
+                    return FakeTransport::ok(R"({"total_results": 2, "results": {
+                        "standard": [{"id": 7830, "name": "Victoria", "admin_level": 10,
+                            "bounding_box_geojson": {"type": "Polygon", "coordinates": [[[141, -39], [141, -34], [150, -34], [150, -39], [141, -39]]]}}],
+                        "community": [{"id": 68795, "name": "Brisbane Ranges", "admin_level": null,
+                            "bounding_box_geojson": {"type": "Polygon", "coordinates": [[[144.12, -37.92], [144.12, -37.73], [144.32, -37.73], [144.32, -37.92], [144.12, -37.92]]]},
+                            "geometry_geojson": {"type": "Polygon", "coordinates": [[[144.12, -37.92], [144.12, -37.73], [144.32, -37.73], [144.32, -37.92], [144.12, -37.92]]]}}]}})");
+                if (req.url.path().contains(QLatin1String("/grid/")))
+                    return FakeTransport::ok(R"({"grid": [], "keys": [], "data": {
+                        "1": {"cellCount": 40, "latitude": -38.05, "longitude": 144.05},
+                        "2": {"cellCount": 9, "latitude": -38.051, "longitude": 144.052}}})");
                 return FakeTransport::httpStatus(404);
             };
             m_app->http().setTransportForTesting(std::move(fake));
@@ -219,12 +237,12 @@ private slots:
         PlanView view(*m_app, targets, targets);
         view.resize(1100, 700);
         auto *plans = view.plans();
-        QCOMPARE(plans->count(), 1);   // the old trip, as a plan with no place
-        QVERIFY(plans->item(0)->data(RowDelegate::DetailRole).toString().contains(QStringLiteral("no place yet")));
+        QCOMPARE(plans->topLevelItemCount(), 1);   // the old trip, as a plan with no place
+        QVERIFY(plans->topLevelItem(0)->data(0, RowDelegate::DetailRole).toString().contains(QStringLiteral("no place yet")));
 
         view.newPlan(QStringLiteral("Anakie"));
-        QCOMPARE(plans->count(), 2);
-        QCOMPARE(plans->currentRow(), 1);
+        QCOMPARE(plans->topLevelItemCount(), 2);
+        QCOMPARE(view.currentTrip(), 1);
         QVERIFY(targets->plan());
         QCOMPARE(targets->plan()->name, QStringLiteral("Anakie"));
         QVERIFY(targets->isCardShown());   // Where are you going?
@@ -312,7 +330,8 @@ private slots:
         targets->header()->filter()->clear();
         QVERIFY(row(tree, QStringLiteral("Acanthiza pusilla"))->data(TargetsPage::kNameColumn, TargetsPage::kSeenRole).toBool());
         QVERIFY(!row(tree, QStringLiteral("Corvus mellori"))->data(TargetsPage::kNameColumn, TargetsPage::kSeenRole).toBool());
-        QCOMPARE(tree->columnCount(), 5);   // no Seen column
+        QCOMPARE(tree->columnCount(), 6);   // no Seen column (Hotspots, hidden here, instead)
+        QVERIFY(tree->isColumnHidden(TargetsPage::HotspotColumn));   // no hotspots yet
         QVERIFY(seen.setSeen(5555, false));
         QVERIFY(seen.setSeen(8000, false));
         QVERIFY2(status->text().contains(QStringLiteral("you photographed 1 of the 2 target(s)")), qPrintable(status->text()));
@@ -354,11 +373,11 @@ private slots:
         QCOMPARE(plan::parseTrip(m_app->settings().lifeListTrips().at(1)).lookForTaxon(), qint64(3));
 
         // Choosing the old trip, then back: the plan as saved.
-        plans->setCurrentRow(0);
+        view.choosePlan(0);
         QVERIFY(!targets->plan()->hasPlace);
         QVERIFY(targets->isCardShown());
         m_asked.clear();
-        plans->setCurrentRow(1);
+        view.choosePlan(1);
         QTRY_COMPARE(m_asked.size(), 1);   // asked again for it
         QCOMPARE(lookFor->currentText(), QStringLiteral("Birds"));
         QCOMPARE(where->text(), QStringLiteral("-37.90, 144.22"));
@@ -564,6 +583,172 @@ private slots:
         QVERIFY(library->isChecked());
     }
 
+    void hotspotsOnTheTrip()
+    {
+        plan::TripPlan trip;
+        trip.name = QStringLiteral("Anakie spots");
+        trip.from = QDate(2026, 11, 19);
+        trip.to = QDate(2026, 11, 21);
+        trip.hasPlace = true;
+        trip.latitude = -37.9;
+        trip.longitude = 144.2;
+        trip.radiusKm = 25;
+        trip.placeLabel = QStringLiteral("Anakie");
+        m_app->settings().setLifeListTrips({plan::formatTrip(trip)});
+        // A park's outline, kept from an earlier suggestion: round the raven's photo.
+        plan::keepPlaceOutline(68795, QStringLiteral(R"({"type":"Polygon","coordinates":[[[144.12,-37.95],[144.12,-37.85],)"
+                                                     R"([144.3,-37.85],[144.3,-37.95],[144.12,-37.95]]]})"));
+        auto *targets = new TargetsPage(*m_app);
+        PlanView view(*m_app, targets, targets);
+        view.resize(1100, 700);
+        auto *tree = targets->list();
+        QTRY_VERIFY(tree->topLevelItemCount() > 0);
+        QVERIFY(view.addHotspotAction()->isEnabled());
+
+        // Added at the trip's middle, then put where it is with a click on the map.
+        m_asked.clear();
+        view.addHotspot(QStringLiteral("Gorge"));
+        QCOMPARE(view.currentHotspot(), 0);
+        QCOMPARE(targets->hotspot(), 0);
+        QTRY_COMPARE(m_asked.size(), 1);
+        QCOMPARE(m_asked.last().queryItemValue(QStringLiteral("radius")), QStringLiteral("2.0"));
+        m_asked.clear();
+        emit targets->map()->pinMoved(-37.91, 144.23);
+        QTRY_COMPARE(m_asked.size(), 1);
+        QCOMPARE(m_asked.last().queryItemValue(QStringLiteral("lat")), QStringLiteral("-37.91000"));
+        plan::TripPlan saved = plan::parseTrip(m_app->settings().lifeListTrips().at(0));
+        QCOMPARE(saved.hotspots.size(), 1);
+        QCOMPARE(saved.hotspots.first().latitude, -37.91);
+        QCOMPARE(saved.name, QStringLiteral("Anakie spots"));   // the trip didn't move
+        QCOMPARE(saved.latitude, -37.9);
+        // Its own list: only what's recorded there; the raven photographed on the visit.
+        QTRY_COMPARE(tree->topLevelItemCount(), 1);
+        QCOMPARE(tree->headerItem()->text(TargetsPage::TripColumn), QStringLiteral("On the visit"));
+        QCOMPARE(row(tree, QStringLiteral("Corvus"))->text(TargetsPage::TripColumn), QStringLiteral("✓"));
+        // A day of its own: the 21st, the day after the photo.
+        auto *day = targets->findChild<QDateEdit *>(QStringLiteral("planHotspotDay"));
+        QVERIFY(day->isVisibleTo(targets));
+        QVERIFY(!targets->findChild<QDateEdit *>(QStringLiteral("planTo"))->isVisibleTo(targets));
+        day->setDate(QDate(2026, 11, 21));
+        emit day->editingFinished();
+        QCOMPARE(plan::parseTrip(m_app->settings().lifeListTrips().at(0)).hotspots.first().day, QDate(2026, 11, 21));
+        QVERIFY(!row(tree, QStringLiteral("Corvus")));   // photographed before the visit now
+
+        // A park: searched inside its boundary (place_id), the photo inside its outline.
+        plan::Hotspot park;
+        park.name = QStringLiteral("Brisbane Ranges");
+        park.placeId = 68795;
+        park.latitude = -37.82;
+        park.longitude = 144.22;
+        park.radiusKm = 12;
+        m_asked.clear();
+        view.addHotspots({park});
+        view.choosePlan(0, 1);
+        QCOMPARE(targets->hotspot(), 1);
+        // (The trip's own search, with its new hotspot, may go first.)
+        const auto parkAsked = [this]() -> std::optional<QUrlQuery> {
+            for (const QUrlQuery &q : std::as_const(m_asked))
+                if (q.hasQueryItem(QStringLiteral("place_id")))
+                    return q;
+            return std::nullopt;
+        };
+        QTRY_VERIFY(parkAsked().has_value());
+        QCOMPARE(parkAsked()->queryItemValue(QStringLiteral("place_id")), QStringLiteral("68795"));
+        QVERIFY(!parkAsked()->hasQueryItem(QStringLiteral("lat")));
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        QCOMPARE(row(tree, QStringLiteral("Corvus"))->text(TargetsPage::TripColumn), QStringLiteral("✓"));
+        QVERIFY(!targets->findChild<QSpinBox *>(QStringLiteral("planRadius"))->isVisibleTo(targets));
+        QCOMPARE(targets->map()->overlays().size(), 2);
+        QVERIFY(targets->map()->overlays().at(1).strong);
+        QVERIFY(!targets->map()->overlays().at(1).rings.isEmpty());   // its outline, from the disk
+
+        // The trip's list: each target's hotspots, numbered in visiting order
+        // (the Gorge has a day, so it's 1).
+        view.choosePlan(0);
+        QCOMPARE(view.plans()->topLevelItem(0)->childCount(), 2);
+        QVERIFY(view.plans()->topLevelItem(0)->child(0)->text(0).startsWith(QStringLiteral("1. Gorge")));
+        QTRY_VERIFY(targets->hotspotSpecies(0).has_value() && targets->hotspotSpecies(1).has_value());
+        QVERIFY(!tree->isColumnHidden(TargetsPage::HotspotColumn));
+        QCOMPARE(row(tree, QStringLiteral("Acanthiza"))->text(TargetsPage::HotspotColumn), QStringLiteral("2"));
+        QCOMPARE(row(tree, QStringLiteral("Corvus"))->text(TargetsPage::HotspotColumn), QStringLiteral("1, 2"));
+        auto *status = targets->findChild<QLabel *>(QStringLiteral("planStatus"));
+        QVERIFY2(status->text().contains(QStringLiteral("Hotspots: all 2 checked")), qPrintable(status->text()));
+        QCOMPARE(targets->map()->overlays().size(), 2);
+
+        // Exported: a column for each hotspot.
+        QTemporaryDir out;
+        const QString csvPath = out.filePath(QStringLiteral("spots.csv"));
+        QSignalSpy exported(targets, &TargetsPage::exported);
+        targets->exportPlan(csvPath);
+        QTRY_COMPARE(exported.size(), 1);
+        QFile csv(csvPath);
+        QVERIFY(csv.open(QIODevice::ReadOnly));
+        const QStringList lines = QString::fromUtf8(csv.readAll()).trimmed().split(QLatin1Char('\n'));
+        QVERIFY2(lines.first().endsWith(QStringLiteral(",1. Gorge,2. Brisbane Ranges")), qPrintable(lines.first()));
+        for (const QString &line : lines.mid(1)) {
+            if (line.contains(QLatin1String("Acanthiza")))
+                QVERIFY2(line.endsWith(QStringLiteral(",,yes")), qPrintable(line));
+            if (line.contains(QLatin1String("Corvus")))
+                QVERIFY2(line.endsWith(QStringLiteral(",yes,yes")), qPrintable(line));
+        }
+
+        // A hotspot deleted: only it goes.
+        view.choosePlan(0, 0);
+        QTimer::singleShot(0, this, [] {
+            for (QWidget *w : QApplication::topLevelWidgets())
+                if (auto *d = qobject_cast<QDialog *>(w); d && d->isVisible())
+                    for (QPushButton *b : d->findChildren<QPushButton *>())
+                        if (b->text() == QLatin1String("Delete"))
+                            b->click();
+        });
+        view.findChild<QPushButton *>(QStringLiteral("planDelete"))->click();
+        saved = plan::parseTrip(m_app->settings().lifeListTrips().at(0));
+        QCOMPARE(saved.hotspots.size(), 1);
+        QCOMPARE(saved.hotspots.first().name, QStringLiteral("Brisbane Ranges"));
+        QCOMPARE(view.currentHotspot(), -1);
+    }
+
+    void suggestHotspots()
+    {
+        plan::TripPlan trip;
+        trip.name = QStringLiteral("Suggest");
+        trip.from = QDate(2027, 3, 1);
+        trip.to = QDate(2027, 3, 3);
+        trip.hasPlace = true;
+        trip.latitude = -37.9;
+        trip.longitude = 144.2;
+        trip.radiusKm = 25;
+        trip.lookFor = plan::TripPlan::taxonLookFor(3, QStringLiteral("Birds"));
+        HotspotSuggestDialog dialog(*m_app, trip, 3);
+        QTest::qWait(300);   // anything the last test left queued goes first
+        m_asked.clear();
+        dialog.start();
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.isRunning(), 10000);
+        // The park (not the state), then a busy spot named after it.
+        const QList<plan::Candidate> found = dialog.candidates();
+        QCOMPARE(found.size(), 2);
+        QCOMPARE(found.at(0).name, QStringLiteral("Brisbane Ranges"));
+        QVERIFY(found.at(0).isPlace());
+        QCOMPARE(found.at(1).name, QStringLiteral("Busy spot near Brisbane Ranges"));
+        QCOMPARE(found.at(1).observations, 49);
+        QCOMPARE(found.at(0).species, 4);   // total_results
+        // Asked in the trip's months, for what it looks for.
+        bool placeAsked = false;
+        for (const QUrlQuery &q : std::as_const(m_asked)) {
+            QCOMPARE(q.queryItemValue(QStringLiteral("month")), QStringLiteral("3"));
+            QCOMPARE(q.queryItemValue(QStringLiteral("taxon_id")), QStringLiteral("3"));
+            placeAsked = placeAsked || q.queryItemValue(QStringLiteral("place_id")) == QLatin1String("68795");
+        }
+        QVERIFY(placeAsked);
+        QCOMPARE(dialog.list()->topLevelItemCount(), 2);
+        QVERIFY(dialog.chosen().isEmpty());
+        for (int i = 0; i < dialog.list()->topLevelItemCount(); ++i)
+            dialog.list()->topLevelItem(i)->setCheckState(HotspotSuggestDialog::NameColumn, Qt::Checked);
+        const QList<plan::Hotspot> chosen = dialog.chosen();
+        QCOMPARE(chosen.size(), 2);
+        QVERIFY(!plan::placeOutline(68795).isEmpty());   // kept for drawing and counting
+    }
+
     void tripsEditorKeepsThePlan()
     {
         plan::TripPlan p;
@@ -602,7 +787,7 @@ private slots:
                                             QStringLiteral("Two\t2026-02-01\t2026-02-02\t")});
         auto *targets = new TargetsPage(*m_app);
         PlanView view(*m_app, targets, targets);
-        view.plans()->setCurrentRow(0);
+        view.choosePlan(0);
         QTimer::singleShot(0, this, [] {
             for (QWidget *w : QApplication::topLevelWidgets())
                 if (auto *d = qobject_cast<QDialog *>(w); d && d->isVisible())
@@ -612,7 +797,7 @@ private slots:
         });
         view.findChild<QPushButton *>(QStringLiteral("planDelete"))->click();
         QCOMPARE(m_app->settings().lifeListTrips(), QStringList{QStringLiteral("Two\t2026-02-01\t2026-02-02\t")});
-        QCOMPARE(view.plans()->count(), 1);
+        QCOMPARE(view.plans()->topLevelItemCount(), 1);
         QCOMPARE(targets->plan()->name, QStringLiteral("Two"));
     }
 };

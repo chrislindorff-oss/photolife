@@ -16,6 +16,7 @@
 #include "ui/LocationPickerMap.h"
 #include "ui/MonthBars.h"
 #include "ui/PlanMapImage.h"
+#include "plan/PlaceOutlines.h"
 #include "ui/TabHeader.h"
 #include "ui/TaxonPickerDialog.h"
 #include "util/TaxonNames.h"
@@ -237,6 +238,20 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
         d->setDisplayFormat(QStringLiteral("d MMM yyyy"));
         d->setToolTip(tr("The trip's dates: iNaturalist's records from those months, of any year, are counted."));
     }
+    m_day = new QDateEdit(this);
+    m_day->setObjectName(QStringLiteral("planHotspotDay"));
+    m_day->setCalendarPopup(true);
+    m_day->setDisplayFormat(QStringLiteral("d MMM yyyy"));
+    m_day->setSpecialValueText(tr("Any day"));
+    m_day->setToolTip(tr("When you'll visit it (optional): the hotspots are numbered in visiting order, and On the "
+                         "trip counts your photos from that day."));
+    m_day->hide();
+    connect(m_day, &QDateEdit::editingFinished, this, [this] {
+        if (!m_plan || m_loading || !currentHotspot())
+            return;
+        edited();
+        refreshPhotographed();   // the visit's photos: another day
+    });
     m_anyTime = new QCheckBox(tr("Any month"), this);
     m_anyTime->setObjectName(QStringLiteral("planAnyTime"));
     m_anyTime->setToolTip(tr("Count records from the whole year, not just the trip's months."));
@@ -260,6 +275,12 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
                                                   "look somewhere else."),
                                     true);
     m_showMap->setObjectName(QStringLiteral("planShowMap"));
+    m_atHotspots = m_header->addToggle(tr("At hotspots"), tr("Only the targets recorded at one or more of the "
+                                                            "trip's hotspots."),
+                                       false);
+    m_atHotspots->setObjectName(QStringLiteral("planAtHotspots"));
+    m_atHotspots->hide();
+    connect(m_atHotspots, &QAbstractButton::toggled, this, &TargetsPage::fill);
     connect(m_hideSeen, &QAbstractButton::toggled, this, &TargetsPage::fill);
     connect(m_includePhotographed, &QAbstractButton::toggled, this, &TargetsPage::fill);
     connect(m_pinnedOnly, &QAbstractButton::toggled, this, &TargetsPage::fill);
@@ -276,7 +297,7 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
 
     // Changing what's asked: saved in the plan, and asked again.
     connect(m_radius, &QSpinBox::editingFinished, this, [this] {
-        if (m_plan && m_plan->radiusKm != m_radius->value()) {
+        if (m_plan && !m_loading && area().radiusKm != m_radius->value()) {
             edited();
             showPlaceOnMap();
             refreshPhotographed();   // the trip's photos: a bigger or smaller circle
@@ -334,15 +355,20 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     connect(m_lookFor, &QComboBox::activated, this, &TargetsPage::lookForChosen);
 
     auto *row = new QHBoxLayout;
-    row->addWidget(new QLabel(tr("Near:"), this));
+    m_nearLabel = new QLabel(tr("Near:"), this);
+    row->addWidget(m_nearLabel);
     row->addWidget(m_where, 1);
-    row->addWidget(new QLabel(tr("within"), this));
+    m_withinLabel = new QLabel(tr("within"), this);
+    row->addWidget(m_withinLabel);
     row->addWidget(m_radius);
     auto *row2 = new QHBoxLayout;
-    row2->addWidget(new QLabel(tr("Trip dates:"), this));
+    m_datesLabel = new QLabel(tr("Trip dates:"), this);
+    row2->addWidget(m_datesLabel);
     row2->addWidget(m_from);
-    row2->addWidget(new QLabel(tr("to"), this));
+    m_toLabel = new QLabel(tr("to"), this);
+    row2->addWidget(m_toLabel);
     row2->addWidget(m_to);
+    row2->addWidget(m_day);
     row2->addSpacing(12);
     row2->addWidget(new QLabel(tr("Look for:"), this));
     row2->addWidget(m_lookFor);
@@ -367,7 +393,9 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     m_tree = new QTreeWidget(this);
     m_tree->setObjectName(QStringLiteral("planTargets"));
     m_tree->setColumnCount(PinColumn + 1);
-    m_tree->setHeaderLabels({tr("Records nearby"), tr("Species"), tr("You"), tr("On the trip"), QString()});
+    m_tree->setHeaderLabels({tr("Records nearby"), tr("Species"), tr("You"), tr("On the trip"), tr("Hotspots"),
+                             QString()});
+    m_tree->headerItem()->setToolTip(HotspotColumn, tr("The trip's hotspots (by number) where it's recorded too"));
     m_tree->headerItem()->setIcon(PinColumn, icons::icon(icons::Id::Pin));
     m_tree->headerItem()->setToolTip(PinColumn, tr("Pinned: the ones you most want (K pins the selected)"));
     m_tree->header()->moveSection(PinColumn, 0);   // first, where it's easy to click
@@ -403,7 +431,7 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
         if (!chosen.contains(id))
             chosen = {id};
         QMenu menu(this);
-        const bool pinned = m_plan && m_plan->pinned.contains(id);
+        const bool pinned = isPinned(id);
         menu.addAction(pinned ? tr("Unpin") : tr("Pin"), this, [this, chosen] { togglePins(chosen); })
             ->setEnabled(!isExporting());
         menu.addSeparator();
@@ -413,15 +441,17 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
         menu.addAction(tr("Open on iNaturalist"), this, [id] {
             QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.inaturalist.org/taxa/%1").arg(id)));
         });
-        if (m_plan && m_plan->hasPlace) {
-            const plan::TripPlan p = *m_plan;
-            menu.addAction(tr("Show Records Near Here on iNaturalist"), this, [p, id] {
+        if (const Area a = area(); a.known) {
+            menu.addAction(tr("Show Records Near Here on iNaturalist"), this, [a, id] {
+                const QString where = a.placeId > 0 ? QStringLiteral("place_id=%1").arg(a.placeId)
+                                                    : QStringLiteral("lat=%1&lng=%2&radius=%3")
+                                                          .arg(a.latitude, 0, 'f', 5)
+                                                          .arg(a.longitude, 0, 'f', 5)
+                                                          .arg(a.radiusKm);
                 QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.inaturalist.org/observations?"
-                                                              "taxon_id=%1&lat=%2&lng=%3&radius=%4&verifiable=true")
+                                                              "taxon_id=%1&%2&verifiable=true")
                                                    .arg(id)
-                                                   .arg(p.latitude, 0, 'f', 5)
-                                                   .arg(p.longitude, 0, 'f', 5)
-                                                   .arg(p.radiusKm)));
+                                                   .arg(where)));
             });
         }
         menu.addSeparator();
@@ -577,7 +607,7 @@ void TargetsPage::showEvent(QShowEvent *event)
     refillLookFor();   // the trees may have changed
 }
 
-void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan)
+void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan, int hotspot)
 {
     // Another plan (or this one reloaded): an export running is dropped.
     if (isExporting()) {
@@ -588,7 +618,9 @@ void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan)
         setExporting(false);
     }
     stopFetchingMonths(false);
+    stopFetchingHotspots(false);
     m_plan = plan;
+    m_hotspot = m_plan && hotspot >= 0 && hotspot < m_plan->hotspots.size() ? hotspot : -1;
     ++m_generation;   // an answer for the last plan is dropped
     m_results.clear();
     m_total = 0;
@@ -600,14 +632,29 @@ void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan)
     m_tree->clear();
     m_loading = true;
     const bool on = m_plan.has_value();
-    for (QWidget *w : std::initializer_list<QWidget *>{m_where, m_radius, m_from, m_to, m_anyTime, m_lookFor, m_find})
+    for (QWidget *w : std::initializer_list<QWidget *>{m_where, m_radius, m_from, m_to, m_day, m_anyTime, m_lookFor,
+                                                       m_find})
         w->setEnabled(on);
-    if (m_plan) {
+    const QDate today = QDate::currentDate();
+    if (const plan::Hotspot *h = currentHotspot()) {
+        m_where->setText(h->isPlace() ? h->name : QStringLiteral("%1, %2").arg(h->latitude, 0, 'f', 4).arg(h->longitude, 0, 'f', 4));
+        m_where->setEnabled(!h->isPlace());
+        m_radius->setValue(h->radiusKm);
+        m_place->setText(h->isPlace() ? tr("%1, a hotspot of %2: iNaturalist's place, inside its boundary.")
+                                            .arg(h->name, m_plan->name)
+                                      : tr("%1, a hotspot of %2: click the map to move it.").arg(h->name, m_plan->name));
+        const QDate first = m_plan->from.isValid() ? m_plan->from : today;
+        const QDate last = m_plan->to.isValid() && m_plan->to >= first ? m_plan->to : first.addYears(1);
+        m_day->setDateRange(first.addDays(-1), last);   // the minimum: Any day
+        m_day->setDate(h->day.isValid() && h->day >= first && h->day <= last ? h->day : first.addDays(-1));
+        m_from->setDate(first);
+        m_to->setDate(m_plan->to.isValid() ? m_plan->to : first);
+        m_anyTime->setChecked(m_plan->anyTime);
+    } else if (m_plan) {
         m_where->setText(m_plan->placeLabel);
         m_place->setText(m_plan->hasPlace ? tr("At %1, %2").arg(m_plan->latitude, 0, 'f', 4).arg(m_plan->longitude, 0, 'f', 4)
                                           : QString());
         m_radius->setValue(m_plan->radiusKm);
-        const QDate today = QDate::currentDate();
         m_from->setDate(m_plan->from.isValid() ? m_plan->from : today);
         m_to->setDate(m_plan->to.isValid() ? m_plan->to : m_from->date());
         m_anyTime->setChecked(m_plan->anyTime);
@@ -616,6 +663,7 @@ void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan)
         m_place->clear();
         m_anyTime->setChecked(false);
     }
+    showHotspotInputs();
     refillLookFor();
     updateMonthChips();
     m_loading = false;
@@ -623,19 +671,144 @@ void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan)
     m_monthBars->setHighlighted(m_plan ? m_plan->months() : QList<int>{});
     m_monthBars->setMessage(tr("Select a species to see when it's recorded there."));
     refreshPhotographed();
-    if (m_plan && m_plan->hasPlace)
+    if (area().known)
         find();
     else
         fill();
+}
+
+void TargetsPage::showHotspotInputs()
+{
+    const plan::Hotspot *h = currentHotspot();
+    m_nearLabel->setText(h ? tr("Hotspot:") : tr("Near:"));
+    m_datesLabel->setText(h ? tr("Day:") : tr("Trip dates:"));
+    for (QWidget *w : std::initializer_list<QWidget *>{m_from, m_toLabel, m_to})
+        w->setVisible(!h);
+    m_day->setVisible(h);
+    // A park keeps its boundary: no radius to set.
+    m_radius->setVisible(!h || !h->isPlace());
+    m_withinLabel->setVisible(!h || !h->isPlace());
+    m_tree->headerItem()->setText(TripColumn, h ? tr("On the visit") : tr("On the trip"));
+    m_tree->headerItem()->setToolTip(TripColumn, h ? tr("Photographed there on its day (or the trip's dates)")
+                                                   : tr("Photographed between the trip's dates, within the circle"));
+}
+
+plan::Hotspot *TargetsPage::currentHotspot()
+{
+    return m_plan && m_hotspot >= 0 && m_hotspot < m_plan->hotspots.size() ? &m_plan->hotspots[m_hotspot] : nullptr;
+}
+
+const plan::Hotspot *TargetsPage::currentHotspot() const
+{
+    return m_plan && m_hotspot >= 0 && m_hotspot < m_plan->hotspots.size() ? &m_plan->hotspots.at(m_hotspot) : nullptr;
+}
+
+TargetsPage::Area TargetsPage::area() const
+{
+    Area a;
+    if (const plan::Hotspot *h = currentHotspot()) {
+        a.known = true;
+        a.latitude = h->latitude;
+        a.longitude = h->longitude;
+        a.radiusKm = h->radiusKm;
+        a.placeId = h->placeId;
+        a.label = h->name;
+    } else if (m_plan && m_plan->hasPlace) {
+        a.known = true;
+        a.latitude = m_plan->latitude;
+        a.longitude = m_plan->longitude;
+        a.radiusKm = m_plan->radiusKm;
+        a.label = m_plan->placeLabel;
+    }
+    return a;
+}
+
+QList<qint64> &TargetsPage::pins()
+{
+    if (plan::Hotspot *h = currentHotspot())
+        return h->pinned;
+    return m_plan->pinned;
+}
+
+bool TargetsPage::isPinned(qint64 id) const
+{
+    if (const plan::Hotspot *h = currentHotspot())
+        return h->pinned.contains(id);
+    return m_plan && m_plan->pinned.contains(id);
+}
+
+QList<MapOverlay> TargetsPage::hotspotOverlays() const
+{
+    QList<MapOverlay> out;
+    if (!m_plan)
+        return out;
+    for (int i = 0; i < m_plan->hotspots.size(); ++i) {
+        const plan::Hotspot &h = m_plan->hotspots.at(i);
+        MapOverlay o;
+        o.latitude = h.latitude;
+        o.longitude = h.longitude;
+        o.radiusKm = h.radiusKm;
+        o.label = QString::number(m_plan->hotspotNumber(i));
+        o.strong = i == m_hotspot;
+        if (h.isPlace())
+            if (const auto it = m_outlines.constFind(h.placeId); it != m_outlines.constEnd())
+                o.rings = it->rings;
+        out << o;
+    }
+    return out;
+}
+
+const geo::GeoShape *TargetsPage::outlineOf(qint64 placeId)
+{
+    if (placeId <= 0)
+        return nullptr;
+    if (const auto it = m_outlines.constFind(placeId); it != m_outlines.constEnd())
+        return &*it;
+    if (const auto shape = geo::parseGeoJsonShape(plan::placeOutline(placeId))) {
+        m_outlines.insert(placeId, *shape);
+        return &m_outlines[placeId];
+    }
+    // Not kept: asked for once, then drawn and counted again.
+    if (!m_outlinesAsked.contains(placeId)) {
+        m_outlinesAsked.insert(placeId);
+        QPointer<TargetsPage> self(this);
+        m_app.inat().fetchPlaces({placeId}, [self, placeId](net::Outcome<QList<taxonomy::Place>> out) {
+            if (!self || !out.ok() || out.value.isEmpty() || out.value.first().geometryGeoJson.isEmpty())
+                return;
+            plan::keepPlaceOutline(placeId, out.value.first().geometryGeoJson);
+            if (const auto shape = geo::parseGeoJsonShape(out.value.first().geometryGeoJson)) {
+                self->m_outlines.insert(placeId, *shape);
+                self->m_map->setOverlays(self->hotspotOverlays());
+                if (self->area().placeId == placeId)
+                    self->refreshPhotographed();
+            }
+        });
+    }
+    return nullptr;
+}
+
+qint64 TargetsPage::lookForRoot() const
+{
+    if (!m_plan)
+        return 0;
+    const int tree = m_plan->lookForTree();
+    return tree > 0 ? taxonomy::TaxonomyStore(m_app.database().connectionName()).projectRootTaxonInatId(tree).value_or(0)
+                    : m_plan->lookForTaxon();
 }
 
 void TargetsPage::edited()
 {
     if (!m_plan || m_loading)
         return;
-    m_plan->radiusKm = m_radius->value();
-    m_plan->from = m_from->date();
-    m_plan->to = m_to->date();
+    if (plan::Hotspot *h = currentHotspot()) {
+        if (!h->isPlace())
+            h->radiusKm = m_radius->value();
+        h->day = m_day->date() > m_day->minimumDate() ? m_day->date() : QDate();
+    } else {
+        m_plan->radiusKm = m_radius->value();
+        m_plan->from = m_from->date();
+        m_plan->to = m_to->date();
+    }
     m_plan->anyTime = m_anyTime->isChecked();
     m_monthBars->setHighlighted(m_plan->months());
     updateMonthChips();
@@ -668,7 +841,11 @@ void TargetsPage::updateMonthChips()
 
 bool TargetsPage::tripStarted() const
 {
-    return m_plan && m_plan->hasPlace && m_plan->from.isValid() && m_plan->from <= QDate::currentDate();
+    if (!m_plan || !area().known)
+        return false;
+    if (const plan::Hotspot *h = currentHotspot(); h && h->day.isValid())
+        return h->day <= QDate::currentDate();
+    return m_plan->from.isValid() && m_plan->from <= QDate::currentDate();
 }
 
 int TargetsPage::photosBefore(qint64 species) const
@@ -684,12 +861,21 @@ void TargetsPage::refreshPhotographed()
         const QString connection = m_app.database().connectionName();
         m_photos = coverage::photographedSpecies(connection);
         if (tripStarted()) {
+            const Area a = area();
             coverage::PhotoFilter trip;
             trip.from = m_plan->from;
             trip.to = m_plan->to.isValid() ? m_plan->to : m_plan->from;
-            trip.area = m_plan->circleBox();
+            if (const plan::Hotspot *h = currentHotspot(); h && h->day.isValid())
+                trip.from = trip.to = h->day;
+            trip.area = plan::boxAround(a.latitude, a.longitude, a.radiusKm);
+            // A park: inside its boundary (until it's in, roughly its circle).
+            const geo::GeoShape *shape = a.placeId > 0 ? outlineOf(a.placeId) : nullptr;
+            if (shape)
+                trip.area.reset();
             m_tripPhotos = coverage::photographedSpecies(
-                connection, trip, coverage::Circle{m_plan->latitude, m_plan->longitude, double(m_plan->radiusKm)});
+                connection, trip,
+                shape ? std::nullopt : std::optional(coverage::Circle{a.latitude, a.longitude, double(a.radiusKm)}),
+                shape);
         }
     }
     fill();
@@ -705,7 +891,7 @@ void TargetsPage::updateCard()
                               "what's been recorded there in those months that you haven't photographed yet. "
                               "Each plan is a trip too, for Taken above the reference tree."),
                            m_newPlan ? QList<QPushButton *>{m_newPlan} : QList<QPushButton *>{});
-    } else if (!m_plan->hasPlace) {
+    } else if (!area().known) {
         m_card->setMessage(tr("Where are you going?"),
                            tr("Type a place, coordinates or a saved place above, or click the map: the planner lists "
                               "what you could photograph there, the most recorded first."),
@@ -714,7 +900,7 @@ void TargetsPage::updateCard()
         m_card->setMessage(tr("Nothing recorded there"),
                            tr("iNaturalist has no records near %1 of what you're looking for, in those months. "
                               "Try further out, another month, or more to look for.")
-                               .arg(m_plan->placeLabel.toHtmlEscaped()));
+                               .arg(area().label.toHtmlEscaped()));
     } else if (!m_results.isEmpty() && m_tree->topLevelItemCount() == 0 && search.isEmpty()) {
         QList<QPushButton *> buttons;
         if (!m_includePhotographed->isChecked())
@@ -747,8 +933,9 @@ void TargetsPage::updateCard()
 
 bool TargetsPage::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == m_map && event->type() == QEvent::Resize && m_plan && m_plan->hasPlace) {
-        const geo::GeoBox b = *m_plan->circleBox();
+    if (watched == m_map && event->type() == QEvent::Resize && area().known) {
+        const Area a = area();
+        const geo::GeoBox b = plan::boxAround(a.latitude, a.longitude, a.radiusKm);
         m_map->fitTo(b.swLat, b.swLng, b.neLat, b.neLng);
     }
     if (watched == m_tree && event->type() == QEvent::KeyPress) {
@@ -776,13 +963,19 @@ void TargetsPage::findPlace()
 {
     if (!m_plan)
         return;
+    // A park's hotspot: its boundary is the place.
+    if (const plan::Hotspot *h = currentHotspot(); h && h->isPlace()) {
+        edited();
+        find();
+        return;
+    }
     QString text = m_where->text().trimmed();
     if (text.isEmpty()) {
         m_place->setText(tr("Type a place, or paste coordinates."));
         return;
     }
     // Already found: ask again (the radius or dates may have changed).
-    if (m_plan->hasPlace && text == m_plan->placeLabel) {
+    if (!currentHotspot() && m_plan->hasPlace && text == m_plan->placeLabel) {
         edited();
         find();
         return;
@@ -824,11 +1017,22 @@ void TargetsPage::placeFound(double latitude, double longitude, const QString &l
 {
     if (!m_plan)
         return;
-    m_plan->hasPlace = true;
-    m_plan->latitude = latitude;
-    m_plan->longitude = longitude;
-    m_plan->placeLabel = label;
-    {
+    if (plan::Hotspot *h = currentHotspot()) {
+        if (h->isPlace()) {
+            m_place->setText(tr("%1 is iNaturalist's place, searched inside its boundary: add another hotspot to "
+                                "look somewhere else.")
+                                 .arg(h->name));
+            return;
+        }
+        h->latitude = latitude;
+        h->longitude = longitude;
+        const QSignalBlocker block(m_where);
+        m_where->setText(QStringLiteral("%1, %2").arg(latitude, 0, 'f', 4).arg(longitude, 0, 'f', 4));
+    } else {
+        m_plan->hasPlace = true;
+        m_plan->latitude = latitude;
+        m_plan->longitude = longitude;
+        m_plan->placeLabel = label;
         const QSignalBlocker block(m_where);
         m_where->setText(label);
     }
@@ -841,20 +1045,44 @@ void TargetsPage::placeFound(double latitude, double longitude, const QString &l
 
 void TargetsPage::showPlaceOnMap()
 {
-    if (!m_plan || !m_plan->hasPlace) {
-        m_map->clearPin();
+    const Area a = area();
+    if (m_plan && m_plan->hasPlace)
+        m_map->setCircle(m_plan->latitude, m_plan->longitude, m_plan->radiusKm);
+    else
         m_map->setCircle(0, 0, 0);
+    for (const plan::Hotspot &h : m_plan ? m_plan->hotspots : QList<plan::Hotspot>{})
+        if (h.isPlace())
+            outlineOf(h.placeId);
+    m_map->setOverlays(hotspotOverlays());
+    if (!a.known) {
+        m_map->clearPin();
         return;
     }
-    m_map->setPin(m_plan->latitude, m_plan->longitude);
-    m_map->setCircle(m_plan->latitude, m_plan->longitude, m_plan->radiusKm);
-    const geo::GeoBox b = *m_plan->circleBox();
+    m_map->setPin(a.latitude, a.longitude);
+    geo::GeoBox b = plan::boxAround(a.latitude, a.longitude, a.radiusKm);
+    // A park: its boundary, once it's known.
+    if (const auto it = m_outlines.constFind(a.placeId); a.placeId > 0 && it != m_outlines.constEnd()) {
+        bool first = true;
+        for (const QList<QPointF> &ring : it->rings)
+            for (const QPointF &p : ring) {
+                if (first) {
+                    b.swLng = b.neLng = p.x();
+                    b.swLat = b.neLat = p.y();
+                    first = false;
+                }
+                b.swLng = std::min(b.swLng, p.x());
+                b.neLng = std::max(b.neLng, p.x());
+                b.swLat = std::min(b.swLat, p.y());
+                b.neLat = std::max(b.neLat, p.y());
+            }
+    }
     m_map->fitTo(b.swLat, b.swLng, b.neLat, b.neLng);
 }
 
 void TargetsPage::find(int page)
 {
-    if (!m_plan || !m_plan->hasPlace || !m_app.database().isOpen()) {
+    const Area a = area();
+    if (!m_plan || !a.known || !m_app.database().isOpen()) {
         fill();
         return;
     }
@@ -866,10 +1094,8 @@ void TargetsPage::find(int page)
         m_searched = false;
         m_tree->clear();
     }
-    const QString connection = m_app.database().connectionName();
-    const taxonomy::TaxonomyStore store(connection);
     const int tree = m_plan->lookForTree();
-    const qint64 root = tree > 0 ? store.projectRootTaxonInatId(tree).value_or(0) : m_plan->lookForTaxon();
+    const qint64 root = lookForRoot();
     const int generation = ++m_generation;
     m_statusNote = tr("Asking iNaturalist…");
     updateStatus();
@@ -877,43 +1103,49 @@ void TargetsPage::find(int page)
     m_find->setEnabled(false);
     m_more->setEnabled(false);
     QPointer<TargetsPage> self(this);
-    m_app.inat().speciesCountsNear(
-        root, m_plan->latitude, m_plan->longitude, m_plan->radiusKm, m_plan->months(), page, kPerPage,
-        [self, generation, tree, page](net::Outcome<net::SpeciesCountsPage> out) {
-            if (!self || generation != self->m_generation)
-                return;
-            self->m_find->setEnabled(true);
-            self->m_more->setEnabled(true);
-            if (!out.ok()) {
-                self->m_statusNote = tr("iNaturalist couldn't be asked: %1").arg(out.error);
-                self->updateStatus();
-                self->updateCard();
-                return;
+    auto answered = [self, generation, tree, page](net::Outcome<net::SpeciesCountsPage> out) {
+        if (!self || generation != self->m_generation)
+            return;
+        self->m_find->setEnabled(true);
+        self->m_more->setEnabled(true);
+        if (!out.ok()) {
+            self->m_statusNote = tr("iNaturalist couldn't be asked: %1").arg(out.error);
+            self->updateStatus();
+            self->updateCard();
+            return;
+        }
+        self->m_statusNote.clear();
+        QSet<qint64> inTree;
+        if (tree > 0) {
+            const QList<qint64> ids =
+                taxonomy::TaxonomyStore(self->m_app.database().connectionName()).projectTaxonInatIds(tree);
+            inTree = QSet<qint64>(ids.cbegin(), ids.cend());
+        }
+        for (const net::SpeciesCount &c : std::as_const(out.value.results)) {
+            if (tree > 0 && !inTree.contains(c.taxon.inatId)) {
+                ++self->m_outsideTree;
+                continue;
             }
-            self->m_statusNote.clear();
-            QSet<qint64> inTree;
-            if (tree > 0) {
-                const QList<qint64> ids =
-                    taxonomy::TaxonomyStore(self->m_app.database().connectionName()).projectTaxonInatIds(tree);
-                inTree = QSet<qint64>(ids.cbegin(), ids.cend());
-            }
-            for (const net::SpeciesCount &c : std::as_const(out.value.results)) {
-                if (tree > 0 && !inTree.contains(c.taxon.inatId)) {
-                    ++self->m_outsideTree;
-                    continue;
-                }
-                Target t;
-                t.count = c;
-                // A subspecies counts for its species: the last of its ancestors.
-                const bool below = c.taxon.rankLevel && *c.taxon.rankLevel < 10 && !c.ancestorIds.isEmpty();
-                t.species = below ? c.ancestorIds.last() : c.taxon.inatId;
-                self->m_results << t;
-            }
-            self->m_total = out.value.totalResults;
-            self->m_pagesFetched = page;
-            self->m_searched = true;
-            self->fill();
-        });
+            Target t;
+            t.count = c;
+            // A subspecies counts for its species: the last of its ancestors.
+            const bool below = c.taxon.rankLevel && *c.taxon.rankLevel < 10 && !c.ancestorIds.isEmpty();
+            t.species = below ? c.ancestorIds.last() : c.taxon.inatId;
+            self->m_results << t;
+        }
+        self->m_total = out.value.totalResults;
+        self->m_pagesFetched = page;
+        self->m_searched = true;
+        self->fill();
+        // The trip's list: which hotspots have each, as they're asked.
+        if (self->m_hotspot < 0 && !self->m_plan->hotspots.isEmpty() && !self->isExporting())
+            self->fetchHotspotLists();
+    };
+    if (a.placeId > 0)
+        m_app.inat().speciesCountsInPlace(root, a.placeId, m_plan->months(), page, kPerPage, answered);
+    else
+        m_app.inat().speciesCountsNear(root, a.latitude, a.longitude, a.radiusKm, m_plan->months(), page, kPerPage,
+                                       answered);
 }
 
 void TargetsPage::updateStatus()
@@ -941,9 +1173,17 @@ void TargetsPage::updateStatus()
         if (m_total > m_pagesFetched * kPerPage)
             text += QLatin1Char(' ')
                     + tr("Only the %1 most recorded of %2 were looked at.").arg(m_pagesFetched * kPerPage).arg(m_total);
+        if (m_hotspot < 0 && !m_plan->hotspots.isEmpty()) {
+            int asked = 0;
+            for (int i = 0; i < m_plan->hotspots.size(); ++i)
+                asked += m_hotspotSpecies.contains(m_plan->searchKey(i)) ? 1 : 0;
+            text += QLatin1Char(' ') + (asked < m_plan->hotspots.size()
+                                            ? tr("Hotspots: %1 of %2 checked.").arg(asked).arg(m_plan->hotspots.size())
+                                            : tr("Hotspots: all %n checked.", nullptr, asked));
+        }
     }
     m_status->setText(text);
-    m_status->setVisible(!text.isEmpty() && m_plan && m_plan->hasPlace);
+    m_status->setVisible(!text.isEmpty() && area().known);
 }
 
 void TargetsPage::fill()
@@ -954,7 +1194,9 @@ void TargetsPage::fill()
                                                   : catalogue::SeenStore(m_app.database().connectionName()).seenTaxa();
     const QString search = m_header->filter()->text().trimmed();
     const bool includePhotographed = m_includePhotographed->isChecked();
-    const QLocale locale;
+    const bool byHotspot = m_plan && m_hotspot < 0 && !m_plan->hotspots.isEmpty();
+    const QList<int> itinerary = byHotspot ? m_plan->itinerary() : QList<int>{};
+    m_atHotspots->setVisible(byHotspot);
     for (const Target &t : std::as_const(m_results)) {
         const net::SpeciesCount &c = t.count;
         const int before = photosBefore(t.species);
@@ -967,8 +1209,17 @@ void TargetsPage::fill()
         if (!search.isEmpty() && !c.taxon.name.contains(search, Qt::CaseInsensitive)
             && !c.taxon.commonName.contains(search, Qt::CaseInsensitive))
             continue;
-        const bool pinned = m_plan && m_plan->pinned.contains(c.taxon.inatId);
+        const bool pinned = isPinned(c.taxon.inatId);
         if (m_pinnedOnly->isChecked() && !pinned)
+            continue;
+        // At the trip's hotspots: their numbers.
+        QStringList atHotspots;
+        if (byHotspot)
+            for (int i : itinerary)
+                if (const auto it = m_hotspotSpecies.constFind(m_plan->searchKey(i));
+                    it != m_hotspotSpecies.constEnd() && it->contains(t.species))
+                    atHotspots << QString::number(m_plan->hotspotNumber(i));
+        if (byHotspot && m_atHotspots->isChecked() && atHotspots.isEmpty())
             continue;
         auto *item = new TargetItem(m_tree);
         item->setData(PinColumn, kPinnedRole, pinned);
@@ -993,13 +1244,19 @@ void TargetsPage::fill()
         item->setTextAlignment(TripColumn, Qt::AlignCenter);
         // Seen and photographed: You says so.
         item->setData(NameColumn, kSeenRole, isSeen && yours == 0);
+        item->setData(HotspotColumn, Qt::UserRole, t.species);
+        item->setText(HotspotColumn, atHotspots.join(QStringLiteral(", ")));
     }
+    m_tree->setColumnHidden(HotspotColumn, !byHotspot);
+    if (byHotspot)
+        updateHotspotColumn();
     m_tree->setColumnHidden(YouColumn, !includePhotographed);
     m_tree->setColumnHidden(TripColumn, !tripStarted());
     m_tree->setSortingEnabled(true);
     m_tree->sortByColumn(CountColumn, Qt::DescendingOrder);
     m_tree->resizeColumnToContents(CountColumn);
     m_tree->resizeColumnToContents(PinColumn);
+    m_tree->resizeColumnToContents(HotspotColumn);
     m_export->setEnabled(isExporting() || m_tree->topLevelItemCount() > 0);
     updateStatus();
     updateCard();
@@ -1009,15 +1266,16 @@ void TargetsPage::togglePins(const QList<qint64> &ids)
 {
     if (!m_plan || ids.isEmpty() || isExporting())
         return;
+    QList<qint64> &pinned = pins();
     // All pinned already: unpin them; else pin the rest.
     bool all = true;
     for (qint64 id : ids)
-        all = all && m_plan->pinned.contains(id);
+        all = all && pinned.contains(id);
     for (qint64 id : ids) {
         if (all)
-            m_plan->pinned.removeAll(id);
-        else if (!m_plan->pinned.contains(id))
-            m_plan->pinned << id;
+            pinned.removeAll(id);
+        else if (!pinned.contains(id))
+            pinned << id;
     }
     const qint64 current = m_tree->currentItem() ? m_tree->currentItem()->data(NameColumn, kInatIdRole).toLongLong() : 0;
     edited();
@@ -1029,6 +1287,119 @@ void TargetsPage::togglePins(const QList<qint64> &ids)
         }
 }
 
+void TargetsPage::updateHotspotColumn()
+{
+    if (!m_plan || m_hotspot >= 0)
+        return;
+    const QList<int> itinerary = m_plan->itinerary();
+    for (int r = 0; r < m_tree->topLevelItemCount(); ++r) {
+        QTreeWidgetItem *item = m_tree->topLevelItem(r);
+        const qint64 species = item->data(HotspotColumn, Qt::UserRole).toLongLong();
+        QStringList numbers;
+        QStringList tip;
+        for (int i : itinerary) {
+            const auto it = m_hotspotSpecies.constFind(m_plan->searchKey(i));
+            if (it == m_hotspotSpecies.constEnd() || !it->contains(species))
+                continue;
+            numbers << QString::number(m_plan->hotspotNumber(i));
+            tip << tr("%1. %2: %n record(s)", nullptr, it->value(species))
+                       .arg(m_plan->hotspotNumber(i))
+                       .arg(m_plan->hotspots.at(i).name);
+        }
+        item->setText(HotspotColumn, numbers.join(QStringLiteral(", ")));
+        item->setToolTip(HotspotColumn, tip.isEmpty() ? tr("Not recorded at the hotspots (of those checked)")
+                                                      : tip.join(QLatin1Char('\n')));
+    }
+    m_tree->resizeColumnToContents(HotspotColumn);
+}
+
+std::optional<QHash<qint64, int>> TargetsPage::hotspotSpecies(int index) const
+{
+    if (!m_plan || index < 0 || index >= m_plan->hotspots.size())
+        return std::nullopt;
+    const auto it = m_hotspotSpecies.constFind(m_plan->searchKey(index));
+    if (it == m_hotspotSpecies.constEnd())
+        return std::nullopt;
+    return *it;
+}
+
+void TargetsPage::stopFetchingHotspots(bool finish)
+{
+    if (!m_hotspotsRun)
+        return;
+    m_hotspotsRun = 0;   // replies still on their way are dropped
+    auto done = std::exchange(m_hotspotsDone, nullptr);
+    if (finish && done)
+        done(false);
+    else
+        updateStatus();
+}
+
+void TargetsPage::fetchHotspotLists(std::function<void(bool complete)> done)
+{
+    stopFetchingHotspots(false);
+    QList<int> missing;
+    if (m_plan && m_hotspot < 0)
+        for (int i : m_plan->itinerary())
+            if (!m_hotspotSpecies.contains(m_plan->searchKey(i)))
+                missing << i;
+    if (missing.isEmpty()) {
+        if (done)
+            done(true);
+        return;
+    }
+    const int run = ++m_hotspotsRuns;
+    m_hotspotsRun = run;
+    m_hotspotsDone = std::move(done);
+    const int total = int(missing.size());
+    const qint64 root = lookForRoot();
+    // One after another, like the season charts.
+    auto next = std::make_shared<std::function<void(int)>>();
+    const std::weak_ptr<std::function<void(int)>> weakNext = next;
+    *next = [this, run, missing, total, root, weakNext](int at) {
+        if (m_hotspotsRun != run || !m_plan)
+            return;
+        if (at >= total) {
+            m_hotspotsRun = 0;
+            updateStatus();
+            if (auto finished = std::exchange(m_hotspotsDone, nullptr))
+                finished(true);
+            return;
+        }
+        m_status->setText(tr("Checking the hotspots on iNaturalist: %1 of %2. %3")
+                              .arg(at + 1)
+                              .arg(total)
+                              .arg(isExporting() ? tr("Stop saves what's found so far.") : QString()));
+        m_status->show();
+        const plan::Hotspot h = m_plan->hotspots.at(missing.at(at));
+        const QString key = m_plan->searchKey(missing.at(at));
+        QPointer<TargetsPage> self(this);
+        auto answered = [self, run, key, next = weakNext.lock(), at](net::Outcome<net::SpeciesCountsPage> out) {
+            if (!self || self->m_hotspotsRun != run)
+                return;
+            if (out.ok()) {
+                QHash<qint64, int> species;
+                for (const net::SpeciesCount &c : std::as_const(out.value.results)) {
+                    const bool below = c.taxon.rankLevel && *c.taxon.rankLevel < 10 && !c.ancestorIds.isEmpty();
+                    species[below ? c.ancestorIds.last() : c.taxon.inatId] += c.count;
+                }
+                self->m_hotspotSpecies.insert(key, species);
+                if (self->m_atHotspots->isChecked())
+                    self->fill();
+                else
+                    self->updateHotspotColumn();
+            }
+            (*next)(at + 1);
+        };
+        if (h.isPlace())
+            m_app.inat().speciesCountsInPlace(root, h.placeId, m_plan->months(), 1, kPerPage, answered);
+        else
+            m_app.inat().speciesCountsNear(root, h.latitude, h.longitude, h.radiusKm, m_plan->months(), 1, kPerPage,
+                                           answered);
+    };
+    (*next)(0);
+}
+
 void TargetsPage::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
@@ -1038,18 +1409,27 @@ void TargetsPage::changeEvent(QEvent *event)
 
 QString TargetsPage::histogramKey(qint64 inatId) const
 {
-    return m_plan ? QStringLiteral("%1,%2,%3:%4")
-                        .arg(m_plan->latitude, 0, 'f', 4)
-                        .arg(m_plan->longitude, 0, 'f', 4)
-                        .arg(m_plan->radiusKm)
-                        .arg(inatId)
-                  : QString();
+    const Area a = area();
+    if (!a.known)
+        return {};
+    if (a.placeId > 0)
+        return QStringLiteral("p%1:%2").arg(a.placeId).arg(inatId);
+    return QStringLiteral("%1,%2,%3:%4").arg(a.latitude, 0, 'f', 4).arg(a.longitude, 0, 'f', 4).arg(a.radiusKm).arg(inatId);
+}
+
+void TargetsPage::requestHistogram(qint64 inatId, std::function<void(net::Outcome<QList<int>>)> done)
+{
+    const Area a = area();
+    if (a.placeId > 0)
+        m_app.inat().monthHistogramInPlace(inatId, a.placeId, std::move(done));
+    else
+        m_app.inat().monthHistogram(inatId, a.latitude, a.longitude, a.radiusKm, std::move(done));
 }
 
 void TargetsPage::updateMonthBars()
 {
     QTreeWidgetItem *item = m_tree->currentItem();
-    if (!item || !m_plan || !m_plan->hasPlace) {
+    if (!item || !area().known) {
         m_monthBars->setMessage(tr("Select a species to see when it's recorded there."));
         return;
     }
@@ -1061,23 +1441,20 @@ void TargetsPage::updateMonthBars()
     }
     m_monthBars->setMessage(tr("Asking iNaturalist…"));
     QPointer<TargetsPage> self(this);
-    m_app.inat().monthHistogram(id, m_plan->latitude, m_plan->longitude, m_plan->radiusKm,
-                                [self, key, id](net::Outcome<QList<int>> out) {
-                                    if (!self)
-                                        return;
-                                    if (out.ok())
-                                        self->m_histograms.insert(key, out.value);
-                                    // Still the one chosen: shown.
-                                    QTreeWidgetItem *now = self->m_tree->currentItem();
-                                    if (!now || now->data(NameColumn, kInatIdRole).toLongLong() != id
-                                        || self->histogramKey(id) != key)
-                                        return;
-                                    if (out.ok())
-                                        self->m_monthBars->setCounts(out.value);
-                                    else
-                                        self->m_monthBars->setMessage(
-                                            tr("iNaturalist couldn't be asked: %1").arg(out.error));
-                                });
+    requestHistogram(id, [self, key, id](net::Outcome<QList<int>> out) {
+        if (!self)
+            return;
+        if (out.ok())
+            self->m_histograms.insert(key, out.value);
+        // Still the one chosen: shown.
+        QTreeWidgetItem *now = self->m_tree->currentItem();
+        if (!now || now->data(NameColumn, kInatIdRole).toLongLong() != id || self->histogramKey(id) != key)
+            return;
+        if (out.ok())
+            self->m_monthBars->setCounts(out.value);
+        else
+            self->m_monthBars->setMessage(tr("iNaturalist couldn't be asked: %1").arg(out.error));
+    });
 }
 
 QList<TargetsPage::Row> TargetsPage::shownRows() const
@@ -1099,6 +1476,13 @@ QList<TargetsPage::Row> TargetsPage::shownRows() const
             bars.setCounts(*it);
             r.bestMonths = bars.bestMonths();
         }
+        if (m_plan && m_hotspot < 0) {
+            const qint64 species = item->data(HotspotColumn, Qt::UserRole).toLongLong();
+            for (int i : m_plan->itinerary()) {
+                const auto it = m_hotspotSpecies.constFind(m_plan->searchKey(i));
+                r.atHotspot << (it != m_hotspotSpecies.constEnd() && it->contains(species));
+            }
+        }
         rows << r;
     }
     return rows;
@@ -1109,16 +1493,38 @@ bool TargetsPage::exportTo(const QString &path, QString *error, const QImage &ma
     plan::TargetSheet sheet;
     sheet.map = map;
     if (m_plan) {
-        sheet.title = m_plan->name;
         const QLocale locale;
         QStringList parts;
-        if (m_plan->hasPlace)
-            parts << tr("Near %1, within %2 km").arg(m_plan->placeLabel).arg(m_plan->radiusKm);
-        if (m_plan->from.isValid() && m_plan->to.isValid())
-            parts << QStringLiteral("%1 \u2013 %2").arg(locale.toString(m_plan->from, QLocale::ShortFormat),
-                                                         locale.toString(m_plan->to, QLocale::ShortFormat));
+        if (const plan::Hotspot *h = currentHotspot()) {
+            sheet.title = QStringLiteral("%1: %2").arg(m_plan->name, h->name);
+            parts << (h->isPlace() ? tr("Inside %1 (iNaturalist's place)").arg(h->name)
+                                   : tr("Within %n km of its middle", nullptr, h->radiusKm));
+            if (h->day.isValid())
+                parts << locale.toString(h->day, QLocale::ShortFormat);
+        } else {
+            sheet.title = m_plan->name;
+            if (m_plan->hasPlace)
+                parts << tr("Near %1, within %2 km").arg(m_plan->placeLabel).arg(m_plan->radiusKm);
+        }
+        if (!currentHotspot() || !currentHotspot()->day.isValid())
+            if (m_plan->from.isValid() && m_plan->to.isValid())
+                parts << QStringLiteral("%1 \u2013 %2").arg(locale.toString(m_plan->from, QLocale::ShortFormat),
+                                                             locale.toString(m_plan->to, QLocale::ShortFormat));
         parts << m_lookFor->currentText();
         sheet.subtitle = parts.join(QStringLiteral(" \u00b7 "));
+        // The trip's hotspots, numbered in visiting order.
+        if (m_hotspot < 0)
+            for (int i : m_plan->itinerary()) {
+                const plan::Hotspot &h = m_plan->hotspots.at(i);
+                plan::SheetHotspot sh;
+                sh.number = m_plan->hotspotNumber(i);
+                sh.name = h.name;
+                sh.day = h.day.isValid() ? locale.toString(h.day, QLocale::ShortFormat) : QString();
+                sh.kind = h.isPlace() ? tr("iNaturalist place") : tr("%n km circle", nullptr, h.radiusKm);
+                const auto species = hotspotSpecies(i);
+                sh.species = species ? int(species->size()) : -1;
+                sheet.hotspots << sh;
+            }
     }
     const QLocale locale;
     for (const Row &r : shownRows()) {
@@ -1134,6 +1540,7 @@ bool TargetsPage::exportTo(const QString &path, QString *error, const QImage &ma
         t.seen = r.seen;
         t.yourPhotos = r.yourPhotos;
         t.onTrip = r.onTrip;
+        t.atHotspot = r.atHotspot;
         sheet.rows << t;
     }
     if (path.endsWith(QLatin1String(".csv"), Qt::CaseInsensitive)) {
@@ -1178,11 +1585,20 @@ void TargetsPage::exportPlan(const QString &path)
         return;
     m_exportFile = path;
     setExporting(true);
-    // The best months first: each target's season chart, those not fetched yet.
+    // What each hotspot has (the trip's list), then the best months: each
+    // target's season chart, those not fetched yet. Stopped: saved at once.
     QPointer<TargetsPage> self(this);
-    fetchBestMonths([self](bool complete) {
-        if (self && self->isExporting())
-            self->writeExport(complete);
+    fetchHotspotLists([self](bool all) {
+        if (!self || !self->isExporting())
+            return;
+        if (!all) {
+            self->writeExport(false);
+            return;
+        }
+        self->fetchBestMonths([self](bool complete) {
+            if (self && self->isExporting())
+                self->writeExport(complete);
+        });
     });
 }
 
@@ -1190,7 +1606,9 @@ void TargetsPage::stopExport()
 {
     if (!isExporting())
         return;
-    if (isFetchingMonths())
+    if (isFetchingHotspots())
+        stopFetchingHotspots(true);
+    else if (isFetchingMonths())
         stopFetchingMonths(true);   // on to the map: drawn with the tiles there are
     else if (m_exportMapper)
         m_exportMapper->finishNow();
@@ -1202,9 +1620,9 @@ void TargetsPage::writeExport(bool complete)
     const bool pdf = !file.endsWith(QLatin1String(".csv"), Qt::CaseInsensitive);
     // A PDF has the place on a street map: its tiles fetched first (stopped:
     // drawn with those there are).
-    if (pdf && m_plan && m_plan->hasPlace && !m_exportMapper) {
-        auto *mapper = new PlanMapImage(m_app.tileCache(), m_plan->latitude, m_plan->longitude, m_plan->radiusKm,
-                                        QSize(1280, 640), this);
+    if (const Area a = area(); pdf && a.known && !m_exportMapper) {
+        auto *mapper = new PlanMapImage(m_app.tileCache(), a.latitude, a.longitude, a.radiusKm, QSize(1280, 640), this);
+        mapper->setOverlays(hotspotOverlays());
         m_exportMapper = mapper;
         m_status->setText(tr("Fetching the map for the checklist… Stop saves it with what's there."));
         m_status->show();
@@ -1245,7 +1663,7 @@ void TargetsPage::setExporting(bool on)
     if (on) {
         m_lockedWhileExporting.clear();
         for (QWidget *w : std::initializer_list<QWidget *>{
-                 m_where, m_radius, m_from, m_to, m_anyTime, m_lookFor, m_find, m_more, m_hideSeen,
+                 m_where, m_radius, m_from, m_to, m_day, m_anyTime, m_lookFor, m_find, m_more, m_hideSeen, m_atHotspots,
                  m_monthChips.value(0), m_monthChips.value(1), m_monthChips.value(2), m_monthChips.value(3),
                  m_monthChips.value(4), m_monthChips.value(5), m_monthChips.value(6), m_monthChips.value(7),
                  m_monthChips.value(8), m_monthChips.value(9), m_monthChips.value(10), m_monthChips.value(11),
@@ -1285,7 +1703,7 @@ void TargetsPage::fetchBestMonths(std::function<void(bool complete)> done)
 {
     stopFetchingMonths(false);
     QList<qint64> missing;
-    if (m_plan && m_plan->hasPlace)
+    if (m_plan && area().known)
         for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
             const qint64 id = m_tree->topLevelItem(i)->data(NameColumn, kInatIdRole).toLongLong();
             if (!m_histograms.contains(histogramKey(id)))
@@ -1321,14 +1739,13 @@ void TargetsPage::fetchBestMonths(std::function<void(bool complete)> done)
         const qint64 id = missing.at(at);
         const QString key = histogramKey(id);
         QPointer<TargetsPage> self(this);
-        m_app.inat().monthHistogram(id, m_plan->latitude, m_plan->longitude, m_plan->radiusKm,
-                                    [self, run, key, next = weakNext.lock(), at](net::Outcome<QList<int>> out) {
-                                        if (!self || self->m_monthsRun != run)
-                                            return;
-                                        if (out.ok())
-                                            self->m_histograms.insert(key, out.value);
-                                        (*next)(at + 1);
-                                    });
+        requestHistogram(id, [self, run, key, next = weakNext.lock(), at](net::Outcome<QList<int>> out) {
+            if (!self || self->m_monthsRun != run)
+                return;
+            if (out.ok())
+                self->m_histograms.insert(key, out.value);
+            (*next)(at + 1);
+        });
     };
     (*next)(0);
 }
