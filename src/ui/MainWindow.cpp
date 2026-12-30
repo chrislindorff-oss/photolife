@@ -132,6 +132,7 @@
 #include "ui/TripsDialog.h"
 #include "coverage/PhotoStats.h"
 #include "ui/StoragePanel.h"
+#include "ui/PlanView.h"
 #include "ui/TargetsPage.h"
 #include "ui/StaleMatchDialog.h"
 #include "ui/TaxonConfirmDialog.h"
@@ -2428,7 +2429,10 @@ void MainWindow::onTakenActivated(int index)
         chooseDates();
     } else if (key == QLatin1String("trips")) {
         int added = -1;
-        if (trips::edit(m_app, this, &added) && added >= 0) {
+        const bool saved = trips::edit(m_app, this, &added);
+        if (saved && m_planView)
+            m_planView->reload();
+        if (saved && added >= 0) {
             setPhotoFilter(trips::filter(m_app, added));
             return;
         }
@@ -6556,12 +6560,15 @@ void MainWindow::buildCentralWidget()
     m_tabs->addTab(m_statisticsPage, QString());
     labelTreeTab(m_statisticsPage, tr("Stats"), tr("Statistics: your photos by year, month, trip and place"));
     m_targetsPage = new TargetsPage(m_app, this);
-    m_targetsPage->setCardActions(m_chooseTreeAction, m_newTreeAction);
     connect(m_targetsPage, &TargetsPage::showTaxon, this, [this](qint64 inatId) { selectTaxonInTree(inatId); });
     m_targetsTab = wrapTaxonList(m_targetsPage, m_targetsPage->header(), true);
     m_targetsTab->addList(m_targetsPage->list(), TargetsPage::kInatIdRole, TargetsPage::kNameColumn);
+    // The panel tells of a target from iNaturalist's answer: it needn't be in a tree.
+    m_targetsTab->setInfoSource([this](qint64 inatId) { return m_targetsPage->info(inatId); });
+    m_planView = new PlanView(m_app, m_targetsPage, m_targetsTab, this);
     m_targetsTab->setPanelSuppressed(m_targetsPage->isCardShown());
     connect(m_targetsPage, &TargetsPage::cardShown, m_targetsTab, &TaxonListPage::setPanelSuppressed);
+    connect(m_planView, &PlanView::tripsChanged, this, &MainWindow::fillTakenCombo);
     m_untreedPage = buildUntreedPage();
     m_tabs->addTab(m_untreedPage, QString());
     labelTreeTab(m_untreedPage, tr("Untreed"),
@@ -6575,7 +6582,7 @@ void MainWindow::buildCentralWidget()
     m_centralStack->addWidget(m_libraryPage);  // All Library Photos mode
     m_centralStack->addWidget(m_reviewPane);  // Review Unmatched mode
     m_centralStack->addWidget(m_inatView);    // iNaturalist mode
-    m_centralStack->addWidget(m_targetsTab);  // Trip Planner mode
+    m_centralStack->addWidget(m_planView);    // Trip Planner mode
     m_organiseView = new OrganiseView(m_app, this);
     connect(m_organiseView, &OrganiseView::statusMessage, this,
             [this](const QString &text, int ms) { statusBar()->showMessage(text, ms); });
@@ -6620,7 +6627,12 @@ void MainWindow::buildCentralWidget()
     showView(m_viewLibraryAction, m_libraryPage);
     showView(m_viewReviewAction, m_reviewPane);
     showView(m_viewInatAction, m_inatView);
-    showView(m_viewPlanAction, m_targetsTab);
+    showView(m_viewPlanAction, m_planView);
+    // What you've photographed may have changed since: counted again.
+    connect(m_viewPlanAction, &QAction::toggled, this, [this](bool on) {
+        if (on)
+            m_targetsPage->refreshPhotographed();
+    });
     showView(m_viewOrganiseAction, m_organiseView);
     m_viewLibraryAction->setChecked(true);   // for now: the last view is opened once all is built
 
@@ -7117,8 +7129,6 @@ void MainWindow::reloadLifeList()
     // The other pages that follow the life list, when they're what's shown.
     if (m_statisticsPage && m_tabs && m_tabs->currentWidget() == m_statisticsPage)
         m_statisticsPage->reload(currentProjectId(), m_photoFilter);
-    if (m_targetsPage)
-        m_targetsPage->setProject(currentProjectId());
 }
 
 namespace {

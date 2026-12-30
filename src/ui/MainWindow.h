@@ -57,6 +57,7 @@ class StatusTaskWidget;
 class LifeListPage;
 class StatisticsPage;
 class PlacePicker;
+class PlanView;
 class TargetsPage;
 
 class NavRail;
@@ -658,6 +659,7 @@ private:
     TaxonListPage *m_lifeListTab = nullptr;   // the Life List beside the panel: the tab
     StatisticsPage *m_statisticsPage = nullptr;
     TargetsPage *m_targetsPage = nullptr;
+    PlanView *m_planView = nullptr;   // the Trip Planner view
     TaxonListPage *m_targetsTab = nullptr;
 
     QList<catalogue::UntreedTaxon> m_untreedTaxa;   // last reloadUntreedTaxa() result

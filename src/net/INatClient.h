@@ -212,10 +212,12 @@ public:
                    bool allNames = false);
 
     // GET /v1/observations/species_counts?taxon_id=&lat=&lng=&radius=&month=&verifiable=true:
-    // what's been recorded within `radiusKm` of a spot, in a month (1-12; 0
-    // any), most observed first -- Targets.
-    void speciesCountsNear(qint64 taxonId, double latitude, double longitude, double radiusKm, int month, int page,
-                           int perPage, std::function<void(Outcome<SpeciesCountsPage>)> done);
+    // what's been recorded within `radiusKm` of a spot, in any of `months`
+    // (1-12, any year; empty: any month), most observed first -- the Trip
+    // Planner. `taxonId` 0: all life.
+    void speciesCountsNear(qint64 taxonId, double latitude, double longitude, double radiusKm,
+                           const QList<int> &months, int page, int perPage,
+                           std::function<void(Outcome<SpeciesCountsPage>)> done);
 
     // GET /v1/observations/species_counts?taxon_id=&place_id=&verifiable=true&page=
     // With several places, each species once (recorded in any of them), so

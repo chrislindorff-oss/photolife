@@ -1,5 +1,7 @@
 #include "ui/TripsDialog.h"
 
+#include "plan/TripPlan.h"
+
 #include "app/Application.h"
 #include "geo/SavedPlaces.h"
 #include "settings/Settings.h"
@@ -151,7 +153,9 @@ bool edit(Application &app, QWidget *parent, int *added)
         const QString trip = formTrip();
         if (row < 0 || row >= trips.size() || trip.isEmpty())
             return;
-        trips[row] = trip;
+        // A Trip Planner plan's fields, after the four here, are kept.
+        const QStringList before = trips.at(row).split(QLatin1Char('\t'));
+        trips[row] = before.size() > 4 ? trip + QLatin1Char('\t') + before.mid(4).join(QLatin1Char('\t')) : trip;
         refill(row);
         message->show(tr("Changed. OK saves the trips."), QStringLiteral("ok"));
     });
@@ -255,6 +259,9 @@ coverage::PhotoFilter filter(Application &app, int index)
         out.area = query.place->box;
         out.words = query.rest;
     }
+    // A Trip Planner plan with no place words: the photos within its circle's box.
+    if (out.words.trimmed().isEmpty() && !out.area)
+        out.area = plan::parseTrip(trip).circleBox();
     // Its place is part of the trip: the trip's name says it all (whereLabel empty).
     if (!out.from.isValid())
         out.from = QDate(1, 1, 1);   // a trip with no start date: any time up to its end

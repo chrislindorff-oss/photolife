@@ -1,0 +1,143 @@
+#include "plan/TripPlan.h"
+
+#include <QStringList>
+#include <QtMath>
+
+#include <algorithm>
+#include <cmath>
+
+namespace pl::plan {
+namespace {
+constexpr QChar kTab = QLatin1Char('\t');
+constexpr double kEarthKm = 6371.0;
+
+QString clean(QString s)
+{
+    s.replace(kTab, QLatin1Char(' '));
+    return s.simplified();
+}
+} // namespace
+
+qint64 TripPlan::lookForTaxon() const
+{
+    if (!lookFor.startsWith(QLatin1String("taxon:")))
+        return 0;
+    return lookFor.mid(6).section(QLatin1Char('|'), 0, 0).toLongLong();
+}
+
+QString TripPlan::lookForName() const
+{
+    return lookFor.startsWith(QLatin1String("taxon:")) ? lookFor.section(QLatin1Char('|'), 1) : QString();
+}
+
+int TripPlan::lookForTree() const
+{
+    return lookFor.startsWith(QLatin1String("tree:")) ? lookFor.mid(5).toInt() : 0;
+}
+
+QString TripPlan::taxonLookFor(qint64 inatId, const QString &name)
+{
+    return QStringLiteral("taxon:%1|%2").arg(inatId).arg(clean(name));
+}
+
+QString TripPlan::treeLookFor(int projectId)
+{
+    return QStringLiteral("tree:%1").arg(projectId);
+}
+
+std::optional<geo::GeoBox> TripPlan::circleBox() const
+{
+    if (!hasPlace)
+        return std::nullopt;
+    return boxAround(latitude, longitude, radiusKm);
+}
+
+QList<int> TripPlan::months() const
+{
+    return anyTime ? QList<int>{} : monthsCovered(from, to);
+}
+
+TripPlan parseTrip(const QString &line)
+{
+    const QStringList f = line.split(kTab);
+    TripPlan p;
+    p.name = f.value(0);
+    p.from = QDate::fromString(f.value(1), Qt::ISODate);
+    p.to = QDate::fromString(f.value(2), Qt::ISODate);
+    p.placeWords = f.value(3);
+    const QStringList at = f.value(4).split(QLatin1Char(','));
+    if (at.size() == 3) {
+        bool okLat = false, okLon = false, okRadius = false;
+        const double lat = at.at(0).toDouble(&okLat);
+        const double lon = at.at(1).toDouble(&okLon);
+        const int radius = at.at(2).toInt(&okRadius);
+        if (okLat && okLon && okRadius && std::abs(lat) <= 90 && std::abs(lon) <= 180 && radius > 0) {
+            p.hasPlace = true;
+            p.latitude = lat;
+            p.longitude = lon;
+            p.radiusKm = radius;
+        }
+    }
+    p.placeLabel = f.value(5);
+    p.lookFor = f.value(6);
+    p.anyTime = f.value(7).split(QLatin1Char(',')).contains(QLatin1String("anytime"));
+    for (const QString &id : f.value(8).split(QLatin1Char(','), Qt::SkipEmptyParts))
+        if (const qint64 n = id.toLongLong(); n > 0 && !p.pinned.contains(n))
+            p.pinned << n;
+    return p;
+}
+
+QString formatTrip(const TripPlan &p)
+{
+    QStringList f = {clean(p.name), p.from.toString(Qt::ISODate), p.to.toString(Qt::ISODate), clean(p.placeWords)};
+    QStringList extra;
+    extra << (p.hasPlace ? QStringLiteral("%1,%2,%3")
+                               .arg(QString::number(p.latitude, 'f', 5), QString::number(p.longitude, 'f', 5))
+                               .arg(p.radiusKm)
+                         : QString());
+    extra << clean(p.placeLabel) << clean(p.lookFor) << (p.anyTime ? QStringLiteral("anytime") : QString());
+    QStringList ids;
+    for (qint64 id : p.pinned)
+        ids << QString::number(id);
+    extra << ids.join(QLatin1Char(','));
+    // A plain trip stays four fields, as the Trips editor writes it.
+    while (!extra.isEmpty() && extra.last().isEmpty())
+        extra.removeLast();
+    return (f + extra).join(kTab);
+}
+
+QList<int> monthsCovered(const QDate &from, const QDate &to)
+{
+    if (!from.isValid() || !to.isValid() || to < from)
+        return {};
+    const int span = (to.year() - from.year()) * 12 + (to.month() - from.month());
+    if (span >= 11)
+        return {};
+    QList<int> out;
+    for (int i = 0, m = from.month(); i <= span; ++i, m = m % 12 + 1)
+        out << m;
+    return out;
+}
+
+double distanceKm(double lat1, double lon1, double lat2, double lon2)
+{
+    const double p1 = qDegreesToRadians(lat1), p2 = qDegreesToRadians(lat2);
+    const double dp = p2 - p1, dl = qDegreesToRadians(lon2 - lon1);
+    const double a = std::sin(dp / 2) * std::sin(dp / 2) + std::cos(p1) * std::cos(p2) * std::sin(dl / 2) * std::sin(dl / 2);
+    return 2 * kEarthKm * std::asin(std::min(1.0, std::sqrt(a)));
+}
+
+geo::GeoBox boxAround(double latitude, double longitude, double radiusKm)
+{
+    const double dLat = qRadiansToDegrees(radiusKm / kEarthKm);
+    const double cosLat = std::max(0.01, std::cos(qDegreesToRadians(latitude)));
+    const double dLon = std::min(180.0, dLat / cosLat);
+    geo::GeoBox b;
+    b.swLat = std::max(-90.0, latitude - dLat);
+    b.neLat = std::min(90.0, latitude + dLat);
+    b.swLng = std::max(-180.0, longitude - dLon);
+    b.neLng = std::min(180.0, longitude + dLon);
+    return b;
+}
+
+} // namespace pl::plan

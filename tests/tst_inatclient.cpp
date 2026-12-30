@@ -566,7 +566,7 @@ void TestINatClient::speciesNearAPlaceAsksByRadiusAndMonth()
     });
     Outcome<SpeciesCountsPage> got;
     bool done = false;
-    m_inat->speciesCountsNear(3, -37.9027, 144.2233, 25, 9, 1, 500, [&](auto o) { got = o; done = true; });
+    m_inat->speciesCountsNear(3, -37.9027, 144.2233, 25, {9}, 1, 500, [&](auto o) { got = o; done = true; });
     QTRY_VERIFY(done);
     QVERIFY2(got.ok(), qPrintable(got.error));
     QCOMPARE(query.queryItemValue(QStringLiteral("taxon_id")), QStringLiteral("3"));
@@ -578,10 +578,16 @@ void TestINatClient::speciesNearAPlaceAsksByRadiusAndMonth()
     QCOMPARE(got.value.results.size(), 1);
     QCOMPARE(got.value.results.first().count, 42);
     // Any month: none asked for.
-    m_inat->speciesCountsNear(3, -37.9, 144.2, 10, 0, 1, 500, [&](auto o) { got = o; done = true; });
     done = false;
+    m_inat->speciesCountsNear(3, -37.9, 144.2, 10, {}, 1, 500, [&](auto o) { got = o; done = true; });
     QTRY_VERIFY(done);
     QVERIFY(!query.hasQueryItem(QStringLiteral("month")));
+    // A trip over a month's end: both months, any year.
+    done = false;
+    m_inat->speciesCountsNear(0, -37.9, 144.2, 10, {12, 1}, 1, 500, [&](auto o) { got = o; done = true; });
+    QTRY_VERIFY(done);
+    QCOMPARE(query.queryItemValue(QStringLiteral("month")), QStringLiteral("12,1"));
+    QVERIFY(!query.hasQueryItem(QStringLiteral("taxon_id")));   // all life
 }
 
 void TestINatClient::identificationsAreComparedThroughTheTree()

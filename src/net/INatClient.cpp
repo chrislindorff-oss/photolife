@@ -412,8 +412,9 @@ void INatClient::speciesCounts(qint64 taxonId, const PlaceFilter &places, int pa
     getSpeciesCountsPage(url, std::move(done));
 }
 
-void INatClient::speciesCountsNear(qint64 taxonId, double latitude, double longitude, double radiusKm, int month,
-                                   int page, int perPage, std::function<void(Outcome<SpeciesCountsPage>)> done)
+void INatClient::speciesCountsNear(qint64 taxonId, double latitude, double longitude, double radiusKm,
+                                   const QList<int> &months, int page, int perPage,
+                                   std::function<void(Outcome<SpeciesCountsPage>)> done)
 {
     QUrl url(m_baseUrl + QStringLiteral("/observations/species_counts"));
     QUrlQuery q;
@@ -422,8 +423,12 @@ void INatClient::speciesCountsNear(qint64 taxonId, double latitude, double longi
     q.addQueryItem(QStringLiteral("lat"), QString::number(latitude, 'f', 5));
     q.addQueryItem(QStringLiteral("lng"), QString::number(longitude, 'f', 5));
     q.addQueryItem(QStringLiteral("radius"), QString::number(radiusKm, 'f', 1));
-    if (month >= 1 && month <= 12)
-        q.addQueryItem(QStringLiteral("month"), QString::number(month));
+    QStringList monthList;
+    for (int m : months)
+        if (m >= 1 && m <= 12)
+            monthList << QString::number(m);
+    if (!monthList.isEmpty())
+        q.addQueryItem(QStringLiteral("month"), monthList.join(QLatin1Char(',')));
     q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
     q.addQueryItem(QStringLiteral("page"), QString::number(page));
     q.addQueryItem(QStringLiteral("per_page"), QString::number(perPage));

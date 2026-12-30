@@ -23,6 +23,7 @@ qt_add_library(photolife_core STATIC
     collection/ThumbnailWriter.h collection/ThumbnailWriter.cpp
     coverage/CoverageCalculator.h coverage/CoverageCalculator.cpp
     coverage/LifeList.h coverage/LifeList.cpp
+    coverage/Photographed.h coverage/Photographed.cpp
     coverage/PhotoFilter.h coverage/PhotoFilter.cpp
     coverage/PhotoStats.h coverage/PhotoStats.cpp
     coverage/SeenTally.h coverage/SeenTally.cpp
@@ -32,6 +33,7 @@ qt_add_library(photolife_core STATIC
     geo/Distance.h
     geo/GeoBox.h            geo/GeoBox.cpp
     geo/SavedPlaces.h       geo/SavedPlaces.cpp
+    plan/TripPlan.h         plan/TripPlan.cpp
     geo/LatLon.h            geo/LatLon.cpp
     geo/GeoShape.h          geo/GeoShape.cpp
     geo/LocalityFetcher.h   geo/LocalityFetcher.cpp
@@ -237,6 +239,7 @@ qt_add_library(photolife_core STATIC
     ui/StoragePanel.h       ui/StoragePanel.cpp
     ui/StaleMatchDialog.h   ui/StaleMatchDialog.cpp
     ui/TargetsPage.h        ui/TargetsPage.cpp
+    ui/PlanView.h           ui/PlanView.cpp
     ui/TaxonColumnView.h ui/TaxonColumnView.cpp
     ui/TaxonConfirmDialog.h ui/TaxonConfirmDialog.cpp
     ui/TaxonPickerDialog.h  ui/TaxonPickerDialog.cpp

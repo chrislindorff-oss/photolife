@@ -16,7 +16,7 @@ using namespace pl;
 namespace {
 
 const QList<icons::Id> kAll = {icons::Id::Tree,  icons::Id::Library, icons::Id::Review,    icons::Id::Inat,
-                               icons::Id::Organise, icons::Id::Guide, icons::Id::Catalogue, icons::Id::Server};
+                               icons::Id::Organise, icons::Id::Plan, icons::Id::Guide, icons::Id::Catalogue, icons::Id::Server};
 
 // The most common opaque colour drawn, and how many pixels are drawn at all.
 std::pair<QRgb, int> ink(const QImage &image)
