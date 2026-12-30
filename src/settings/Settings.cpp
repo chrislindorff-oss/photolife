@@ -873,7 +873,8 @@ void Settings::setCompareGeometry(const QByteArray &geometry)
 QString Settings::lastView() const
 {
     static const QStringList known = {QStringLiteral("tree"), QStringLiteral("library"), QStringLiteral("review"),
-                                      QStringLiteral("inat"), QStringLiteral("organise")};
+                                      QStringLiteral("inat"), QStringLiteral("organise"),
+                                      QStringLiteral("plan")};
     const QString view = m_settings.value(QStringLiteral("ui/lastView")).toString();
     return known.contains(view) ? view : QStringLiteral("library");
 }

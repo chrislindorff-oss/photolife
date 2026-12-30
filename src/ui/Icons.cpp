@@ -78,6 +78,17 @@ void drawGlyph(QPainter &p, Id id)
         p.drawLine(QPointF(15.6, 14.4), QPointF(12.5, 17.5));
         break;
     }
+    case Id::Plan: {
+        // A folded map, a flag on it.
+        const QPolygonF map({QPointF(3, 6), QPointF(9, 4), QPointF(15, 6), QPointF(21, 4), QPointF(21, 18),
+                             QPointF(15, 20), QPointF(9, 18), QPointF(3, 20)});
+        p.drawPolygon(map);
+        p.drawLine(QPointF(9, 4), QPointF(9, 18));
+        p.drawLine(QPointF(15, 6), QPointF(15, 20));
+        p.drawLine(QPointF(12, 16), QPointF(12, 8.5));
+        p.drawPolyline(QPolygonF({QPointF(12, 8.5), QPointF(17.5, 10), QPointF(12, 11.5)}));
+        break;
+    }
     case Id::Guide: {
         // A signpost.
         p.drawLine(QPointF(12, 3), QPointF(12, 21));

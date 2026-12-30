@@ -14,6 +14,7 @@ enum class Id {
     Review,     // Review Unmatched
     Inat,       // iNaturalist
     Organise,   // Organise New Photos
+    Plan,       // the Trip Planner
     Guide,      // Getting Started
     Catalogue,  // a local catalogue
     Server,     // a server catalogue

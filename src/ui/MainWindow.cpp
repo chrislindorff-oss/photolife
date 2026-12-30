@@ -894,6 +894,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
                                                             {QStringLiteral("library"), m_viewLibraryAction},
                                                             {QStringLiteral("review"), m_viewReviewAction},
                                                             {QStringLiteral("inat"), m_viewInatAction},
+                                                            {QStringLiteral("plan"), m_viewPlanAction},
                                                             {QStringLiteral("organise"), m_viewOrganiseAction}};
         for (const auto &[key, action] : views)
             if (key == last && action->isVisible())
@@ -1335,6 +1336,12 @@ void MainWindow::buildViewMenu()
     m_viewInatAction->setObjectName(QStringLiteral("viewInatAction"));
     m_viewModeGroup->addAction(m_viewInatAction);
 
+    m_viewPlanAction = advanced(m_viewMenu->addAction(tr("&Trip Planner")));
+    m_viewPlanAction->setCheckable(true);
+    m_viewPlanAction->setObjectName(QStringLiteral("viewPlanAction"));
+    m_viewPlanAction->setToolTip(tr("Plan a trip: what you could photograph at a place, on your dates"));
+    m_viewModeGroup->addAction(m_viewPlanAction);
+
     m_viewOrganiseAction = m_viewMenu->addAction(tr("&Organise New Photos"));
     m_viewOrganiseAction->setCheckable(true);
     m_viewOrganiseAction->setObjectName(QStringLiteral("viewOrganiseAction"));
@@ -1613,14 +1620,16 @@ void MainWindow::refreshKeyboardShortcuts()
         || (view == QLatin1String("tree") && m_tabs && m_tabs->currentWidget()
             && m_tabs->currentWidget()->findChild<CaptureGridPage *>()))
         sections.append(CaptureGridPage::keySection(m_advancedFeatures));
-    // The map, or a species list on show: Missing, Life List, Targets, Not in
-    // Any Tree, Reference.
+    // The map, or a species list on show: Missing, Life List, Not in Any
+    // Tree, Reference.
     if (view == QLatin1String("tree") && m_tabs && m_mapTab && m_tabs->currentWidget() == m_mapTab)
         sections.append(MapView::keySection());
     else if (view == QLatin1String("tree") && m_tabs
              && qobject_cast<TaxonListPage *>(m_tabs->currentWidget()))
         sections.append(TaxonListPage::keySection());
     // An iNaturalist tool: its list's keys.
+    if (view == QLatin1String("plan"))
+        sections.append(TaxonListPage::keySection());
     if (view == QLatin1String("inat") && m_inatView) {
         if (const KeySection s = m_inatView->currentKeySection(); !s.keys.isEmpty())
             sections.append(s);
@@ -2563,6 +2572,8 @@ QString MainWindow::currentViewKey() const
         return QStringLiteral("inat");
     if (m_viewOrganiseAction && m_viewOrganiseAction->isChecked())
         return QStringLiteral("organise");
+    if (m_viewPlanAction && m_viewPlanAction->isChecked())
+        return QStringLiteral("plan");
     if (m_viewTreeAction && m_viewTreeAction->isChecked())
         return QStringLiteral("tree");
     return QStringLiteral("library");
@@ -3358,10 +3369,10 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
 
     // Off anything about to be hidden first: the iNaturalist view, an advanced tab.
     if (!advancedFeatures) {
-        if (m_viewInatAction->isChecked())
+        if (m_viewInatAction->isChecked() || m_viewPlanAction->isChecked())
             m_viewTreeAction->setChecked(true);
         QWidget *tab = m_tabs->currentWidget();
-        if (tab == m_targetsTab || tab == m_untreedPage)
+        if (tab == m_untreedPage)
             m_tabs->setCurrentIndex(0);
     }
     for (QAction *a : std::as_const(m_advancedActions))
@@ -3372,10 +3383,8 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
     m_manageCataloguesAction->setVisible(advancedFeatures || server);
     if (m_navRail)   // the catalogue tile: which catalogue, and a way to switch
         m_navRail->setCatalogueVisible(advancedFeatures || server || m_pgConnected.has_value());
-    for (QWidget *page : {static_cast<QWidget *>(m_targetsTab), m_untreedPage}) {
-        if (const int i = m_tabs->indexOf(page); i >= 0)
-            m_tabs->setTabVisible(i, advancedFeatures);
-    }
+    if (const int i = m_tabs->indexOf(m_untreedPage); i >= 0)
+        m_tabs->setTabVisible(i, advancedFeatures);
     m_reviewPane->setAdvanced(advancedFeatures);
     m_organiseView->setAdvanced(advancedFeatures);
     for (CaptureGridPage *page : std::as_const(m_gridPages))
@@ -6553,8 +6562,6 @@ void MainWindow::buildCentralWidget()
     m_targetsTab->addList(m_targetsPage->list(), TargetsPage::kInatIdRole, TargetsPage::kNameColumn);
     m_targetsTab->setPanelSuppressed(m_targetsPage->isCardShown());
     connect(m_targetsPage, &TargetsPage::cardShown, m_targetsTab, &TaxonListPage::setPanelSuppressed);
-    m_tabs->addTab(m_targetsTab, QString());
-    labelTreeTab(m_targetsTab, tr("Targets"), tr("Targets: species still to find, and where to look"));
     m_untreedPage = buildUntreedPage();
     m_tabs->addTab(m_untreedPage, QString());
     labelTreeTab(m_untreedPage, tr("Untreed"),
@@ -6568,6 +6575,7 @@ void MainWindow::buildCentralWidget()
     m_centralStack->addWidget(m_libraryPage);  // All Library Photos mode
     m_centralStack->addWidget(m_reviewPane);  // Review Unmatched mode
     m_centralStack->addWidget(m_inatView);    // iNaturalist mode
+    m_centralStack->addWidget(m_targetsTab);  // Trip Planner mode
     m_organiseView = new OrganiseView(m_app, this);
     connect(m_organiseView, &OrganiseView::statusMessage, this,
             [this](const QString &text, int ms) { statusBar()->showMessage(text, ms); });
@@ -6612,6 +6620,7 @@ void MainWindow::buildCentralWidget()
     showView(m_viewLibraryAction, m_libraryPage);
     showView(m_viewReviewAction, m_reviewPane);
     showView(m_viewInatAction, m_inatView);
+    showView(m_viewPlanAction, m_targetsTab);
     showView(m_viewOrganiseAction, m_organiseView);
     m_viewLibraryAction->setChecked(true);   // for now: the last view is opened once all is built
 
@@ -6630,8 +6639,6 @@ void MainWindow::buildCentralWidget()
             reloadLifeList();
         if (m_statisticsPage && m_tabs->widget(i) == m_statisticsPage)
             m_statisticsPage->reload(currentProjectId(), m_photoFilter);
-        if (m_targetsTab && m_tabs->widget(i) == m_targetsTab)
-            m_targetsPage->setProject(currentProjectId());
     });
 
     m_statusLabel = new QLabel(this);
@@ -9027,6 +9034,7 @@ void MainWindow::buildNavRail()
     m_navRail->addView(m_viewLibraryAction, icons::Id::Library, tr("Library"));
     m_navRail->addView(m_viewReviewAction, icons::Id::Review, tr("Review"));
     m_navRail->addView(m_viewInatAction, icons::Id::Inat, tr("iNat"));
+    m_navRail->addView(m_viewPlanAction, icons::Id::Plan, tr("Plan"));
     m_navRail->addView(m_viewOrganiseAction, icons::Id::Organise, tr("Organise"));
     m_navRail->setCatalogueVisible(false);   // until buildCatalogueTile() and setFeatureMode()
 }

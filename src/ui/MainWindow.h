@@ -613,6 +613,7 @@ private:
     QAction *m_viewTreeAction = nullptr;
     QAction *m_viewLibraryAction = nullptr;
     QAction *m_viewReviewAction = nullptr;
+    QAction *m_viewPlanAction = nullptr;   // Trip Planner (Targets)
     QAction *m_viewInatAction = nullptr;
     QAction *m_viewOrganiseAction = nullptr;
     QAction *m_darkModeAction = nullptr;
