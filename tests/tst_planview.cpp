@@ -13,6 +13,8 @@
 #include "scan/CatalogueWriter.h"
 #include "scan/FileScanner.h"
 #include "settings/Settings.h"
+#include "ui/MainWindow.h"
+#include "ui/NavRail.h"
 #include "ui/PlanView.h"
 #include "ui/RowDelegate.h"
 #include "ui/TargetsPage.h"
@@ -28,11 +30,14 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QStackedWidget>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QUrlQuery>
@@ -143,6 +148,44 @@ private slots:
     }
 
     void cleanupTestCase() { m_app.reset(); }
+
+    void theWindowPlacesThem()
+    {
+        m_app->settings().setAdvancedFeatures(true);
+        MainWindow window(*m_app);
+        auto *plan = window.findChild<QAction *>(QStringLiteral("viewPlanAction"));
+        QVERIFY(plan && plan->isVisible());
+        QVERIFY(window.findChild<NavRail *>()->buttonFor(plan));
+        plan->trigger();
+        auto *view = window.findChild<PlanView *>();
+        QVERIFY(view);
+        QCOMPARE(view->parentWidget()->metaObject()->className(), "QStackedWidget");
+        QCOMPARE(qobject_cast<QStackedWidget *>(view->parentWidget())->currentWidget(), view);
+
+        // Neither is a Reference Tree tab any more.
+        auto *treeTabs = window.findChild<QTabWidget *>(QStringLiteral("treeTabs"));
+        for (int i = 0; i < treeTabs->count(); ++i) {
+            QVERIFY(!treeTabs->tabText(i).startsWith(QLatin1String("Targets")));
+            QVERIFY(!treeTabs->tabText(i).startsWith(QLatin1String("Untreed")));
+        }
+        // Not in a Tree is Review's second tab; View > Photos Not in a Tree goes there.
+        auto *review = window.findChild<QTabWidget *>(QStringLiteral("reviewTabs"));
+        QVERIFY(review);
+        QCOMPARE(review->count(), 2);
+        QVERIFY(review->tabText(0).startsWith(QLatin1String("Unmatched")));
+        QVERIFY(review->tabText(1).startsWith(QLatin1String("Not in a Tree")));
+        window.findChild<QAction *>(QStringLiteral("viewNotInTreeAction"))->trigger();
+        QVERIFY(window.findChild<QAction *>(QStringLiteral("viewReviewAction"))->isChecked());
+        QCOMPARE(review->currentIndex(), 1);
+
+        // Basic: both go, and Review is the queue alone.
+        window.findChild<QAction *>(QStringLiteral("advancedFeaturesAction"))->trigger();
+        QVERIFY(!plan->isVisible());
+        QVERIFY(!review->isTabVisible(1));
+        QCOMPARE(review->currentIndex(), 0);
+        QVERIFY(!window.findChild<QAction *>(QStringLiteral("viewNotInTreeAction"))->isVisible());
+        m_app->settings().setAdvancedFeatures(true);
+    }
 
     void planATrip()
     {

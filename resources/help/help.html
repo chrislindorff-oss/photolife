@@ -97,7 +97,7 @@ catalogue is open &mdash; a coloured dot gives its state &mdash; and switches ca
   <li><b>Reference Tree</b> &mdash; the tab row underneath shows
       <b>Photos</b> (Photos of Tree Selection), <b>Map</b>, <b>Best</b> (My Best Shots),
       <b>Missing</b> (Unphotographed Taxa), <b>Life List</b> (Photographic Life List),
-      <b>Stats</b> (Statistics), <b>Untreed</b> (Not in Any Tree) and
+      <b>Stats</b> (Statistics) and
       <b>Reference</b> (Reference Photos) &mdash; all of them scoped to whatever taxon or
       reference tree you have selected on the left. Rest the pointer on a tab for its full
       name.</li>
@@ -118,7 +118,9 @@ catalogue is open &mdash; a coloured dot gives its state &mdash; and switches ca
       Tree's Photos tab has the same chips (all but Not in a tree), within the taxon you've
       selected.</li>
   <li><b>Review Unmatched</b> &mdash; the review queue (see below). Its count badge
-      shows how many photos are waiting.</li>
+      shows how many photos are waiting. Its second tab, <b>Not in a Tree</b>, lists the
+      photos matched to taxa your trees don't list (see
+      <a href="#untreed">Photos not in any tree</a>).</li>
   <li><b>iNaturalist</b> &mdash; tools that work with an iNaturalist account (see
       <a href="#inat">iNaturalist tools</a>). Also reachable from the
       <b>iNaturalist Tools</b> menu.</li>
@@ -188,7 +190,7 @@ with all of them.</p>
   <li>on the <b>Matching</b> menu: Re-match Everything and Learned Names (a page of
       Settings);</li>
   <li><b>Mark This Folder Unsorted</b> on the Organise menu;</li>
-  <li>the <b>Trip Planner</b> view, the <b>Untreed</b> (Not in Any Tree) tab, and the <b>To upload</b> chip.</li>
+  <li>the <b>Trip Planner</b> view, Review's <b>Not in a Tree</b> tab, and the <b>To upload</b> chip.</li>
 </ul>
 <p>The sections of this help about them begin with <i>(Advanced features)</i>.</p>
 
@@ -854,8 +856,8 @@ mouse.</p>
 
 <h2 id="browse">Browsing &amp; coverage</h2>
 <h3 id="grids">The photo grids</h3>
-<p><b>All Library Photos</b>, and the Reference Tree's <b>Photos</b>, <b>Best Shots</b>
-and <b>Not in Any Tree</b> tabs, show your photos as a grid with a strip above it and
+<p><b>All Library Photos</b>, the Reference Tree's <b>Photos</b> and <b>Best Shots</b>
+tabs, and Review's <b>Not in a Tree</b> tab show your photos as a grid with a strip above it and
 a <b>photo panel</b> beside it, as in Organise and Review:</p>
 <ul>
   <li><b>The panel</b> shows the photo in focus: its name, species, whether it's a best
@@ -971,7 +973,7 @@ the <b>Only new</b> chip shows just those.</p>
 photos inside it, to email or put online (it follows the reader's light or dark setting), and
 <b>Save as a PDF</b> lays it out as a contact sheet to print. Only photos on this computer
 are used; one kept online only is left blank rather than downloaded.</p>
-<p><b>The species tabs.</b> Missing, Life List, Stats and Not in Any Tree each
+<p><b>The species tabs.</b> Missing, Life List, Stats and Not in a Tree (in Review) each
 have one row along the top: a count (<i>212 species missing &middot; 30 below
 species</i>), a filter box, and the tab's choices as chips you click on or off. In a
 narrow window the chips move to a second row (the Trip Planner's list has the same row).
@@ -985,7 +987,7 @@ row's right (or <b>P</b>) hides or shows it, together with the photo grids' pane
 <b>Single keys</b> work while a list has the keyboard: <b>Enter</b> shows the species in
 the tree, <b>S</b> its photos, <b>Space</b> its reference photo larger, <b>O</b> its
 iNaturalist page, <b>/</b> goes to the filter (<b>Esc</b> clears it, then comes back),
-<b>P</b> the panel. In Not in Any Tree, <b>Enter</b> adds the selected taxa to the
+<b>P</b> the panel. In Not in a Tree, <b>Enter</b> adds the selected taxa to the
 selected tree and <b>S</b> goes to their photos. When a tab has nothing to show, a card
 says why &mdash; no reference tree chosen, nothing photographed yet, every species
 photographed, no place chosen in the Trip Planner, or a filter or chip hiding everything &mdash;
@@ -1066,12 +1068,16 @@ see its records near the place there.</p>
 
 <h2 id="untreed">Photos not in any tree</h2>
 <p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
-<p>The <b>Untreed</b> tab (Not in Any Tree) lists taxa your photos are matched to that are
-missing from your trees &mdash; for example a subspecies a tree doesn't list, or a
-species outside every tree's scope. Its <b>Show</b> box switches between taxa not in
-any tree, taxa not in the selected tree, and photos identified only to genus or
-higher. Select taxa to see their photos; right-click one (or use <b>Add to Selected
-Tree</b>) to add it to a tree.</p>
+<p>The <b>Not in a Tree</b> tab in <b>Review</b> (or <b>View &rarr; Photos Not in a
+Tree</b>) lists taxa your photos are matched to that are missing from your trees &mdash;
+for example a subspecies a tree doesn't list, or a species outside every tree's scope. Its
+<b>Show</b> box switches between taxa not in any tree, taxa not in the tree selected in the
+Reference Trees panel, and photos identified only to genus or higher. Select taxa to see
+their photos. Resting the pointer on a taxon says which of your trees it would fit in (its
+root is one of the taxon's ancestors); right-click it to add it to one of those, or to
+another tree, or use <b>Add to Selected Tree</b>. <b>Add All Shown to a Tree&hellip;</b>
+adds every taxon listed to the tree you choose, the trees most of them fit in first; each
+is fetched from iNaturalist with its ancestors, one after another.</p>
 
 <h2 id="refphotos">Reference photos &amp; best shots</h2>
 <p>The <b>Reference</b> tab (Reference Photos) shows one iNaturalist photo per species in the
@@ -2075,8 +2081,8 @@ follows you from view to view. The main ones:</p>
   <tr><td><b>L</b></td><td>Only the photos within the tree's locality, or all again</td></tr>
   <tr><td><b>Shift</b>+drag, <b>Esc</b></td><td>Show only the photos in an area; show them all again</td></tr>
   <tr><td><b>Enter</b>, <b>S</b>, <b>Space</b>, <b>O</b>, <b>P</b></td><td>As in the species lists, for the taxon selected in the tree</td></tr>
-  <tr><td colspan="2"><i>In the species lists &mdash; Missing, Life List, Not in Any Tree, Reference, the Trip Planner (single keys while a list has the keyboard):</i></td></tr>
-  <tr><td><b>Enter</b></td><td>Show the species in the reference tree (Not in Any Tree: add it to the tree)</td></tr>
+  <tr><td colspan="2"><i>In the species lists &mdash; Missing, Life List, Reference, the Trip Planner, Review's Not in a Tree (single keys while a list has the keyboard):</i></td></tr>
+  <tr><td><b>Enter</b></td><td>Show the species in the reference tree (Not in a Tree: add it to the tree)</td></tr>
   <tr><td><b>S</b></td><td>Show your photos of it</td></tr>
   <tr><td><b>Space</b></td><td>Its reference photo, larger</td></tr>
   <tr><td><b>O</b></td><td>Open its page on iNaturalist</td></tr>

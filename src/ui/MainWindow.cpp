@@ -196,6 +196,7 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStandardPaths>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QElapsedTimer>
 #include <QButtonGroup>
@@ -1332,6 +1333,16 @@ void MainWindow::buildViewMenu()
     m_viewReviewAction->setObjectName(QStringLiteral("viewReviewAction"));
     m_viewModeGroup->addAction(m_viewReviewAction);
 
+    // Review's other tab, straight there.
+    m_viewNotInTreeAction = advanced(m_viewMenu->addAction(tr("Photos &Not in a Tree")));
+    m_viewNotInTreeAction->setObjectName(QStringLiteral("viewNotInTreeAction"));
+    m_viewNotInTreeAction->setToolTip(tr("Review: photos matched to taxa your reference trees don't list"));
+    connect(m_viewNotInTreeAction, &QAction::triggered, this, [this] {
+        m_viewReviewAction->setChecked(true);
+        if (m_reviewTabs)
+            m_reviewTabs->setCurrentWidget(m_untreedPage);
+    });
+
     m_viewInatAction = advanced(m_viewMenu->addAction(tr("&iNaturalist")));
     m_viewInatAction->setCheckable(true);
     m_viewInatAction->setObjectName(QStringLiteral("viewInatAction"));
@@ -1614,6 +1625,8 @@ void MainWindow::refreshKeyboardShortcuts()
     const QString view = currentViewKey();
     if (view == QLatin1String("organise"))
         sections += m_organiseView->keySections();
+    else if (view == QLatin1String("review") && m_reviewTabs && m_reviewTabs->currentWidget() == m_untreedPage)
+        sections.append(TaxonListPage::keySection());
     else if (view == QLatin1String("review"))
         sections += m_reviewPane->keySections();
     // A photo grid on show: All Library Photos, or a Reference Tree tab with one.
@@ -3352,6 +3365,9 @@ void MainWindow::updateReviewTabText()
     scheduleGuideRefresh();
     const int n = m_reviewPane->queueCount();
     m_viewReviewAction->setText(n > 0 ? tr("&Review Unmatched (%1)").arg(n) : tr("&Review Unmatched"));
+    if (m_reviewTabs)
+        m_reviewTabs->setTabText(m_reviewTabs->indexOf(m_reviewPane),
+                                 n > 0 ? tr("Unmatched (%L1)").arg(n) : tr("Unmatched"));
 }
 
 void MainWindow::switchToTreeTab(QWidget *page)
@@ -3375,9 +3391,8 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
     if (!advancedFeatures) {
         if (m_viewInatAction->isChecked() || m_viewPlanAction->isChecked())
             m_viewTreeAction->setChecked(true);
-        QWidget *tab = m_tabs->currentWidget();
-        if (tab == m_untreedPage)
-            m_tabs->setCurrentIndex(0);
+        if (m_reviewTabs->currentWidget() == m_untreedPage)
+            m_reviewTabs->setCurrentIndex(0);
     }
     for (QAction *a : std::as_const(m_advancedActions))
         a->setVisible(advancedFeatures);
@@ -3387,8 +3402,9 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
     m_manageCataloguesAction->setVisible(advancedFeatures || server);
     if (m_navRail)   // the catalogue tile: which catalogue, and a way to switch
         m_navRail->setCatalogueVisible(advancedFeatures || server || m_pgConnected.has_value());
-    if (const int i = m_tabs->indexOf(m_untreedPage); i >= 0)
-        m_tabs->setTabVisible(i, advancedFeatures);
+    if (const int i = m_reviewTabs->indexOf(m_untreedPage); i >= 0)
+        m_reviewTabs->setTabVisible(i, advancedFeatures);
+    m_reviewTabs->tabBar()->setVisible(advancedFeatures);   // one tab: no bar
     m_reviewPane->setAdvanced(advancedFeatures);
     m_organiseView->setAdvanced(advancedFeatures);
     for (CaptureGridPage *page : std::as_const(m_gridPages))
@@ -3426,11 +3442,15 @@ void MainWindow::updateBestShotsTabText()
 
 void MainWindow::labelTreeTab(QWidget *page, const QString &shortName, const QString &tooltip, int count)
 {
-    const int tab = m_tabs && page ? m_tabs->indexOf(page) : -1;
-    if (tab < 0)
+    QTabWidget *tabs = nullptr;
+    for (QTabWidget *t : {m_tabs, m_reviewTabs})
+        if (t && page && t->indexOf(page) >= 0)
+            tabs = t;
+    if (!tabs)
         return;
-    m_tabs->setTabText(tab, count > 0 ? tr("%1 (%L2)").arg(shortName).arg(count) : shortName);
-    m_tabs->setTabToolTip(tab, tooltip);
+    const int tab = tabs->indexOf(page);
+    tabs->setTabText(tab, count > 0 ? tr("%1 (%L2)").arg(shortName).arg(count) : shortName);
+    tabs->setTabToolTip(tab, tooltip);
 }
 
 void MainWindow::openViewer(QAbstractItemModel *model, const QModelIndex &clicked)
@@ -3785,6 +3805,13 @@ void MainWindow::addTaxonToReferenceTree()
 
 void MainWindow::addTaxonToTree(int pid, qint64 inatId, const QString &name)
 {
+    addTaxaToTree(pid, {{inatId, name}});
+}
+
+void MainWindow::addTaxaToTree(int pid, const QList<QPair<qint64, QString>> &taxa)
+{
+    if (taxa.isEmpty())
+        return;
     if (m_builder->isRunning() || m_addingTaxon) {
         statusBar()->showMessage(
             tr("Wait for the current reference tree task to finish first."), 6000);
@@ -3796,47 +3823,94 @@ void MainWindow::addTaxonToTree(int pid, qint64 inatId, const QString &name)
     m_newTreeAction->setEnabled(false);
     m_gate.setBusy(m_refreshTreeAction, true);
     m_gate.setBusy(m_deleteTreeAction, true);
-    statusBar()->showMessage(tr("Fetching \"%1\" from iNaturalist…").arg(name));
-    beginTaskProgress(tr("Fetching \"%1\" from iNaturalist…").arg(name));
+    const QString first = taxa.size() == 1 ? tr("Fetching \"%1\" from iNaturalist…").arg(taxa.first().second)
+                                           : tr("Fetching %n taxa from iNaturalist…", nullptr, int(taxa.size()));
+    statusBar()->showMessage(first);
+    beginTaskProgress(first);
 
-    m_app.inat().fetchTaxon(inatId, [this, pid, name](pl::net::Outcome<pl::net::TaxonDetail> out) {
+    // One at a time, then the tree and the lists once.
+    struct Run
+    {
+        int pid;
+        QList<QPair<qint64, QString>> taxa;
+        int next = 0;
+        int added = 0;
+        QStringList failed;
+    };
+    auto run = std::make_shared<Run>(Run{pid, taxa});
+    auto finish = [this, run] {
         m_addingTaxon = false;
         m_gate.setBusy(m_addTaxonAction, false);
         m_newTreeAction->setEnabled(true);
         m_gate.setBusy(m_refreshTreeAction, false);
         m_gate.setBusy(m_deleteTreeAction, false);
         endTaskProgress();
-
-        if (!out.ok()) {
-            statusBar()->showMessage(tr("Could not fetch \"%1\": %2").arg(name, out.error), 8000);
-            return;
+        const int comboIndex = m_projectCombo->findData(run->pid);
+        if (run->added > 0 && comboIndex >= 0) {
+            if (run->pid == currentProjectId()) {
+                const int pid = run->pid;
+                mutateTreePreservingState([this, pid] { m_treeModel->setProject(pid); });
+                refreshCoverage();
+                updateMissingList();
+                reloadProjectList();
+            } else {
+                reloadUntreedTaxa();
+            }
         }
-        // The tree may have been deleted while the (async, non-modal) fetch
-        // above was in flight. (Switching to another tree is fine: the taxon
-        // still goes into the one it was meant for.)
-        const int comboIndex = m_projectCombo->findData(pid);
-        if (comboIndex < 0) {
+        const QString treeName = comboIndex >= 0 ? m_projectCombo->itemText(comboIndex) : QString();
+        if (!run->failed.isEmpty() && run->taxa.size() == 1)
+            m_app.notices().error(run->failed.first());
+        else if (!run->failed.isEmpty())
+            m_app.notices().problems(tr("Added %1 of %n taxa to \"%2\".", nullptr, int(run->taxa.size()))
+                                         .arg(run->added)
+                                         .arg(treeName),
+                                     tr("Not added"), run->failed);
+        else if (run->taxa.size() == 1)
+            statusBar()->showMessage(tr("Added \"%1\" to \"%2\".").arg(run->taxa.first().second, treeName), 6000);
+        else
             statusBar()->showMessage(
-                tr("The reference tree was removed before \"%1\" could be added.").arg(name),
-                8000);
+                tr("Added %n taxa to \"%1\".", nullptr, run->added).arg(treeName), 6000);
+    };
+    auto step = std::make_shared<std::function<void()>>();
+    *step = [this, run, finish, step] {
+        if (run->next >= run->taxa.size()) {
+            finish();
+            *step = nullptr;   // the cycle through the lambda's own copy ends
             return;
         }
-        const QString treeName = m_projectCombo->itemText(comboIndex);
-        if (!m_app.taxonomyStore().addTaxonWithAncestors(pid, out.value.ancestors, out.value.taxon)) {
-            m_app.notices().error(tr("Couldn't add \"%1\" to the reference tree.").arg(name));
-            return;
-        }
-
-        if (pid == currentProjectId()) {
-            mutateTreePreservingState([this, pid] { m_treeModel->setProject(pid); });
-            refreshCoverage();
-            updateMissingList();
-            reloadProjectList();
-        } else {
-            reloadUntreedTaxa();
-        }
-        statusBar()->showMessage(tr("Added \"%1\" to \"%2\".").arg(name, treeName), 6000);
-    });
+        const auto [inatId, name] = run->taxa.at(run->next++);
+        if (run->taxa.size() > 1)
+            statusBar()->showMessage(tr("Fetching \"%1\" from iNaturalist (%2 of %3)…")
+                                         .arg(name)
+                                         .arg(run->next)
+                                         .arg(run->taxa.size()));
+        m_app.inat().fetchTaxon(inatId, [this, run, step, name](pl::net::Outcome<pl::net::TaxonDetail> out) {
+            const auto again = [step] {
+                if (*step)
+                    (*step)();
+            };
+            if (!out.ok()) {
+                run->failed << tr("Could not fetch \"%1\": %2").arg(name, out.error);
+                again();
+                return;
+            }
+            // The tree may have been deleted while the (async, non-modal) fetch
+            // was in flight. (Switching to another tree is fine: the taxon
+            // still goes into the one it was meant for.)
+            if (m_projectCombo->findData(run->pid) < 0) {
+                run->failed << tr("The reference tree was removed before \"%1\" could be added.").arg(name);
+                run->next = int(run->taxa.size());
+                again();
+                return;
+            }
+            if (m_app.taxonomyStore().addTaxonWithAncestors(run->pid, out.value.ancestors, out.value.taxon))
+                ++run->added;
+            else
+                run->failed << tr("Couldn't add \"%1\" to the reference tree.").arg(name);
+            again();
+        });
+    };
+    (*step)();
 }
 
 void MainWindow::fillTreeSelectorMenu(QMenu *menu)
@@ -6569,10 +6643,17 @@ void MainWindow::buildCentralWidget()
     m_targetsTab->setPanelSuppressed(m_targetsPage->isCardShown());
     connect(m_targetsPage, &TargetsPage::cardShown, m_targetsTab, &TaxonListPage::setPanelSuppressed);
     connect(m_planView, &PlanView::tripsChanged, this, &MainWindow::fillTakenCombo);
+    // Review: the unmatched queue, and the photos matched to taxa no tree lists.
     m_untreedPage = buildUntreedPage();
-    m_tabs->addTab(m_untreedPage, QString());
-    labelTreeTab(m_untreedPage, tr("Untreed"),
+    m_reviewTabs = new QTabWidget(this);
+    m_reviewTabs->setObjectName(QStringLiteral("reviewTabs"));
+    m_reviewTabs->setDocumentMode(true);
+    m_reviewTabs->addTab(m_reviewPane, tr("Unmatched"));
+    m_reviewTabs->setTabToolTip(0, tr("Review Unmatched: the photos PhotoLife couldn't name, or wasn't sure of"));
+    m_reviewTabs->addTab(m_untreedPage, QString());
+    labelTreeTab(m_untreedPage, tr("Not in a Tree"),
                  tr("Not in Any Tree: photographed taxa that aren't in any of your reference trees"));
+    connect(m_reviewTabs, &QTabWidget::currentChanged, this, [this] { refreshKeyboardShortcuts(); });
     m_tabs->addTab(buildReferencePhotosPage(), QString());
     labelTreeTab(m_refPhotoPage, tr("Reference"),
                  tr("Reference Photos: iNaturalist photos of the tree's taxa, to compare with yours"));
@@ -6580,7 +6661,7 @@ void MainWindow::buildCentralWidget()
     m_centralStack = new QStackedWidget(this);
     m_centralStack->addWidget(m_tabs);        // Reference Tree mode
     m_centralStack->addWidget(m_libraryPage);  // All Library Photos mode
-    m_centralStack->addWidget(m_reviewPane);  // Review Unmatched mode
+    m_centralStack->addWidget(m_reviewTabs);  // Review mode
     m_centralStack->addWidget(m_inatView);    // iNaturalist mode
     m_centralStack->addWidget(m_planView);    // Trip Planner mode
     m_organiseView = new OrganiseView(m_app, this);
@@ -6625,7 +6706,7 @@ void MainWindow::buildCentralWidget()
     };
     showView(m_viewTreeAction, m_tabs);
     showView(m_viewLibraryAction, m_libraryPage);
-    showView(m_viewReviewAction, m_reviewPane);
+    showView(m_viewReviewAction, m_reviewTabs);
     showView(m_viewInatAction, m_inatView);
     showView(m_viewPlanAction, m_planView);
     // What you've photographed may have changed since: counted again.
@@ -7193,11 +7274,20 @@ QWidget *MainWindow::buildUntreedPage()
             addUntreedTaxonToTree(selected.first(), currentProjectId());
     });
 
+    // Every taxon listed into one tree: the trees they fit in offered first.
+    m_untreedAddAllButton = new QPushButton(tr("Add All Shown to a Tree…"), this);
+    m_untreedAddAllButton->setObjectName(QStringLiteral("untreedAddAll"));
+    m_untreedAddAllButton->setToolTip(tr("Add every taxon listed (and its ancestors) to one reference tree."));
+    connect(m_untreedAddAllButton, &QPushButton::clicked, this, &MainWindow::addAllUntreedToTree);
+
     auto *listPanel = new QWidget(this);
     auto *listLayout = new QVBoxLayout(listPanel);
     listLayout->setContentsMargins(0, 0, 0, 0);
     listLayout->addWidget(m_untreedList, 1);
-    listLayout->addWidget(m_untreedAddButton);
+    auto *buttonRow = new QHBoxLayout;
+    buttonRow->addWidget(m_untreedAddButton);
+    buttonRow->addWidget(m_untreedAddAllButton);
+    listLayout->addLayout(buttonRow);
 
     m_untreedModel = new model::CaptureListModel(m_app.database(), m_app.thumbnails(), this);
     m_untreedModel->setStatusFilter(QStringLiteral("confirmedOrAuto"));
@@ -7292,6 +7382,21 @@ void MainWindow::reloadUntreedTaxa()
             m_untreedTaxa = store.untreedTaxa(pid);
         else if (mode == UntreedNotInAnyTree)
             m_untreedTaxa = store.untreedTaxa();
+        // Which trees each would fit in: suggested first when adding it.
+        m_untreedFits.clear();
+        if (mode != UntreedAboveSpecies) {
+            QList<qint64> ids;
+            for (const catalogue::UntreedTaxon &t : std::as_const(m_untreedTaxa))
+                ids << t.inatId;
+            for (const auto &[id, trees] : store.fittingTrees(ids).asKeyValueRange()) {
+                QList<QPair<int, QString>> fits;
+                for (const auto &t : trees)
+                    if (mode != UntreedNotInSelectedTree || t.id != pid)
+                        fits << qMakePair(t.id, t.name);
+                if (!fits.isEmpty())
+                    m_untreedFits.insert(id, fits);
+            }
+        }
         // (UntreedNotInSelectedTree with no tree selected: nothing to compare against.)
         if (!store.error().isEmpty())
             statusBar()->showMessage(tr("Could not list matched taxa: %1").arg(store.error()), 8000);
@@ -7301,7 +7406,7 @@ void MainWindow::reloadUntreedTaxa()
     switch (mode) {
     case UntreedNotInSelectedTree:
         base = tr("Not in This Tree");
-        shortBase = tr("Not in Tree");
+        shortBase = tr("Not in This Tree");
         m_untreedHeader->setText(
             tr("Photos matched to a taxon that isn't in the selected reference tree (other "
                "trees may have it). Select taxa to see their photos; right-click one to add "
@@ -7317,7 +7422,7 @@ void MainWindow::reloadUntreedTaxa()
         break;
     default:
         base = tr("Not in Any Tree");
-        shortBase = tr("Untreed");
+        shortBase = tr("Not in a Tree");
         m_untreedHeader->setText(
             tr("Photos matched to a taxon that isn't in any of your reference trees — "
                "for example a subspecies or variety a tree doesn't list, or a species "
@@ -7338,8 +7443,7 @@ void MainWindow::reloadUntreedTaxa()
                "on the left. Right-click a taxon to add it to a different tree."));
     }
 
-    if (m_tabs)
-        labelTreeTab(m_untreedPage, shortBase, base, int(m_untreedTaxa.size()));
+    labelTreeTab(m_untreedPage, shortBase, base, int(m_untreedTaxa.size()));
 
     updateUntreedList();
 }
@@ -7369,7 +7473,14 @@ void MainWindow::updateUntreedList()
             item->setText(0, !t.commonName.isEmpty() && t.commonName != t.name
                                  ? QStringLiteral("%1  ·  %2").arg(t.name, t.commonName)
                                  : t.name);
-            item->setToolTip(0, item->text(0));
+            {
+                QStringList fits;
+                for (const auto &f : m_untreedFits.value(t.inatId))
+                    fits << f.second;
+                item->setToolTip(0, fits.isEmpty() ? item->text(0)
+                                                   : item->text(0) + QLatin1Char('\n')
+                                                         + tr("Fits: %1").arg(fits.join(QStringLiteral(", "))));
+            }
             item->setData(0, Qt::UserRole, t.inatId);
             item->setData(0, Qt::UserRole + 1, t.name);
             item->setText(1, t.rank);
@@ -7397,6 +7508,8 @@ void MainWindow::updateUntreedGridScope()
         for (int i = 0; i < m_untreedList->topLevelItemCount(); ++i)
             items << m_untreedList->topLevelItem(i);
     }
+    m_untreedAddAllButton->setVisible(m_untreedMode->currentIndex() != UntreedAboveSpecies);
+    m_untreedAddAllButton->setEnabled(m_untreedList->topLevelItemCount() > 0 && m_projectCombo->count() > 0);
     m_untreedAddButton->setEnabled(
         m_untreedMode->currentIndex() == UntreedAboveSpecies
             ? !items.isEmpty()
@@ -7424,7 +7537,14 @@ void MainWindow::showUntreedListContextMenu(const QPoint &pos)
     const qint64 inatId = item->data(0, Qt::UserRole).toLongLong();
 
     QMenu menu(this);
-    QMenu *addMenu = menu.addMenu(tr("Add to Reference Tree"));
+    // The trees it fits in (its root is one of its ancestors), straight there.
+    QSet<int> fitting;
+    for (const auto &[pid, name] : m_untreedFits.value(inatId)) {
+        fitting.insert(pid);
+        connect(menu.addAction(tr("Add to \u201c%1\u201d").arg(name)), &QAction::triggered, this,
+                [this, item, pid] { addUntreedTaxonToTree(item, pid); });
+    }
+    QMenu *addMenu = menu.addMenu(fitting.isEmpty() ? tr("Add to Reference Tree") : tr("Add to Another Tree"));
     const int current = currentProjectId();
     // Current tree first, then the rest in the combo's (alphabetical) order.
     QList<int> order;
@@ -7439,6 +7559,8 @@ void MainWindow::showUntreedListContextMenu(const QPoint &pos)
         QString label = m_projectCombo->itemText(i);
         if (pid == current)
             label = tr("%1 (selected)").arg(label);
+        if (fitting.contains(pid))
+            label = tr("%1 (fits)").arg(label);
         QAction *add = addMenu->addAction(label);
         connect(add, &QAction::triggered, this,
                 [this, item, pid] { addUntreedTaxonToTree(item, pid); });
@@ -7450,6 +7572,47 @@ void MainWindow::showUntreedListContextMenu(const QPoint &pos)
     QAction *viewPhoto = menu.addAction(tr("View Reference Photo"));
     connect(viewPhoto, &QAction::triggered, this, [this, inatId] { viewReferencePhoto(inatId); });
     menu.exec(m_untreedList->viewport()->mapToGlobal(pos));
+}
+
+void MainWindow::addAllUntreedToTree()
+{
+    QList<QPair<qint64, QString>> taxa;
+    QHash<int, int> fitCount;   // tree -> how many of them fit it
+    for (int i = 0; i < m_untreedList->topLevelItemCount(); ++i) {
+        const QTreeWidgetItem *item = m_untreedList->topLevelItem(i);
+        const qint64 id = item->data(0, Qt::UserRole).toLongLong();
+        taxa << qMakePair(id, item->data(0, Qt::UserRole + 1).toString());
+        for (const auto &f : m_untreedFits.value(id))
+            ++fitCount[f.first];
+    }
+    if (taxa.isEmpty() || m_projectCombo->count() == 0)
+        return;
+    QMenu menu(this);
+    QList<int> order;
+    for (int i = 0; i < m_projectCombo->count(); ++i)
+        order << i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        return fitCount.value(m_projectCombo->itemData(a).toInt()) > fitCount.value(m_projectCombo->itemData(b).toInt());
+    });
+    for (int i : order) {
+        const int pid = m_projectCombo->itemData(i).toInt();
+        const int fits = fitCount.value(pid);
+        const QString label = fits > 0 ? tr("%1 (%2 fit)").arg(m_projectCombo->itemText(i)).arg(fits)
+                                       : m_projectCombo->itemText(i);
+        connect(menu.addAction(label), &QAction::triggered, this, [this, pid, taxa, i] {
+            Confirm c;
+            c.title = tr("Add to Reference Tree");
+            c.text = tr("Add %n taxa to \u201c%1\u201d?", nullptr, int(taxa.size())).arg(m_projectCombo->itemText(i));
+            c.detail = tr("Each is fetched from iNaturalist with its ancestors, one after another.");
+            for (const auto &t : taxa)
+                c.items << t.second;
+            c.accept = tr("Add %n Taxa", nullptr, int(taxa.size()));
+            if (!ConfirmDialog::ask(this, c) || !ensureCanEdit() || !ensureCatalogueReachable())
+                return;
+            addTaxaToTree(pid, taxa);
+        });
+    }
+    menu.exec(m_untreedAddAllButton->mapToGlobal(QPoint(0, m_untreedAddAllButton->height())));
 }
 
 void MainWindow::addUntreedTaxonToTree(QTreeWidgetItem *item, int projectId)

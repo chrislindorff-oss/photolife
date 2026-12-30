@@ -4,7 +4,10 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStringList>
 #include <QVariant>
+
+#include <algorithm>
 
 namespace pl::catalogue {
 
@@ -68,6 +71,58 @@ QList<UntreedTaxon> UntreedMatchStore::matchedTaxa(const QString &condition,
         result << t;
     }
     return result;
+}
+
+QHash<qint64, QList<UntreedMatchStore::Tree>> UntreedMatchStore::fittingTrees(const QList<qint64> &inatIds) const
+{
+    QHash<qint64, QList<Tree>> out;
+    if (inatIds.isEmpty())
+        return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName, false);
+    QHash<qint64, QList<Tree>> byRoot;
+    {
+        QSqlQuery q(db);
+        if (!q.exec(QStringLiteral("SELECT id, name, root_taxon_inat_id FROM project "
+                                   "WHERE root_taxon_inat_id IS NOT NULL ORDER BY name")))
+            return out;
+        while (q.next())
+            byRoot[q.value(2).toLongLong()] << Tree{q.value(0).toInt(), q.value(1).toString()};
+    }
+    if (byRoot.isEmpty())
+        return out;
+    constexpr int kChunk = 500;
+    for (int at = 0; at < inatIds.size(); at += kChunk) {
+        const QList<qint64> chunk = inatIds.mid(at, kChunk);
+        QStringList marks;
+        for (int i = 0; i < chunk.size(); ++i)
+            marks << QStringLiteral("?");
+        QSqlQuery q(db);
+        q.setForwardOnly(true);
+        q.prepare(QStringLiteral("SELECT inat_id, ancestry FROM taxon WHERE inat_id IN (%1)")
+                      .arg(marks.join(QLatin1Char(','))));
+        for (qint64 id : chunk)
+            q.addBindValue(id);
+        if (!q.exec()) {
+            m_error = q.lastError().text();
+            return out;
+        }
+        while (q.next()) {
+            const qint64 id = q.value(0).toLongLong();
+            QList<qint64> line{id};
+            for (const QString &a : q.value(1).toString().split(QLatin1Char('/'), Qt::SkipEmptyParts))
+                line << a.toLongLong();
+            QList<Tree> fits;
+            for (qint64 a : std::as_const(line))
+                for (const Tree &t : byRoot.value(a))
+                    fits << t;
+            if (fits.isEmpty())
+                continue;
+            std::sort(fits.begin(), fits.end(),
+                      [](const Tree &a, const Tree &b) { return a.name.localeAwareCompare(b.name) < 0; });
+            out.insert(id, fits);
+        }
+    }
+    return out;
 }
 
 } // namespace pl::catalogue

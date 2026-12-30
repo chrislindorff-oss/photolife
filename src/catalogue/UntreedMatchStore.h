@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QVariantList>
@@ -44,6 +45,16 @@ public:
     // point at directly -- photos identified only to genus or higher --
     // whether or not any tree contains the taxon. Sorted by scientific name.
     QList<UntreedTaxon> aboveSpeciesTaxa() const;
+
+    // The trees each taxon would fit in: those whose root taxon is the taxon
+    // or one of its ancestors (by its stored ancestry), in name order.
+    // Taxa that fit none are left out.
+    struct Tree
+    {
+        int id = 0;
+        QString name;
+    };
+    QHash<qint64, QList<Tree>> fittingTrees(const QList<qint64> &inatIds) const;
 
     QString error() const { return m_error; }
 

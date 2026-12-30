@@ -24,6 +24,7 @@ private slots:
     void onlyTheTopMatchPerCaptureCounts();
     void genusMatchCarriesItsRank();
     void aboveSpeciesListsGenusMatchesEvenInATree();
+    void fittingTreesFollowTheAncestry();
 
 private:
     std::unique_ptr<Database> m_db;
@@ -237,6 +238,29 @@ void TestUntreedMatchStore::aboveSpeciesListsGenusMatchesEvenInATree()
     QCOMPARE(g->photoCount, 2);   // the pending match isn't counted
     QCOMPARE(g->confirmedCount, 1);
     QVERIFY(find(list, 400));
+}
+
+void TestUntreedMatchStore::fittingTreesFollowTheAncestry()
+{
+    // Birds (root Aves 3) and Robins (root Petroicidae 7000); a raven fits
+    // Birds only, a robin both, a plant neither.
+    QVERIFY(query().exec(QStringLiteral(
+        "INSERT INTO taxon (inat_id, rank, rank_level, name, ancestry) VALUES "
+        "(8000, 'species', 10, 'Corvus mellori', '48460/1/3/7999'),"
+        "(12936, 'species', 10, 'Petroica phoenicea', '48460/1/3/7000'),"
+        "(5000, 'species', 10, 'Eucalyptus', '48460/47126')")));
+    QVERIFY(query().exec(QStringLiteral(
+        "INSERT INTO project (id, name, root_taxon_inat_id) VALUES (1, 'Robins', 7000), (2, 'Birds', 3), "
+        "(3, 'No root', NULL)")));
+    const auto fits = UntreedMatchStore(m_db->connectionName()).fittingTrees({8000, 12936, 5000, 99});
+    QCOMPARE(fits.size(), 2);
+    QCOMPARE(fits.value(8000).size(), 1);
+    QCOMPARE(fits.value(8000).first().name, QStringLiteral("Birds"));
+    QCOMPARE(fits.value(12936).size(), 2);
+    QCOMPARE(fits.value(12936).at(0).name, QStringLiteral("Birds"));   // in name order
+    QCOMPARE(fits.value(12936).at(1).id, 1);
+    QVERIFY(!fits.contains(5000));
+    QVERIFY(UntreedMatchStore(m_db->connectionName()).fittingTrees({}).isEmpty());
 }
 
 QTEST_MAIN(TestUntreedMatchStore)

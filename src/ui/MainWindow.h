@@ -308,6 +308,8 @@ private:
     // Fetches `inatId` (with its ancestors) from iNaturalist and links it into
     // `projectId`'s tree -- shared by Add Taxon and the "Not in Any Tree" tab.
     void addTaxonToTree(int projectId, qint64 inatId, const QString &name);
+    // Several, one after another, then the tree and lists refreshed once.
+    void addTaxaToTree(int projectId, const QList<QPair<qint64, QString>> &taxa);
     void deleteReferenceTree();
     void renameReferenceTree();
     // Right-click on the tree selector: Rename, plus the tree's own commands.
@@ -457,6 +459,7 @@ private:
     void updateUntreedList();
     void updateUntreedGridScope();
     void showUntreedListContextMenu(const QPoint &pos);
+    void addAllUntreedToTree();
     void addUntreedTaxonToTree(QTreeWidgetItem *item, int projectId);
     void viewReferencePhoto(qint64 inatId);
     void openViewer(QAbstractItemModel *model, const QModelIndex &index);
@@ -622,7 +625,9 @@ private:
     QList<QAction *> m_advancedActions;            // hidden in Basic
     QAction *m_switchCatalogueAction = nullptr;    // advanced, but shown while on a server
     QAction *m_manageCataloguesAction = nullptr;   // likewise
-    QWidget *m_untreedPage = nullptr;              // the Not in Any Tree tab
+    QWidget *m_untreedPage = nullptr;              // the Not in Any Tree tab, in Review
+    QTabWidget *m_reviewTabs = nullptr;            // Review: Unmatched, Not in a Tree
+    QAction *m_viewNotInTreeAction = nullptr;      // View > Photos Not in a Tree
     bool m_advancedFeatures = true;
     PostgresConnectionMonitor *m_pgMonitor = nullptr;
     std::optional<bool> m_pgConnected;   // a Postgres catalogue: connected or not (set once known)
@@ -676,6 +681,8 @@ private:
     QPushButton *m_untreedChooseTree = nullptr;
     QPushButton *m_untreedNewTree = nullptr;
     QPushButton *m_untreedAddButton = nullptr;
+    QPushButton *m_untreedAddAllButton = nullptr;
+    QHash<qint64, QList<QPair<int, QString>>> m_untreedFits;   // taxon -> the trees it fits in
     model::CaptureListModel *m_untreedModel = nullptr;
     QListView *m_untreedGrid = nullptr;
     ReferencePhotoDialog *m_referencePhotoDialog = nullptr;
