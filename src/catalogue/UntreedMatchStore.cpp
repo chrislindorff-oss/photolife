@@ -1,5 +1,6 @@
 #include "catalogue/UntreedMatchStore.h"
 
+#include "catalogue/RejectStore.h"
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -44,10 +45,10 @@ QList<UntreedTaxon> UntreedMatchStore::matchedTaxa(const QString &condition,
         "   SELECT id FROM capture_match WHERE capture_id = c.id "
         "   ORDER BY (decided_by = 'user') DESC, confidence DESC LIMIT 1) "
         "JOIN taxon t ON t.id = m.taxon_id "
-        "WHERE m.status IN ('auto', 'confirmed') AND %1 "
+        "WHERE m.status IN ('auto', 'confirmed') AND %1 AND %2 "
         "GROUP BY t.inat_id, t.name, t.common_name, t.rank, t.rank_level "
         "ORDER BY t.name")
-                  .arg(condition));
+                  .arg(condition, RejectStore::notRejectedClause(QStringLiteral("c.id"))));
     for (const QVariant &v : binds)
         q.addBindValue(v);
     if (!q.exec()) {

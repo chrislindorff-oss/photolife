@@ -1,5 +1,6 @@
 #include "coverage/CoverageCalculator.h"
 
+#include "catalogue/RejectStore.h"
 #include "taxonomy/TaxonomyStore.h"
 
 #include <QHash>
@@ -213,8 +214,9 @@ ProjectCoverage computeCoverage(const QString &connectionName, int projectId, co
                       "FROM capture_match m JOIN capture c ON c.id = m.capture_id "
                       "JOIN taxon t ON t.id = m.taxon_id "
                       "JOIN project_taxon pt ON pt.taxon_id = m.taxon_id AND pt.project_id = ? %1 "
-                      "WHERE m.status IN ('auto', 'confirmed') AND %2 GROUP BY t.inat_id")
-                      .arg(filter.needsLocality() ? localityJoin() : QString(), where));
+                      "WHERE m.status IN ('auto', 'confirmed') AND %2 AND %3 GROUP BY t.inat_id")
+                      .arg(filter.needsLocality() ? localityJoin() : QString(), where,
+                           catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id"))));
         for (const QVariant &v : std::as_const(binds))
             q.addBindValue(v);
         q.exec();
@@ -378,7 +380,8 @@ int pickRepresentatives(const QString &connectionName, int projectId)
             "FROM capture_match m JOIN capture c ON c.id = m.capture_id "
             "JOIN taxon t ON t.id = m.taxon_id "
             "JOIN project_taxon pt ON pt.taxon_id = m.taxon_id AND pt.project_id = ? "
-            "WHERE m.status IN ('auto', 'confirmed')"));
+            "WHERE m.status IN ('auto', 'confirmed') AND ")
+            + catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id")));
         q.addBindValue(projectId);
         q.exec();
         while (q.next()) {

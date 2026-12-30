@@ -1,5 +1,6 @@
 #include "catalogue/PhotoOfTheDay.h"
 
+#include "catalogue/RejectStore.h"
 #include "net/INatParse.h"
 
 #include <QFileInfo>
@@ -27,7 +28,8 @@ const QString kPhotos = QStringLiteral(
     "JOIN rendition r ON r.id = (SELECT id FROM rendition WHERE capture_id = c.id ORDER BY (kind = 'raw'), id LIMIT 1) "
     "LEFT JOIN folder f ON f.id = c.folder_id "
     "LEFT JOIN best_shot b ON b.capture_id = c.id "
-    "WHERE m.status IN ('confirmed', 'auto')");
+    "WHERE m.status IN ('confirmed', 'auto') AND ")
+    + pl::catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id"));
 
 PhotoOfTheDay::Pick read(const QSqlQuery &q)
 {

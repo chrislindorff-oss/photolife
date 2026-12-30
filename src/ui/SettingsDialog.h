@@ -95,6 +95,7 @@ private:
     QLineEdit *m_cardFolder = nullptr;
     QLineEdit *m_gpxFolder = nullptr;
     QCheckBox *m_renameOnOrganise = nullptr;
+    QComboBox *m_rejectMode = nullptr;   // library rejects: ask / just hide / hide and rename
     QCheckBox *m_showPlaces = nullptr;
     QButtonGroup *m_rawMode = nullptr;
     QButtonGroup *m_mapLayer = nullptr;

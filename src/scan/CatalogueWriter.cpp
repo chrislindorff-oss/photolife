@@ -1,4 +1,6 @@
 #include "scan/CatalogueWriter.h"
+
+#include "catalogue/RejectStore.h"
 #include "scan/FileScanner.h"
 #include "scan/CatalogueMaintenance.h"
 
@@ -601,7 +603,10 @@ int CatalogueWriter::forgetRejects(const QStringList &roots, QString *error)
     QSqlDatabase db = QSqlDatabase::database(m_connectionName, false);
     QSqlQuery q(db);
     q.setForwardOnly(true);
-    if (!q.exec(QStringLiteral("SELECT capture_id, path FROM rendition ORDER BY capture_id"))) {
+    // Not photos rejected in the library: they stay, marked, to be kept again.
+    if (!q.exec(QStringLiteral("SELECT capture_id, path FROM rendition WHERE ")
+                + catalogue::RejectStore::notRejectedClause(QStringLiteral("rendition.capture_id"))
+                + QStringLiteral(" ORDER BY capture_id"))) {
         if (error)
             *error = q.lastError().text();
         return -1;

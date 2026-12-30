@@ -411,6 +411,13 @@ public:
     void setOrganiseRenameInPlace(bool on);
     // Organise into Folders' "Rename the rejects (REJECT - ...)": remembered
     // for renaming in place (default on) and for moving (default off) apart.
+    // Rejecting photos in the library (R): whether to ask first, and
+    // whether their files are renamed "REJECT - ..." too (the prompt's tick,
+    // or the answer when not asking). Per catalogue profile.
+    bool rejectAsk() const;
+    void setRejectAsk(bool on);
+    bool rejectRename() const;
+    void setRejectRename(bool on);
     bool organiseRenameRejects(bool inPlace) const;
     void setOrganiseRenameRejects(bool inPlace, bool on);
     void setOrganiseRenameOnOrganise(bool on);

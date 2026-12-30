@@ -131,7 +131,8 @@ QListWidget#settingsPages::item {
 }
 
 QLabel#settingsNote,
-QLabel#organiseChoiceNote {
+QLabel#organiseChoiceNote,
+QLabel#rejectExample {
     color: @textMuted@;
 }
 

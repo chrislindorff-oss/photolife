@@ -1,5 +1,7 @@
 #include "coverage/PhotoStats.h"
 
+#include "catalogue/RejectStore.h"
+
 #include "coverage/LifeList.h"
 
 #include <QHash>
@@ -24,7 +26,8 @@ QList<PhotoSighting> loadSightings(const QString &connectionName, int projectId,
     QSqlQuery q(db);
     q.setForwardOnly(true);
     QVariantList binds{projectId};
-    const QString where = photoFilterClause(filter, binds, {}, today);
+    const QString where = photoFilterClause(filter, binds, {}, today)
+        + QStringLiteral(" AND ") + catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id"));
     // A subspecies counts for its species: its parent, when that's a species.
     q.prepare(QStringLiteral(
                   "SELECT CASE WHEN t.rank = 'species' THEN t.inat_id ELSE COALESCE(p.inat_id, t.inat_id) END, "
@@ -66,7 +69,8 @@ QList<int> photoYears(const QString &connectionName, int projectId, const QDate 
         "FROM capture_match m JOIN capture c ON c.id = m.capture_id "
         "JOIN project_taxon pt ON pt.taxon_id = m.taxon_id AND pt.project_id = ? "
         "WHERE m.status IN ('auto', 'confirmed') AND LENGTH(c.captured_on) >= 10 "
-        "  AND SUBSTR(c.captured_on, 1, 10) <= ?"));
+        "  AND SUBSTR(c.captured_on, 1, 10) <= ? AND ")
+        + catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id")));
     q.addBindValue(projectId);
     q.addBindValue(today.toString(Qt::ISODate));
     if (!q.exec())

@@ -1,5 +1,6 @@
 #include "ui/UploadPhotoPicker.h"
 
+#include "catalogue/RejectStore.h"
 #include "app/Application.h"
 #include "db/Database.h"
 #include "scan/FileScanner.h"
@@ -134,6 +135,7 @@ QList<UploadPhotoPicker::Found> UploadPhotoPicker::find(const QString &connectio
         clauses << QStringLiteral("(LOWER(t.name) LIKE ? ESCAPE '\\' OR LOWER(t.common_name) LIKE ? ESCAPE '\\')");
         binds << containing(filter.species.trimmed()) << containing(filter.species.trimmed());
     }
+    clauses << catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id"));   // rejects stay hidden
     if (filter.notOnInat)
         clauses << QStringLiteral("c.inat_observation_id IS NULL AND NOT EXISTS (SELECT 1 FROM capture_inat_status s "
                                   "WHERE s.capture_id = c.id AND s.status = 'on_inat')");

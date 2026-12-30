@@ -67,6 +67,7 @@ public:
                                  // the next reload. Photos kept online only count as missing here:
                                  // the grid's delegate tells those apart.
         PlaceholderShownRole,    // true when Qt::DecorationRole is the grey placeholder, not the photo
+        RejectedRole,            // true when rejected in the library (only the Rejected filter shows them)
     };
 
     // Which fields the Qt::DisplayRole caption (shown under each grid thumbnail)
@@ -144,6 +145,8 @@ public:
         TodoNotInTree = 8,    // named, but its taxon isn't in any reference tree
         TodoMissing = 16,     // none of its files where the catalogue has them (looked for
                               // on the drive as the rows load, so not in todoClause())
+        TodoRejected = 32,    // rejected in the library: shown only with this, the other
+                              // kinds then narrowing them down (not in todoClause())
     };
     void setTodoFilter(int flags);
     // Only photos inside a map area (Shift-drag on the map, or a saved
@@ -223,6 +226,7 @@ public:
         QString locality;
         qint64 matchedTaxonInatId = 0;
         bool previewIsRaw = false;
+        bool isRejected = false;
     };
 
     // Parameters that fully determine which rows a query returns -- shared by

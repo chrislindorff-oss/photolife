@@ -1,5 +1,6 @@
 #include "model/ReviewQueueModel.h"
 
+#include "catalogue/RejectStore.h"
 #include "db/Database.h"
 #include "thumb/ThumbnailCache.h"
 
@@ -116,8 +117,9 @@ void ReviewQueueModel::reload()
             "   SELECT id FROM capture_match WHERE capture_id = c.id "
             "   ORDER BY (decided_by='user') DESC, confidence DESC LIMIT 1) "
             "LEFT JOIN taxon t ON t.id = m.taxon_id "
-            "WHERE m.status IS NULL OR m.status = 'pending' "
-            "ORDER BY f.path, c.base_name"));
+            "WHERE (m.status IS NULL OR m.status = 'pending') AND ")
+            + catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id"))
+            + QStringLiteral(" ORDER BY f.path, c.base_name"));
 
         while (q.next()) {
             Row row;

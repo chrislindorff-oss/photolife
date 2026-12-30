@@ -6,6 +6,9 @@
 #include <QTemporaryDir>
 
 #include "catalogue/CameraInfoStore.h"
+#include "catalogue/RejectStore.h"
+#include "coverage/CoverageCalculator.h"
+#include "coverage/PhotoStats.h"
 #include "coverage/LifeList.h"
 #include "model/LifeListModel.h"
 #include "ui/LifeListPage.h"
@@ -258,6 +261,22 @@ void TestLifeList::loadsFromTheCatalogue()
     QCOMPARE(months.at(1), 2);
     QCOMPARE(months.at(2), 1);
     QCOMPARE(months.at(0), 0);   // the January photo is only pending
+
+    // Rejected in the library: in no count -- the Life List, Statistics, the tree.
+    const auto speciesWithPhotos = [&] {
+        return coverage::computeCoverage(database.connectionName(), project).speciesWithPhotos;
+    };
+    const int withPhotos = speciesWithPhotos();
+    const int sightings = int(coverage::loadSightings(database.connectionName(), project, {}, kToday).size());
+    QCOMPARE(catalogue::RejectStore(database.connectionName()).reject({flame, again}, false).changed, 2);
+    QCOMPARE(idsOf(numberedLifeList(loadLifeList(database.connectionName(), project, kToday), false)),
+             (QList<qint64>{10}));
+    QCOMPARE(speciesByMonth(database.connectionName(), project).at(2), 0);
+    QCOMPARE(int(coverage::loadSightings(database.connectionName(), project, {}, kToday).size()), sightings - 2);
+    QCOMPARE(speciesWithPhotos(), withPhotos - 1);
+    QCOMPARE(coverage::photoYears(database.connectionName(), project, kToday), QList<int>{2016});
+    QCOMPARE(catalogue::RejectStore(database.connectionName()).keep({flame, again}).changed, 2);
+    QCOMPARE(speciesWithPhotos(), withPhotos);
 }
 
 void TestLifeList::loadsCameraDetailsOnceRead()

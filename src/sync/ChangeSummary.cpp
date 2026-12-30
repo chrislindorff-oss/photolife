@@ -121,6 +121,12 @@ const Spec kSpecs[] = {
      nullptr,
      "SELECT '☆ ' || " PHOTO("c") " || ' (unstarred)' FROM base.best_shot b "
      "LEFT JOIN base.capture c ON c.id = b.capture_id WHERE b.capture_id IN ({REMOVED})"},
+    {"rejected_capture", "rejects", QT_TRANSLATE_NOOP("pl::sync::ChangeSummary", "Rejects"), false,
+     "SELECT 'rejected — ' || " PHOTO("c") " FROM main.rejected_capture m JOIN main.capture c ON c.id = m.capture_id "
+     "WHERE m.capture_id IN ({ADDED})",
+     nullptr,
+     "SELECT 'kept again — ' || " PHOTO("c") " FROM base.rejected_capture b "
+     "LEFT JOIN base.capture c ON c.id = b.capture_id WHERE b.capture_id IN ({REMOVED})"},
     {"taxon_seen", "seenTaxa", QT_TRANSLATE_NOOP("pl::sync::ChangeSummary", "Seen (not photographed)"), false,
      "SELECT COALESCE((SELECT t.name FROM main.taxon t WHERE t.inat_id = m.inat_id), 'taxon ' || m.inat_id) "
      "  || ' — seen' FROM main.taxon_seen m WHERE m.inat_id IN ({ADDED})",

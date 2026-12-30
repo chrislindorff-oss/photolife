@@ -58,6 +58,8 @@ CapturePanel::CapturePanel(QWidget *parent) : PhotoPanel(parent)
     add(Action::FullSize, tr("Full Size"), tr("View it full size, and go through the photos there. (V or Space)"));
     add(Action::BestShot, tr("Best Shot"), tr("Star the selected photos as best shots of their species, or take "
                                               "the star off. (B)"));
+    add(Action::Reject, tr("Reject"), tr("Hide the selected photos everywhere (nothing is deleted), or bring "
+                                         "rejects back. (R)"));
     add(Action::SetLocation, tr("Set Location…"), tr("Put a pin on a map where the selected photos were taken, "
                                                      "or move it. (L)"));
     add(Action::MatchInat, tr("Match with iNat…"), tr("Find your iNaturalist observation of these photos, by its "
@@ -81,7 +83,7 @@ CapturePanel::CapturePanel(QWidget *parent) : PhotoPanel(parent)
     const QList<QList<Action>> rows{{Action::LookForIt},
                                     {Action::RemoveMissing},
                                     {Action::FullSize, Action::SetLocation},
-                                    {Action::BestShot},
+                                    {Action::BestShot, Action::Reject},
                                     {Action::MatchInat},
                                     {Action::Upload},
                                     {Action::Reveal}};
@@ -89,7 +91,7 @@ CapturePanel::CapturePanel(QWidget *parent) : PhotoPanel(parent)
         for (int c = 0; c < rows.at(r).size(); ++c)
             grid->addWidget(m_buttons.value(rows.at(r).at(c)), r, c, 1, rows.at(r).size() == 1 ? 2 : 1);
     }
-    for (int r = 0; r < 2; ++r) {
+    for (int r = 0; r < 3; ++r) {
         auto *chips = new KeyChips(actions);
         chips->setToolTip(tr("Single keys work while the photos have the keyboard. ? lists them all."));
         grid->addWidget(chips, int(rows.size()) + r, 0, 1, 2);
@@ -139,15 +141,19 @@ void CapturePanel::refresh()
         showEmpty(tr("Select a photo"));
     updateButtons();
 
-    QList<KeyHint> first{{QStringLiteral("V"), tr("full size")},
-                         {QStringLiteral("B"), tr("best shot")},
-                         {QStringLiteral("L"), tr("location")}};
-    QList<KeyHint> second;
+    // Three to a row: more don't fit the panel's width.
+    QList<KeyHint> keys{{QStringLiteral("V"), tr("full size")},
+                        {QStringLiteral("B"), tr("best shot")},
+                        {QStringLiteral("R"), tr("reject")},
+                        {QStringLiteral("L"), tr("location")}};
     if (m_advanced)
-        second.append({QStringLiteral("M"), tr("match")});
-    second.append({{QStringLiteral("O"), tr("open")}, {QStringLiteral("P"), tr("panel")}});
-    m_chips.at(0)->setKeys(first);
-    m_chips.at(1)->setKeys(second);
+        keys.append({QStringLiteral("M"), tr("match")});
+    keys.append({{QStringLiteral("O"), tr("open")}, {QStringLiteral("P"), tr("panel")}});
+    for (int r = 0; r < m_chips.size(); ++r) {
+        const QList<KeyHint> row = keys.mid(r * 3, 3);
+        m_chips.at(r)->setKeys(row);
+        m_chips.at(r)->setVisible(!row.isEmpty());
+    }
 }
 
 void CapturePanel::showOne(const QModelIndex &i)
@@ -296,6 +302,12 @@ void CapturePanel::updateButtons()
                         : m_bestAdds              ? tr("Add Best Shot")
                                                   : tr("Remove Best Shot"));
     bestButton->setEnabled(m_bestAdds || best > 0);
+    int rejected = 0;
+    for (const QPersistentModelIndex &i : std::as_const(on))
+        rejected += i.data(CaptureListModel::RejectedRole).toBool() ? 1 : 0;
+    m_rejectAdds = on.isEmpty() || rejected < on.size();
+    m_buttons.value(Action::Reject)->setText(m_rejectAdds ? tr("Reject") : tr("Keep"));
+    m_buttons.value(Action::Reject)->setEnabled(any);
     m_buttons.value(Action::FullSize)->setEnabled(any);
     m_buttons.value(Action::SetLocation)->setEnabled(any);
     m_buttons.value(Action::MatchInat)->setEnabled(dated > 0);

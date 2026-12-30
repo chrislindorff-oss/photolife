@@ -280,6 +280,14 @@ private:
     void setFeatureMode(bool advancedFeatures, bool announce);
     QAction *advanced(QAction *action);
     void setBestShotForSelection(QListView *grid, bool nominate);
+    // R: rejects the selected photos, or keeps them again when all are rejects.
+    void rejectSelection(QListView *grid);
+    // Rejects `ids` -- asking first (RejectPhotosDialog) unless File >
+    // Settings says not to -- or, with `keep`, brings them back. False when
+    // cancelled or nothing changed.
+    bool rejectPhotos(const QList<int> &ids, bool keep, QWidget *dialogParent = nullptr);
+    // The same without asking: a notice says what happened, with Undo.
+    bool applyReject(const QList<int> &ids, bool keep, bool rename);
     void reloadProjectList();
     // Fetches iNaturalist place ancestry and outlines for tree regions that
     // lack them.

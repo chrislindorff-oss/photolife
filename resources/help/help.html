@@ -112,7 +112,8 @@ catalogue is open &mdash; a coloured dot gives its state &mdash; and switches ca
       <b>To upload</b> (named and with a location, but not on iNaturalist yet),
       <b>No location</b>, <b>Not in a tree</b> (named, but the species isn't in any
       reference tree), and <b>Missing</b> (the file isn't where PhotoLife has it: see
-      <a href="#missing">Missing photos</a>). Tick several to see the photos needing any of them; they combine
+      <a href="#missing">Missing photos</a>). <b>Rejected</b> shows the photos you've
+      rejected (<a href="#rejecting">Rejecting photos</a>), and only them. Tick several to see the photos needing any of them; they combine
       with the search and the Show filter, and <b>Clear</b> turns them off. The Reference
       Tree's Photos tab has the same chips (all but Not in a tree), within the taxon you've
       selected.</li>
@@ -424,7 +425,8 @@ walks it, records every image, and groups a RAW file and its same-name JPEG as o
 <i>capture</i>. It skips junk (<tt>Thumbs.db</tt>, sidecar files, folders like
 &ldquo;To Sort and Upload&rdquo;), and Organise's rejects: anything in a folder called
 <i>Rejects</i>, and photos named <i>REJECT - &hellip;</i>. Rejects already in the library
-are taken out of it at the next scan; their files are left where they are.</p>
+are taken out of it at the next scan; their files are left where they are. (Photos you
+reject in the library itself stay in it, hidden: see <a href="#rejecting">Rejecting photos</a>.)</p>
 <p>Once it's scanned, the folder's new photos are matched against your reference trees by
 their names, as <b>Match Library</b> does, so they show in the tree straight away. Only
 photos never matched before are checked, so nothing you've already decided changes.
@@ -858,7 +860,8 @@ a <b>photo panel</b> beside it, as in Organise and Review:</p>
       shot and how it was matched, when and where it was taken, and its folder. With
       several selected (Ctrl- or Shift-click) it sums them up instead &mdash; their dates,
       species, how many have a location and which folders &mdash; and its buttons act on all
-      of them: <b>Full Size</b>, <b>Add</b> or <b>Remove Best Shot</b>, <b>Set
+      of them: <b>Full Size</b>, <b>Add</b> or <b>Remove Best Shot</b>, <b>Reject</b> (or
+      <b>Keep</b> for rejects), <b>Set
       Location&hellip;</b>, <b>Match with iNat&hellip;</b> and <b>Upload to iNat&hellip;</b>
       (Advanced), and <b>Open in File Manager</b>. The right-click menu still has every
       action. <b>Panel</b>, at the strip's right (or <b>P</b>), hides or shows it on every
@@ -877,7 +880,8 @@ a <b>photo panel</b> beside it, as in Organise and Review:</p>
       <b>Look for It&hellip;</b> and <b>Remove from PhotoLife&hellip;</b>; see
       <a href="#missing">Missing photos</a>.</li>
   <li><b>Single keys</b> work while the photos have the keyboard (click one): <b>V</b> or
-      <b>Space</b> full size, <b>B</b> best shot on or off, <b>L</b> set location, <b>M</b>
+      <b>Space</b> full size, <b>B</b> best shot on or off, <b>R</b> reject or keep,
+      <b>L</b> set location, <b>M</b>
       match with an iNaturalist observation (Advanced), <b>O</b> open in the file manager,
       <b>P</b> the panel. <b>?</b> lists them.</li>
 </ul>
@@ -1085,6 +1089,29 @@ tab (My Best Shots). The full-size viewer also has a <b>Best Shot</b> button (<b
 rated 5 stars when it's added to the library &mdash; by Organise's <b>B</b>, or in
 Lightroom, darktable or another program (in the photo or its <i>.xmp</i> sidecar)
 &mdash; arrives as a Best Shot; unstar it here and it stays unstarred.</p>
+
+<h3 id="rejecting">Rejecting photos</h3>
+<p>Spotted a weak shot in the library? Select it (or several) in any photo grid and press
+<b>R</b>, or use <b>Reject</b> in the photo panel or the right-click menu. In the full-size
+viewer, <b>R</b> or its <b>Reject</b> button rejects the photo and moves on to the next.
+PhotoLife asks first: <i>Reject 3 photos?</i></p>
+<ul>
+  <li>A rejected photo is hidden everywhere photos are shown: the tree's counts and cover
+      photos, the photo grids, the Life List, Statistics, Review, Upload and the Nature
+      Photo of the Day. <b>Nothing is deleted</b>, and it keeps its species, iNaturalist
+      link, best-shot star and notes.</li>
+  <li>Tick <b>Also rename the files &ldquo;REJECT - &hellip;&rdquo;</b> to make them stand out
+      in your folders and in other programs: <i>DSC_1240.NEF</i> becomes <i>REJECT -
+      DSC_1240.NEF</i>, its JPEG and sidecars too. The tick is remembered for next time.</li>
+  <li>The prompt says when any of them are on iNaturalist or are best shots.</li>
+  <li><b>Don't ask again</b> uses your answer from then on. File &rarr; Settings &rarr;
+      <b>Organise &amp; Naming</b> &rarr; <b>Rejecting library photos</b> changes it, or asks
+      each time again.</li>
+  <li>The <b>Rejected</b> chip above the photos shows your rejects, dimmed and badged
+      <b>REJECT</b>. Select them and press <b>R</b> (or <b>Keep</b>) to bring them back;
+      renamed files get their old names back. The notice after each change has
+      <b>Undo</b>.</li>
+</ul>
 
 <h2 id="photo-of-the-day">Nature Photo of the Day</h2>
 <p>When PhotoLife opens, a photo from your library fills most of the screen: the
@@ -1559,8 +1586,9 @@ slim bars:</p>
       a photo without a location has <b>Set Location&hellip;</b> instead; <b>Identify</b>
       (<b>I</b>); <b>Open in File Manager</b> (<b>O</b>) shows the file in its folder;
       <b>Show in Library</b> finds it in All Library Photos; <b>Copy</b> (<b>Ctrl+C</b>)
-      copies the photo to paste elsewhere. Opened from Organise, <b>Reject</b> (<b>R</b>)
-      and <b>Name</b> (<b>N</b>, which names the photos after it too) are there as well.
+      copies the photo to paste elsewhere. <b>Reject</b> (<b>R</b>) rejects the photo, or
+      keeps it again (in the library, see <a href="#rejecting">Rejecting photos</a>). Opened
+      from Organise, <b>Name</b> (<b>N</b>, which names the photos after it too) is there as well.
       Each button shows only where it applies, and they wrap onto two rows in a narrow
       window.</li>
   <li><b>The details panel</b> at the right (<b>P</b>, or <b>Details</b>) shows the species,
@@ -1679,7 +1707,8 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       where <b>Import from Card</b> puts the day folders; the GPS tracks folder, whether
       <b>Organise into Folders</b> also renames the photos and whether each photo's place is
       shown; where <b>Save a RAW's location</b> writes it and whether the maps start on the
-      street map or aerial photos; and the author's name, with the naming patterns for
+      street map or aerial photos; whether rejecting library photos (<b>R</b>) asks, just hides
+      them, or hides them and renames the files; and the author's name, with the naming patterns for
       exported copies and for <b>Rename Files on Drive</b> (<b>Change&hellip;</b> opens the
       builder).</li>
   <li><b>iNaturalist</b> in Settings (Advanced) has your account (<b>Get Token</b> as in the
@@ -2014,6 +2043,7 @@ follows you from view to view. The main ones:</p>
   <tr><td colspan="2"><i>In the photo grids (single keys while the photos have the keyboard):</i></td></tr>
   <tr><td><b>V</b> or <b>Space</b></td><td>Full size</td></tr>
   <tr><td><b>B</b></td><td>Best shot on or off</td></tr>
+  <tr><td><b>R</b></td><td>Reject the photos, or keep rejects again</td></tr>
   <tr><td><b>L</b></td><td>Set location on a map</td></tr>
   <tr><td><b>M</b></td><td>Match with an iNaturalist observation (Advanced)</td></tr>
   <tr><td><b>O</b></td><td>Open in the file manager</td></tr>
@@ -2055,7 +2085,7 @@ follows you from view to view. The main ones:</p>
   <tr><td><b>Wheel</b>, <b>+ / &minus;</b></td><td>Zoom in / out</td></tr>
   <tr><td><b>0</b> or <b>F</b></td><td>Fit to the window</td></tr>
   <tr><td>Drag</td><td>Pan a zoomed photo</td></tr>
-  <tr><td><b>R</b></td><td>Reject / keep the photo (Organise)</td></tr>
+  <tr><td><b>R</b></td><td>Reject / keep the photo</td></tr>
   <tr><td><b>N</b></td><td>Name the photo (Organise)</td></tr>
   <tr><td><b>B</b></td><td>Best shot / not</td></tr>
   <tr><td><b>L</b></td><td>Where it was taken, on a map (or Set Location&hellip;)</td></tr>

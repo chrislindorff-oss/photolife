@@ -7,6 +7,7 @@ qt_add_library(photolife_core STATIC
     app/Logging.h           app/Logging.cpp
     app/StorageStats.h      app/StorageStats.cpp
     catalogue/BestShotStore.h catalogue/BestShotStore.cpp
+    catalogue/RejectStore.h catalogue/RejectStore.cpp
     catalogue/SeenStore.h catalogue/SeenStore.cpp
     catalogue/DuplicateFinder.h catalogue/DuplicateFinder.cpp
     catalogue/CameraInfoStore.h catalogue/CameraInfoStore.cpp
@@ -208,6 +209,7 @@ qt_add_library(photolife_core STATIC
     ui/NavRail.h ui/NavRail.cpp
     ui/OrganiseInspector.h ui/OrganiseInspector.cpp
     ui/OrganiseConfirmDialog.h ui/OrganiseConfirmDialog.cpp
+    ui/RejectPhotosDialog.h ui/RejectPhotosDialog.cpp
     ui/PhotoPanel.h ui/PhotoPanel.cpp
     ui/KeysDialog.h ui/KeysDialog.cpp
     ui/CapturePanel.h ui/CapturePanel.cpp
@@ -384,6 +386,7 @@ qt_add_resources(photolife_core "photolife_migrations"
         "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/027_unsorted_folders.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/028_match_state.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/029_project_place.sql"
+        "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/030_rejected_capture.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/001_initial.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/002_taxonomy.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/003_matching.sql"
@@ -413,6 +416,7 @@ qt_add_resources(photolife_core "photolife_migrations"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/027_unsorted_folders.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/028_match_state.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/029_project_place.sql"
+        "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/030_rejected_capture.sql"
 )
 
 qt_add_resources(photolife_core "photolife_help"

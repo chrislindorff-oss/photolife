@@ -453,6 +453,27 @@ void Settings::setWatchedRoots(const QStringList &roots)
     m_settings.setValue(profileKey(QStringLiteral("watchedRoots"), QLatin1String(kWatchedRoots)), roots);
 }
 
+bool Settings::rejectAsk() const
+{
+    return m_settings.value(profileKey(QStringLiteral("rejectAsk"), QStringLiteral("library/rejectAsk")), true).toBool();
+}
+
+void Settings::setRejectAsk(bool on)
+{
+    m_settings.setValue(profileKey(QStringLiteral("rejectAsk"), QStringLiteral("library/rejectAsk")), on);
+}
+
+bool Settings::rejectRename() const
+{
+    return m_settings.value(profileKey(QStringLiteral("rejectRename"), QStringLiteral("library/rejectRename")), false)
+        .toBool();
+}
+
+void Settings::setRejectRename(bool on)
+{
+    m_settings.setValue(profileKey(QStringLiteral("rejectRename"), QStringLiteral("library/rejectRename")), on);
+}
+
 int Settings::startupTree() const
 {
     return m_settings.value(profileKey(QStringLiteral("startupTree"), QStringLiteral("library/startupTree")), 0)

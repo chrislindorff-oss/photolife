@@ -1,5 +1,7 @@
 #include "model/CaptureListModel.h"
 
+#include "catalogue/RejectStore.h"
+
 #include "scan/CatalogueMaintenance.h"
 
 #include <algorithm>
@@ -149,6 +151,7 @@ QHash<int, QByteArray> CaptureListModel::roleNames() const
         {MatchedTaxonInatIdRole, "matchedTaxonInatId"},
         {PreviewIsRawRole, "previewIsRaw"},
         {FileMissingRole, "fileMissing"},
+        {RejectedRole, "rejected"},
     };
 }
 
@@ -254,6 +257,8 @@ QVariant CaptureListModel::data(const QModelIndex &index, int role) const
         return row.previewHash;
     case FileMissingRole:
         return fileMissing(row);
+    case RejectedRole:
+        return row.isRejected;
     case PlaceholderShownRole:
         return row.previewPath.isEmpty() || m_thumbs.thumbnail(row.previewHash, row.previewPath, kThumbPx).isNull();
     default:
@@ -708,8 +713,12 @@ QList<CaptureListModel::Row> CaptureListModel::fetchRows(QSqlDatabase db,
             for (const auto &mc : maint.capturesWithMissingFiles(params.onlineOnly))
                 missing << mc.captureId;
         }
-        if (const QString todo = todoClause(params.todo, missing); !todo.isEmpty())
+        if (const QString todo = todoClause(params.todo & ~TodoRejected, missing); !todo.isEmpty())
             clauses << todo;
+        // Rejects only with the Rejected filter, and then only them.
+        const bool rejects = params.todo & TodoRejected;
+        clauses << (rejects ? catalogue::RejectStore::rejectedClause(QStringLiteral("id"))
+                            : catalogue::RejectStore::notRejectedClause(QStringLiteral("id")));
         if (params.area)
             clauses << geo::boxClause(*params.area, QStringLiteral("latitude"), QStringLiteral("longitude"));
 
@@ -819,6 +828,7 @@ QList<CaptureListModel::Row> CaptureListModel::fetchRows(QSqlDatabase db,
             row.previewIsRaw = q.value(16).toString() == QLatin1String("raw");
             row.matchedCommonName = q.value(17).toString();
             row.runExtra = q.value(18).toInt();
+            row.isRejected = rejects;
 
             rows.append(std::move(row));
         }

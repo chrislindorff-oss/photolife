@@ -1201,7 +1201,7 @@ QList<KeyHint> ImageViewer::keys()
         {QStringLiteral("A"), tr("Actual pixels at the pointer, or back to fit.")},
         {QStringLiteral("+ or −"), tr("Zoom in or out (the wheel too).")},
         {tr("0 or F"), tr("Fit the photo to the window.")},
-        {QStringLiteral("R"), tr("Reject it, or keep it again (in Organise).")},
+        {QStringLiteral("R"), tr("Reject it, or keep it again.")},
         {QStringLiteral("N"), tr("Name it (in Organise).")},
         {QStringLiteral("I"), tr("Identify it with iNaturalist.")},
         {QStringLiteral("B"), tr("A best shot, or not (a photo with a species).")},

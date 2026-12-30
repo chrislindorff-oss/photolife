@@ -103,6 +103,15 @@ void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     }
     const int imageBottom = imageRect.bottom();
 
+    // Rejected in the library (shown only by the Rejected filter): dimmed,
+    // and badged REJECT below.
+    const bool rejected = index.data(model::CaptureListModel::RejectedRole).toBool();
+    if (rejected) {
+        QColor veil = option.palette.color(QPalette::Base);
+        veil.setAlphaF(0.55);
+        painter->fillRect(imageRect, veil);
+    }
+
     // A photo whose file is gone: a quiet "file not found" where the picture
     // would be, so the grey square says what it is. (One with its thumbnail
     // still kept shows that, with the badge.)
@@ -172,6 +181,8 @@ void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         badges << QStringLiteral("GEO");
     if (isOnlineOnly(index.data(model::CaptureListModel::PreviewPathRole).toString()))
         badges << QStringLiteral("ONLINE");
+    if (rejected)
+        badges << QStringLiteral("REJECT");
     if (missing)
         badges << QStringLiteral("MISSING");
     // In an Unsorted folder, standing for a run of shots.
@@ -201,7 +212,8 @@ void CaptureDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         painter->setFont(font);
         for (int i = 0; i < badges.size(); ++i) {
             const QRect pillRect(x, y, widths.at(i), pillH);
-            const bool alarm = missing && badges.at(i) == QLatin1String("MISSING");
+            const bool alarm = (missing && badges.at(i) == QLatin1String("MISSING"))
+                               || (rejected && badges.at(i) == QLatin1String("REJECT"));
             painter->setPen(Qt::NoPen);
             painter->setBrush(alarm ? theme.danger : theme.badgeBackground);
             painter->drawRoundedRect(pillRect, pillH / 2.0, pillH / 2.0);

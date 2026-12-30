@@ -235,6 +235,7 @@ KeySection CaptureGridPage::keySection(bool advanced)
         {tr("V or Space"), tr("Full size (a double-click too).")},
         {QStringLiteral("B"), tr("Star the selected photos as best shots, or take the star off.")},
         {QStringLiteral("L"), tr("Set their location on a map.")},
+        {QStringLiteral("R"), tr("Reject the selected photos (hidden, nothing deleted), or keep rejects again.")},
     };
     if (advanced)
         keys.append({QStringLiteral("M"), tr("Match them with your iNaturalist observation.")});
@@ -260,6 +261,9 @@ bool CaptureGridPage::gridKey(QKeyEvent *event)
         return true;
     case Qt::Key_L:
         emit actionRequested(CapturePanel::Action::SetLocation);
+        return true;
+    case Qt::Key_R:
+        emit actionRequested(CapturePanel::Action::Reject);
         return true;
     case Qt::Key_M:
         if (!m_advanced)

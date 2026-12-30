@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 
+#include "catalogue/RejectStore.h"
 #include "db/Database.h"
 #include "model/CaptureListModel.h"
 #include "taxonomy/TaxonomyStore.h"
@@ -51,6 +52,7 @@ private slots:
     void changingTheSortKeepsTheSelection();
     void fileMissingWhenNoneOfItsFilesIsThere();
     void todoMissingShowsPhotosWhoseFilesAreGone();
+    void rejectsShowOnlyWithTheRejectedFilter();
 
 private:
     std::unique_ptr<QTemporaryDir> m_dbDir;
@@ -810,6 +812,46 @@ void TestCaptureListModel::todoMissingShowsPhotosWhoseFilesAreGone()
     QCOMPARE(model.rowCount(), 0);
     QVERIFY(CaptureListModel::todoClause(CaptureListModel::TodoMissing).contains(QStringLiteral("1 = 0")));
     QVERIFY(CaptureListModel::todoClause(CaptureListModel::TodoMissing, {3, 7}).contains(QStringLiteral("id IN (3,7)")));
+}
+
+// Rejected in the library: in no grid, until the Rejected filter -- then
+// only they, marked, and the other to-do kinds narrow them down.
+void TestCaptureListModel::rejectsShowOnlyWithTheRejectedFilter()
+{
+    CaptureListModel model(*m_db, *m_thumbs, this);
+    model.reload();
+    const QStringList all = names(model);
+    QCOMPARE(all, (QStringList{QStringLiteral("Caladenia carnea"), QStringLiteral("Corvus mellori")}));
+    int crow = 0;
+    for (int r = 0; r < model.rowCount(); ++r)
+        if (model.index(r, 0).data(CaptureListModel::MatchedNameRole).toString() == QLatin1String("Corvus mellori"))
+            crow = model.index(r, 0).data(CaptureListModel::IdRole).toInt();
+    QVERIFY(crow > 0);
+    QVERIFY(!model.index(0, 0).data(CaptureListModel::RejectedRole).toBool());
+    QCOMPARE(catalogue::RejectStore(m_db->connectionName()).reject({crow}, false).changed, 1);
+
+    model.reload();
+    QCOMPARE(names(model), QStringList{QStringLiteral("Caladenia carnea")});
+    QSignalSpy spy(&model, &QAbstractItemModel::modelReset);
+    auto apply = [&](int flags) {
+        spy.clear();
+        model.setTodoFilter(flags);
+        return spy.wait(2000);
+    };
+    QVERIFY(apply(CaptureListModel::TodoRejected));
+    QCOMPARE(names(model), QStringList{QStringLiteral("Corvus mellori")});
+    QVERIFY(model.index(0, 0).data(CaptureListModel::RejectedRole).toBool());
+    // The crow has no location; the orchid (not a reject) does or doesn't -- it isn't shown either way.
+    QVERIFY(apply(CaptureListModel::TodoRejected | CaptureListModel::TodoNoLocation));
+    QCOMPARE(names(model), QStringList{QStringLiteral("Corvus mellori")});
+    QVERIFY(apply(CaptureListModel::TodoRejected | CaptureListModel::TodoToUpload));
+    QCOMPARE(model.rowCount(), 0);
+    QVERIFY(apply(CaptureListModel::TodoNone));
+    QCOMPARE(names(model), QStringList{QStringLiteral("Caladenia carnea")});
+
+    QCOMPARE(catalogue::RejectStore(m_db->connectionName()).keep({crow}).changed, 1);
+    model.reload();
+    QCOMPARE(names(model), all);
 }
 
 QTEST_MAIN(TestCaptureListModel)

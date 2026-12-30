@@ -1,5 +1,7 @@
 #include "coverage/LifeList.h"
 
+#include "catalogue/RejectStore.h"
+
 #include "scan/UnsortedFolders.h"
 
 #include "taxonomy/TaxonomyStore.h"
@@ -186,7 +188,8 @@ QList<LifeListEntry> loadLifeList(const QString &connectionName, int projectId, 
         QSqlQuery q(db);
         q.setForwardOnly(true);
         QVariantList binds{projectId};
-        const QString where = photoFilterClause(filter, binds, {}, today);
+        const QString where = photoFilterClause(filter, binds, {}, today)
+            + QStringLiteral(" AND ") + catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id"));
         q.prepare(QStringLiteral(
                       "SELECT t.inat_id, m.capture_id, c.captured_on "
                       "FROM capture_match m JOIN capture c ON c.id = m.capture_id "
@@ -260,7 +263,8 @@ QList<int> speciesByMonth(const QString &connectionName, int projectId, const Ph
     QSqlQuery q(QSqlDatabase::database(connectionName, false));
     q.setForwardOnly(true);
     QVariantList binds{projectId};
-    const QString where = photoFilterClause(filter, binds);
+    const QString where = photoFilterClause(filter, binds)
+        + QStringLiteral(" AND ") + catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id"));
     // A subspecies counts for its species: its parent, when that's a species.
     q.prepare(QStringLiteral(
                   "SELECT DISTINCT CASE WHEN t.rank = 'species' THEN t.inat_id ELSE COALESCE(p.inat_id, t.inat_id) END, "

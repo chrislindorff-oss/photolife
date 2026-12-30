@@ -40,6 +40,10 @@ TodoFilterBar::TodoFilterBar(bool withNotInTree, QWidget *parent)
                               tr("Their files aren't where PhotoLife has them: moved, renamed or deleted outside "
                                  "PhotoLife. Library \u2192 Missing Photos\u2026 looks for them, or removes them."),
                               CaptureListModel::TodoMissing));
+    layout->addWidget(addChip(tr("Rejected"),
+                              tr("Photos you rejected (R): hidden everywhere else. Select them and press R, or "
+                                 "Keep, to bring them back. Nothing was deleted."),
+                              CaptureListModel::TodoRejected));
     m_clear = new QToolButton(this);
     m_clear->setText(tr("Clear"));
     m_clear->setAutoRaise(true);

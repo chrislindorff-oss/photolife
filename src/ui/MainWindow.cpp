@@ -9,6 +9,7 @@
 #include "app/Application.h"
 #include "app/StorageStats.h"
 #include "catalogue/BestShotStore.h"
+#include "catalogue/RejectStore.h"
 #include "catalogue/PhotoOfTheDay.h"
 #include "catalogue/UntreedMatchStore.h"
 #include "db/Database.h"
@@ -103,6 +104,7 @@
 #include "ui/TreeFilterBar.h"
 #include "ui/TreePanelHeader.h"
 #include "ui/OrganiseView.h"
+#include "ui/RejectPhotosDialog.h"
 #include "ui/TaxonColumnView.h"
 #include "ui/LibraryFoldersDialog.h"
 #include "ui/CataloguesPage.h"
@@ -3489,6 +3491,8 @@ void MainWindow::openViewer(QAbstractItemModel *model, const QModelIndex &clicke
         item.canBestShot =
             !idx.data(model::CaptureListModel::MatchedNameRole).toString().isEmpty();
         item.bestShot = idx.data(model::CaptureListModel::IsBestShotRole).toBool();
+        item.canReject = item.captureId > 0;   // R: rejected in the library
+        item.rejected = idx.data(model::CaptureListModel::RejectedRole).toBool();
         item.hasGps = idx.data(model::CaptureListModel::HasGpsRole).toBool();
         item.latitude = idx.data(model::CaptureListModel::LatitudeRole).toDouble();
         item.longitude = idx.data(model::CaptureListModel::LongitudeRole).toDouble();
@@ -3537,6 +3541,20 @@ void MainWindow::showInViewer(const QVector<ImageViewer::Item> &items, int start
                                                  : tr("Removed from your best shots."),
                                              4000);
                 });
+        connect(m_viewer, &ImageViewer::rejectToggleRequested, this, [this](int index, bool reject) {
+            ImageViewer::Item item = m_viewer->item(index);
+            if (item.captureId <= 0 || !rejectPhotos({int(item.captureId)}, !reject, m_viewer))
+                return;
+            item.rejected = reject;
+            // Renamed: its file's new name.
+            QSqlQuery q(QSqlDatabase::database(m_app.database().connectionName(), false));
+            q.prepare(QStringLiteral("SELECT path FROM rendition WHERE capture_id = ? ORDER BY (kind = 'raw'), id "
+                                     "LIMIT 1"));
+            q.addBindValue(item.captureId);
+            if (q.exec() && q.next())
+                item.path = q.value(0).toString();
+            m_viewer->updateItem(index, item);
+        });
         // I in the viewer: a suggestion picked becomes the photo's match.
         m_viewer->setIdentifyPanel(new IdentifyPanel(m_app));
         connect(m_viewer, &ImageViewer::taxonChosen, this, [this](int index, const taxonomy::Taxon &taxon) {
@@ -4710,6 +4728,9 @@ void MainWindow::gridAction(QListView *grid, QAbstractItemModel *model, int acti
         if (const QString path = current.data(model::CaptureListModel::PreviewPathRole).toString(); !path.isEmpty())
             revealInFileManager(path);
         break;
+    case Action::Reject:
+        rejectSelection(grid);
+        break;
     case Action::LookForIt:
     case Action::RemoveMissing: {
         // The selected photos whose files are gone (the panel counts the same).
@@ -4798,6 +4819,15 @@ QListView *MainWindow::makeCaptureGrid(QAbstractItemModel *model)
         removeBest->setEnabled(nBest > 0);
         connect(removeBest, &QAction::triggered, this,
                 [this, grid] { setBestShotForSelection(grid, false); });
+        int nRejected = 0;
+        for (const QModelIndex &s : sel)
+            nRejected += s.data(model::CaptureListModel::RejectedRole).toBool() ? 1 : 0;
+        QAction *reject = menu.addAction(nRejected == sel.size() && nRejected > 0 ? tr("Keep (Bring Back)")
+                                                                                  : tr("Reject…"));
+        reject->setShortcut(QKeySequence(Qt::Key_R));
+        reject->setToolTip(tr("Hide them everywhere photos are shown; nothing is deleted. The Rejected filter "
+                              "shows them again."));
+        connect(reject, &QAction::triggered, this, [this, grid] { rejectSelection(grid); });
 
         menu.addSeparator();
         // The species and/or coordinates of one of the user's own iNat
@@ -4987,6 +5017,95 @@ void MainWindow::setBestShotForSelection(QListView *grid, bool nominate)
         statusBar()->showMessage(
             tr("Removed %n photo(s) from your best shots.", nullptr, int(ids.size())), 6000);
     }
+}
+
+void MainWindow::rejectSelection(QListView *grid)
+{
+    QList<int> ids;
+    int rejected = 0;
+    QModelIndexList on = grid->selectionModel()->selectedIndexes();
+    if (on.isEmpty() && grid->currentIndex().isValid())
+        on << grid->currentIndex();
+    for (const QModelIndex &idx : std::as_const(on)) {
+        const int id = idx.data(model::CaptureListModel::IdRole).toInt();
+        if (id <= 0 || ids.contains(id))
+            continue;
+        ids << id;
+        rejected += idx.data(model::CaptureListModel::RejectedRole).toBool() ? 1 : 0;
+    }
+    if (!ids.isEmpty())
+        rejectPhotos(ids, rejected == ids.size());
+}
+
+bool MainWindow::rejectPhotos(const QList<int> &ids, bool keep, QWidget *dialogParent)
+{
+    if (ids.isEmpty() || !ensureCanEdit())
+        return false;
+    bool rename = m_app.settings().rejectRename();
+    if (!keep && m_app.settings().rejectAsk()) {
+        RejectPhotosDialog::Input in;
+        in.photos = int(ids.size());
+        QStringList marks;
+        for (int id : ids)
+            marks << QString::number(id);
+        const QString idList = marks.join(QLatin1Char(','));
+        QSqlQuery q(QSqlDatabase::database(m_app.database().connectionName(), false));
+        if (q.exec(QStringLiteral("SELECT path FROM rendition WHERE capture_id = %1 ORDER BY (kind = 'raw') DESC, id "
+                                  "LIMIT 1")
+                       .arg(ids.first()))
+            && q.next())
+            in.exampleFile = QFileInfo(q.value(0).toString()).fileName();
+        if (q.exec(QStringLiteral("SELECT COUNT(*) FROM capture c WHERE c.id IN (%1) AND (c.inat_observation_id IS NOT "
+                                  "NULL OR EXISTS (SELECT 1 FROM capture_inat_status s WHERE s.capture_id = c.id AND "
+                                  "s.status = 'on_inat'))")
+                       .arg(idList))
+            && q.next())
+            in.onInat = q.value(0).toInt();
+        if (q.exec(QStringLiteral("SELECT COUNT(*) FROM best_shot WHERE capture_id IN (%1)").arg(idList)) && q.next())
+            in.bestShots = q.value(0).toInt();
+        RejectPhotosDialog dialog(in, m_app.settings(), dialogParent ? dialogParent : this);
+        if (dialog.exec() != QDialog::Accepted)
+            return false;
+        rename = dialog.renameFiles();
+    }
+    return applyReject(ids, keep, rename);
+}
+
+bool MainWindow::applyReject(const QList<int> &ids, bool keep, bool rename)
+{
+    catalogue::RejectStore store(m_app.database().connectionName());
+    const catalogue::RejectStore::Outcome out = keep ? store.keep(ids) : store.reject(ids, rename);
+    if (out.changed == 0) {
+        if (!store.error().isEmpty())
+            m_app.notices().post({tr("Couldn't change the rejects: %1").arg(store.error()), QStringLiteral("error")});
+        return false;
+    }
+
+    reloadAfterLibraryChange();
+    updateUnmatchedHint();
+
+    Notice n;
+    n.key = QStringLiteral("reject");
+    if (keep)
+        n.text = out.renamed > 0 ? tr("Brought back %n photo(s), with their old file names.", nullptr, out.changed)
+                                 : tr("Brought back %n photo(s).", nullptr, out.changed);
+    else
+        n.text = out.renamed > 0
+                     ? tr("Rejected %n photo(s) and renamed their files “REJECT - …”. The Rejected "
+                          "filter shows them.",
+                          nullptr, out.changed)
+                     : tr("Rejected %n photo(s): hidden, nothing deleted. The Rejected filter shows them.", nullptr,
+                          out.changed);
+    if (!out.failures.isEmpty()) {
+        n.tone = QStringLiteral("warn");
+        n.text += QLatin1Char(' ') + tr("%n couldn't be renamed.", nullptr, int(out.failures.size()));
+        n.detailsTitle = tr("Not renamed");
+        n.details = out.failures;
+    }
+    const bool renamed = out.renamed > 0;
+    n.actions << NoticeAction{tr("Undo"), [this, ids, keep, renamed] { applyReject(ids, !keep, renamed); }};
+    m_app.notices().post(n);
+    return true;
 }
 
 void MainWindow::removeSelectedCaptures(QListView *grid)
@@ -6219,6 +6338,7 @@ void MainWindow::fetchPhotoLocalities()
 void MainWindow::buildCentralWidget()
 {
     m_grid = makeCaptureGrid(m_model);
+    m_grid->setObjectName(QStringLiteral("libraryGrid"));
     m_grid->setItemDelegate(new CaptureDelegate(m_grid));
     connect(m_grid, &QAbstractItemView::doubleClicked, this,
             [this](const QModelIndex &i) { openViewer(m_model, i); });
@@ -6282,6 +6402,7 @@ void MainWindow::buildCentralWidget()
 
     // All Library Photos: the To do chips above the grid.
     m_libraryTodo = new TodoFilterBar(true, this);
+    m_libraryTodo->setObjectName(QStringLiteral("libraryTodo"));
     connect(m_libraryTodo, &TodoFilterBar::flagsChanged, this, [this](int flags) {
         m_model->setTodoFilter(flags);
     });
@@ -6575,8 +6696,10 @@ QList<qint64> MainWindow::neverMatchedCaptures() const
         return ids;
     QSqlQuery q(QSqlDatabase::database(m_app.database().connectionName(), false));
     q.setForwardOnly(true);
+    // Not rejects: hidden, so not "new photos" to match either.
     if (q.exec(QStringLiteral("SELECT c.id FROM capture c "
-                              "WHERE NOT EXISTS (SELECT 1 FROM capture_match m WHERE m.capture_id = c.id)")))
+                              "WHERE NOT EXISTS (SELECT 1 FROM capture_match m WHERE m.capture_id = c.id) AND ")
+               + catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id"))))
         while (q.next())
             ids << q.value(0).toLongLong();
     return ids;

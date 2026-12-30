@@ -422,6 +422,23 @@ QWidget *SettingsDialog::buildOrganisePage()
                                          organise));
     organiseForm->addRow(QString(), m_renameOnOrganise);
     organiseForm->addRow(QString(), m_showPlaces);
+    // R in the library's photo grids.
+    m_rejectMode = new QComboBox(organise);
+    m_rejectMode->setObjectName(QStringLiteral("rejectMode"));
+    m_rejectMode->addItem(tr("Ask each time"));
+    m_rejectMode->addItem(tr("Just hide them"));
+    m_rejectMode->addItem(tr("Hide them and rename the files “REJECT - …”"));
+    m_rejectMode->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_rejectMode->setToolTip(tr("R rejects the selected photos in the photo grids: hidden everywhere, nothing "
+                                "deleted. The Rejected filter shows them, and R there brings them back."));
+    connect(m_rejectMode, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (m_syncing)
+            return;
+        m_settings.setRejectAsk(index == 0);
+        if (index > 0)
+            m_settings.setRejectRename(index == 2);
+    });
+    organiseForm->addRow(tr("Rejecting library photos:"), m_rejectMode);
 
     // Location and maps.
     auto *location = new QGroupBox(tr("Location and maps"), page);
@@ -539,6 +556,7 @@ void SettingsDialog::syncOrganise()
     m_gpxFolder->setText(QDir::toNativeSeparators(m_settings.gpxTracksFolder()));
     m_renameOnOrganise->setChecked(m_settings.organiseRenameOnOrganise());
     m_showPlaces->setChecked(m_settings.organiseShowPlaces());
+    m_rejectMode->setCurrentIndex(m_settings.rejectAsk() ? 0 : m_settings.rejectRename() ? 2 : 1);
     const RawMode raw = geo::GeotagWriter::rawMode(m_settings.geotagWriteIntoRaw(), m_settings.geotagRawSidecar());
     if (QAbstractButton *b = m_rawMode->button(int(raw)))
         b->setChecked(true);

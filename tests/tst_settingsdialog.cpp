@@ -143,6 +143,20 @@ private slots:
         settings.setLibraryRenamePattern(mine);
         dialog.sync(false);
         QCOMPARE(dialog.findChild<QLabel *>(QStringLiteral("settingsRenamePattern"))->text(), mine.describe());
+
+        // Rejecting in the library: ask, just hide, or hide and rename.
+        auto *reject = dialog.findChild<QComboBox *>(QStringLiteral("rejectMode"));
+        QCOMPARE(reject->currentIndex(), 0);
+        reject->setCurrentIndex(2);
+        QVERIFY(!Settings().rejectAsk() && Settings().rejectRename());
+        reject->setCurrentIndex(1);
+        QVERIFY(!Settings().rejectAsk() && !Settings().rejectRename());
+        reject->setCurrentIndex(0);
+        QVERIFY(Settings().rejectAsk());
+        settings.setRejectAsk(false);
+        settings.setRejectRename(true);
+        dialog.sync(false);
+        QCOMPARE(reject->currentIndex(), 2);
     }
 
     void generalPage()

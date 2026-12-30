@@ -1,5 +1,6 @@
 #include "collection/ExportEngine.h"
 
+#include "catalogue/RejectStore.h"
 #include "collection/CollectionManifest.h"
 #include "collection/ThumbnailWriter.h"
 
@@ -311,10 +312,12 @@ QList<RenditionRow> fetchRenditions(const QString &connectionName, int projectId
         "   AND g.lon_round = ROUND(CAST(c.longitude AS NUMERIC), 3) "
         "WHERE m.status IN (%1) "
         "  AND m.taxon_id IN (SELECT taxon_id FROM project_taxon WHERE project_id = ?)%3 "
+        "  AND %4 "
         // A stable order, so sequence numbers and " (2)" suffixes come out
         // the same on every run.
         "ORDER BY t.inat_id, (c.captured_on IS NULL), c.captured_on, c.id, r.id")
-                  .arg(placeholders.join(QLatin1Char(',')), renditionJoin, rawFilter));
+                  .arg(placeholders.join(QLatin1Char(',')), renditionJoin, rawFilter,
+                       catalogue::RejectStore::notRejectedClause(QStringLiteral("c.id"))));
     for (const QString &s : statuses)
         q.addBindValue(s);
     q.addBindValue(projectId);
