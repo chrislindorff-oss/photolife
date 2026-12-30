@@ -36,11 +36,30 @@ QToolButton *viewerButton(icons::Id id, const QString &text, const QString &tool
     return b;
 }
 
+void makeViewerWindow(QWidget *viewer)
+{
+    viewer->setWindowFlags((viewer->windowFlags() & ~Qt::WindowType_Mask) | Qt::Window | Qt::WindowTitleHint
+                           | Qt::WindowSystemMenuHint | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+}
+
 void toggleViewerFullScreen(QWidget *window, QRect &windowed)
 {
     if (!window->isFullScreen()) {
         windowed = window->geometry();
         window->showFullScreen();
+        // Qt counts it full screen at once; the window manager may not have
+        // done it (geometry comes back from it). If it hasn't, show the
+        // window again already full screen.
+        const QPointer<QWidget> w(window);
+        QTimer::singleShot(500, window, [w] {
+            if (!w || !w->isVisible() || !w->isFullScreen() || !w->screen())
+                return;
+            const QRect screen = w->screen()->geometry();
+            if (w->geometry().width() >= screen.width() && w->geometry().height() >= screen.height())
+                return;   // it's done
+            w->hide();
+            w->showFullScreen();
+        });
         return;
     }
     window->showNormal();

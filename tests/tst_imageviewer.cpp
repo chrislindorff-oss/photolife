@@ -256,8 +256,25 @@ private slots:
         QTRY_VERIFY(viewer.isFullScreen());
         QTest::keyClick(&viewer, Qt::Key_F11);
         QTRY_VERIFY(!viewer.isFullScreen());
+        // F11 from a window: full screen, and it stays (the check after half a
+        // second finds it done).
+        QTest::keyClick(&viewer, Qt::Key_F11);
+        QTRY_VERIFY(viewer.isFullScreen());
+        QTest::qWait(700);
+        QVERIFY(viewer.isFullScreen());
+        QVERIFY(viewer.isVisible());
         viewer.close();
         ImageViewer::setShared(nullptr, nullptr);
+    }
+
+    // An ordinary window to the window manager, not a dialog: mutter-family
+    // ones (Cinnamon's) won't take a dialog that's on screen to full screen.
+    void isAnOrdinaryWindow()
+    {
+        ImageViewer viewer;
+        QCOMPARE(viewer.windowType(), Qt::Window);
+        QVERIFY(viewer.windowFlags() & Qt::WindowMaximizeButtonHint);
+        QVERIFY(viewer.windowFlags() & Qt::WindowCloseButtonHint);
     }
 
     // Organise's viewer: R rejects the photo on view and moves on; on a

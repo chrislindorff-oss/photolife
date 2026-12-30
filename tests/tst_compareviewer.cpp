@@ -89,6 +89,15 @@ private slots:
         QVERIFY(viewer.captionText(1).contains(QStringLiteral("sharpest of the burst")));
     }
 
+    // An ordinary window, so the window manager lets F11 take it full screen.
+    void isAnOrdinaryWindow()
+    {
+        QTemporaryDir dir;
+        CompareViewer viewer(items(dir), {0, 1});
+        viewer.setAttribute(Qt::WA_DeleteOnClose, false);
+        QCOMPARE(viewer.windowType(), Qt::Window);
+    }
+
     // The zoom shows in the top bar.
     void zoomText()
     {

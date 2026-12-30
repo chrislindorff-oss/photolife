@@ -169,6 +169,7 @@ CompareViewer::CompareViewer(const QVector<ImageViewer::Item> &items, const QLis
     : QDialog(parent), m_indexes(indexes), m_items(items)
 {
     setObjectName(QStringLiteral("compareViewer"));   // views.qss
+    makeViewerWindow(this);   // a dialog can't go full screen on some window managers
     setWindowTitle(tr("Compare %1 Photos").arg(items.size()));
     setAttribute(Qt::WA_DeleteOnClose);
     connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] {

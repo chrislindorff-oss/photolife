@@ -186,6 +186,7 @@ ImageViewer::ImageViewer(QWidget *parent)
     : QDialog(parent)
 {
     setObjectName(QStringLiteral("imageViewer"));   // views.qss
+    makeViewerWindow(this);   // a dialog can't go full screen on some window managers
     setWindowTitle(tr("Photo"));
     setModal(false);
 
@@ -517,6 +518,8 @@ void ImageViewer::showEvent(QShowEvent *event)
     if (m_restored || !g_settings)
         return;
     m_restored = true;
+    if (isFullScreen())
+        return;   // shown again full screen (toggleViewerFullScreen): not back to the saved window
     const QByteArray geometry = g_settings->viewerGeometry();
     if (!geometry.isEmpty() && restoreGeometry(geometry)) {
         // Kept on a screen that's still there.
