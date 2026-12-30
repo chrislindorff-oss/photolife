@@ -453,6 +453,29 @@ void Settings::setWatchedRoots(const QStringList &roots)
     m_settings.setValue(profileKey(QStringLiteral("watchedRoots"), QLatin1String(kWatchedRoots)), roots);
 }
 
+int Settings::startupTree() const
+{
+    return m_settings.value(profileKey(QStringLiteral("startupTree"), QStringLiteral("library/startupTree")), 0)
+        .toInt();
+}
+
+void Settings::setStartupTree(int projectId)
+{
+    m_settings.setValue(profileKey(QStringLiteral("startupTree"), QStringLiteral("library/startupTree")),
+                        qMax(0, projectId));
+}
+
+int Settings::lastTree() const
+{
+    return m_settings.value(profileKey(QStringLiteral("lastTree"), QStringLiteral("library/lastTree")), 0).toInt();
+}
+
+void Settings::setLastTree(int projectId)
+{
+    m_settings.setValue(profileKey(QStringLiteral("lastTree"), QStringLiteral("library/lastTree")),
+                        qMax(0, projectId));
+}
+
 QString Settings::databasePath() const
 {
     return profileDatabasePath(activeServerId());

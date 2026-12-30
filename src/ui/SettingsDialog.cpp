@@ -8,6 +8,7 @@
 
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -272,6 +273,24 @@ QWidget *SettingsDialog::buildTreesPage()
 {
     auto *page = new QWidget;
 
+    auto *opens = new QGroupBox(tr("When PhotoLife opens"), page);
+    m_startupTree = new QComboBox(opens);
+    m_startupTree->setObjectName(QStringLiteral("startupTree"));
+    m_startupTree->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    auto *opensRow = new QHBoxLayout;
+    opensRow->addWidget(new QLabel(tr("Show the tree:"), opens));
+    opensRow->addWidget(m_startupTree);
+    opensRow->addStretch(1);
+    auto *opensBox = new QVBoxLayout(opens);
+    opensBox->addLayout(opensRow);
+    opensBox->addWidget(note(tr("The one you last used, or always the same one. The tree menu above the "
+                                "tree still switches between them."),
+                             opens));
+    connect(m_startupTree, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (!m_syncing && index >= 0)
+            m_settings.setStartupTree(m_startupTree->itemData(index).toInt());
+    });
+
     auto *ranks = new QGroupBox(tr("Ranks shown in the tree"), page);
     auto *grid = new QGridLayout;
     grid->setHorizontalSpacing(fontMetrics().averageCharWidth() * 2);
@@ -329,8 +348,10 @@ QWidget *SettingsDialog::buildTreesPage()
 
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(opens);
     layout->addWidget(ranks);
     layout->addStretch(1);
+    syncStartupTree();
     return page;
 }
 
@@ -577,6 +598,31 @@ void SettingsDialog::sync(bool advancedFeatures)
     m_syncing = false;
     syncRanks();
     syncOrganise();
+    syncStartupTree();
+}
+
+void SettingsDialog::setTrees(const QList<std::pair<int, QString>> &trees)
+{
+    m_trees = trees;
+    m_treesKnown = true;
+    syncStartupTree();
+}
+
+void SettingsDialog::syncStartupTree()
+{
+    m_syncing = true;
+    m_startupTree->clear();
+    m_startupTree->addItem(tr("The one last used"), 0);
+    for (const auto &[id, name] : std::as_const(m_trees))
+        m_startupTree->addItem(name, id);
+    const int at = m_startupTree->findData(m_settings.startupTree());
+    // A tree since deleted: back to the one last used (so a new tree that
+    // gets its id doesn't become the start-up one).
+    if (at < 0 && m_treesKnown && m_settings.startupTree() != 0)
+        m_settings.setStartupTree(0);
+    m_startupTree->setCurrentIndex(at >= 0 ? at : 0);
+    m_startupTree->setEnabled(!m_trees.isEmpty());
+    m_syncing = false;
 }
 
 void SettingsDialog::syncRanks()

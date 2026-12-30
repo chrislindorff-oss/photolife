@@ -9,8 +9,12 @@
 #include "net/HttpClient.h"
 #include "net/UpdateChecker.h"
 #include "ui/MainWindow.h"
+#include "taxonomy/TaxonomyStore.h"
 
 #include <QAction>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QComboBox>
 #include <QApplication>
 #include <QMenu>
 #include <QMenuBar>
@@ -54,6 +58,41 @@ private slots:
     }
 
     void cleanupTestCase() { m_app.reset(); }
+
+    // The tree it opens with: the one chosen in Settings, else the one last
+    // used, else the first; choosing one makes it the one last used.
+    void opensWithTheStartupTree()
+    {
+        taxonomy::TaxonomyStore store(m_app->database().connectionName());
+        const int birds = store.ensureProject(QStringLiteral("Birds"), 3, std::nullopt, QStringLiteral("inat"));
+        const int orchids = store.ensureProject(QStringLiteral("Orchids"), 4, std::nullopt, QStringLiteral("inat"));
+        const int wattles = store.ensureProject(QStringLiteral("Wattles"), 5, std::nullopt, QStringLiteral("inat"));
+        QVERIFY(birds > 0 && orchids > 0 && wattles > 0);
+        auto opened = [this] {
+            MainWindow window(*m_app);
+            auto *combo = window.findChild<QComboBox *>(QStringLiteral("referenceTreeSelector"));
+            return combo ? combo->currentData().toInt() : -1;
+        };
+        m_app->settings().setStartupTree(0);
+        m_app->settings().setLastTree(0);
+        QCOMPARE(opened(), birds);   // nothing chosen or used: the first
+        m_app->settings().setLastTree(wattles);
+        QCOMPARE(opened(), wattles);
+        m_app->settings().setStartupTree(orchids);
+        QCOMPARE(opened(), orchids);
+        QCOMPARE(m_app->settings().lastTree(), wattles);   // opening isn't choosing
+        m_app->settings().setStartupTree(9999);            // gone: the one last used
+        QCOMPARE(opened(), wattles);
+        {
+            MainWindow window(*m_app);
+            auto *combo = window.findChild<QComboBox *>(QStringLiteral("referenceTreeSelector"));
+            combo->setCurrentIndex(combo->findData(birds));
+            QCOMPARE(m_app->settings().lastTree(), birds);
+        }
+        m_app->settings().setStartupTree(0);
+        QSqlQuery(QSqlDatabase::database(m_app->database().connectionName(), false))
+            .exec(QStringLiteral("DELETE FROM project"));   // as the other tests expect
+    }
 
     void greyedWithTheReason()
     {

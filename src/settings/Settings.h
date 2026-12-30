@@ -84,6 +84,14 @@ public:
     QStringList watchedRoots() const;
     void setWatchedRoots(const QStringList &roots);
 
+    // The reference tree PhotoLife opens with (the active profile's, as its
+    // trees are its own): a tree's id, or 0 for the one last used.
+    int startupTree() const;
+    void setStartupTree(int projectId);
+    // The tree last chosen (0: none yet).
+    int lastTree() const;
+    void setLastTree(int projectId);
+
     // Absolute path of the active catalogue file. The Local one defaults to
     // <AppDataLocation>/catalogue.db (override with setDatabasePath(), which
     // only ever moves the Local one); a server's is

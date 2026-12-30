@@ -11,6 +11,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDir>
 #include <QLabel>
 #include <QLineEdit>
@@ -178,6 +179,34 @@ private slots:
         QCOMPARE(features.size(), 1);
     }
 
+    // The tree PhotoLife opens with: the one last used, or a chosen one. A
+    // chosen tree since deleted shows as the one last used.
+    void startupTree()
+    {
+        Settings settings;
+        QCOMPARE(settings.startupTree(), 0);
+        settings.setStartupTree(9);
+        SettingsDialog dialog(settings, false);
+        QCOMPARE(Settings().startupTree(), 9);   // the trees not given yet: left as it is
+        settings.setStartupTree(0);
+        auto *combo = dialog.findChild<QComboBox *>(QStringLiteral("startupTree"));
+        QVERIFY(combo);
+        QVERIFY(!combo->isEnabled());   // no trees yet
+        QCOMPARE(combo->currentText(), QStringLiteral("The one last used"));
+
+        dialog.setTrees({{4, QStringLiteral("Birds of Victoria")}, {9, QStringLiteral("Orchids of Victoria")}});
+        QVERIFY(combo->isEnabled());
+        QCOMPARE(combo->count(), 3);
+        combo->setCurrentIndex(combo->findText(QStringLiteral("Orchids of Victoria")));
+        QCOMPARE(Settings().startupTree(), 9);
+
+        dialog.setTrees({{4, QStringLiteral("Birds of Victoria")}});   // the orchids deleted
+        QCOMPARE(combo->currentText(), QStringLiteral("The one last used"));
+        QCOMPARE(Settings().startupTree(), 0);   // and so it is
+        combo->setCurrentIndex(1);
+        QCOMPARE(Settings().startupTree(), 4);
+    }
+
     void defaultRanks()
     {
         Settings settings;
@@ -233,6 +262,7 @@ private slots:
             p.themeMode = mode;
             ThemeManager::instance().apply(*qApp, p);
             SettingsDialog dialog(settings, true);
+            dialog.setTrees({{4, QStringLiteral("Birds of Victoria")}, {9, QStringLiteral("Orchids of Victoria")}});
             dialog.show();
             for (int page = 0; page < 4; ++page) {
                 dialog.showPage(SettingsDialog::Page(page));

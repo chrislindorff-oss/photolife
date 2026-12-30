@@ -1815,6 +1815,8 @@ void MainWindow::buildReferenceTreeDock()
         any();
     }
     connect(m_projectCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (index >= 0)
+            m_app.settings().setLastTree(m_projectCombo->itemData(index).toInt());   // for the next start-up
         m_treeModel->setProject(index >= 0 ? m_projectCombo->itemData(index).toInt() : -1);
         m_treeView->expandToDepth(1);
         refreshCoverage();
@@ -2947,6 +2949,10 @@ void MainWindow::showSettings(int page)
         if (m_learnedNamesPage)
             m_learnedNamesPage->reload();
     }
+    QList<std::pair<int, QString>> trees;
+    for (int i = 0; i < m_projectCombo->count(); ++i)
+        trees.append({m_projectCombo->itemData(i).toInt(), m_projectCombo->itemData(i, kProjectNameRole).toString()});
+    m_settingsDialog->setTrees(trees);
     if (page >= 0)
         m_settingsDialog->showPage(SettingsDialog::Page(page));
     m_settingsDialog->show();
@@ -4322,7 +4328,13 @@ void MainWindow::reloadProjectList()
     }
 
     if (m_projectCombo->count() > 0) {
-        const int restore = m_projectCombo->findData(previous);
+        int restore = m_projectCombo->findData(previous);
+        if (previous < 0) {
+            // Opening: the tree chosen in Settings, else the one last used.
+            restore = m_projectCombo->findData(m_app.settings().startupTree());
+            if (restore < 0)
+                restore = m_projectCombo->findData(m_app.settings().lastTree());
+        }
         m_projectCombo->setCurrentIndex(restore >= 0 ? restore : 0);
     }
 
@@ -4330,6 +4342,12 @@ void MainWindow::reloadProjectList()
     for (int i = 0; i < m_projectCombo->count(); ++i)
         trees.append({m_projectCombo->itemData(i).toInt(), m_projectCombo->itemText(i)});
     m_inatView->setTrees(trees, currentProjectId());
+    if (m_settingsDialog) {
+        QList<std::pair<int, QString>> named;
+        for (int i = 0; i < m_projectCombo->count(); ++i)
+            named.append({m_projectCombo->itemData(i).toInt(), m_projectCombo->itemData(i, kProjectNameRole).toString()});
+        m_settingsDialog->setTrees(named);
+    }
 
     if (m_projectCombo->count() == 0) {
         m_treeModel->setProject(-1);

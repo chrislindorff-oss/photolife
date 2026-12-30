@@ -6,6 +6,7 @@
 
 class QButtonGroup;
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -48,6 +49,8 @@ public:
     // The controls, from the settings (and the feature mode MainWindow has).
     // Learned Names and iNaturalist are listed only in Advanced.
     void sync(bool advancedFeatures);
+    // The reference trees (id, name) to choose the start-up one from.
+    void setTrees(const QList<std::pair<int, QString>> &trees);
 
     // The ranks on the Reference Trees page: a band per main rank, the main
     // one first, then the others of its band from the top down.
@@ -74,6 +77,7 @@ private:
     void changePattern(bool forExport);
     void setHiddenRanks(const QStringList &hidden);
     void syncRanks();
+    void syncStartupTree();
 
     Settings &m_settings;
     QListWidget *m_pages = nullptr;
@@ -85,6 +89,9 @@ private:
     QCheckBox *m_photoAtStartup = nullptr;
     AppearancePage *m_appearance = nullptr;
     QHash<QString, QCheckBox *> m_rankBoxes;
+    QComboBox *m_startupTree = nullptr;
+    QList<std::pair<int, QString>> m_trees;
+    bool m_treesKnown = false;   // setTrees() has given the list
     QLineEdit *m_cardFolder = nullptr;
     QLineEdit *m_gpxFolder = nullptr;
     QCheckBox *m_renameOnOrganise = nullptr;
