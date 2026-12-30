@@ -4,6 +4,7 @@
 #include "net/PhotoCache.h"
 #include "ui/KeysDialog.h"
 #include "ui/ThemeManager.h"
+#include "util/TaxonNames.h"
 
 #include <QGridLayout>
 #include <QLabel>
@@ -126,10 +127,12 @@ void TaxonPanel::refresh()
     m_buttons.value(Action::ShowPhotos)->setEnabled(m_info.photoCount > 0);
     m_buttons.value(Action::ViewLarger)->setEnabled(!m_info.photoUrl.isEmpty());
 
-    const bool common = !m_info.commonName.isEmpty() && m_info.commonName != m_info.name;
-    const QString title = common ? m_info.commonName : m_info.name;
-    const QString subtitle = common ? QStringLiteral("<i>%1</i>").arg(m_info.name.toHtmlEscaped())
-                                    : muted(tr("No common name"));
+    // Both names, in the order chosen in View > Display..., the scientific in italics.
+    const names::Ordered o = names::ordered(m_info.name, m_info.commonName);
+    const QString title = o.first;
+    const QString subtitle = o.second.isEmpty() ? muted(tr("No common name"))
+                             : o.firstIsScientific ? o.second.toHtmlEscaped()
+                                                   : QStringLiteral("<i>%1</i>").arg(o.second.toHtmlEscaped());
     QList<Badge> badges;
     if (!m_info.rank.isEmpty())
         badges.append({Tone::Muted, m_info.rank});
@@ -143,6 +146,7 @@ void TaxonPanel::refresh()
         badges.append({Tone::Muted, tr("Introduced")});
     badges.append(m_info.photoCount > 0 ? Badge{Tone::Ok, tr("Photographed")} : Badge{Tone::Muted, tr("Not photographed")});
     setHeader(title, subtitle, badges);
+    setTitleItalic(o.firstIsScientific && !o.first.isEmpty());
 
     QList<Row> rows;
     rows.append({tr("Your photos"),

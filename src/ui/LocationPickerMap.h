@@ -54,6 +54,10 @@ public:
     void setTrack(const QList<QList<TrackVertex>> &segments);
     // Centres and zooms so the box (decimal degrees) is all in view.
     void fitTo(double south, double west, double north, double east);
+    // A circle around a point, `radiusKm` across the ground (the Trip
+    // Planner's search area); a radius of 0 clears it.
+    void setCircle(double latitude, double longitude, double radiusKm);
+    bool hasCircle() const { return m_circleKm > 0; }
     void setPin(double latitude, double longitude);
     void clearPin();
     bool hasPin() const { return m_pin.has_value(); }
@@ -102,6 +106,9 @@ private:
     QList<Dot> m_dots;
     QList<QList<TrackVertex>> m_track;
     std::optional<QPointF> m_pin;   // x = longitude, y = latitude
+    double m_circleLat = 0;
+    double m_circleLon = 0;
+    double m_circleKm = 0;
     double m_centerLon = 134.0;     // Australia, until told otherwise
     double m_centerLat = -26.0;
     int m_zoom = 4;

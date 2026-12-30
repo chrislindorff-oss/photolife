@@ -7,12 +7,20 @@
 #include "geo/LatLon.h"
 #include "geo/SavedPlaces.h"
 #include "net/GeocodeClient.h"
+#include "net/PhotoCache.h"
+#include "plan/TargetExport.h"
 #include "settings/Settings.h"
 #include "taxonomy/TaxonomyStore.h"
 #include "ui/EmptyCard.h"
+#include "ui/Icons.h"
+#include "ui/LocationPickerMap.h"
+#include "ui/MonthBars.h"
+#include "ui/PlanMapImage.h"
 #include "ui/TabHeader.h"
 #include "ui/TaxonPickerDialog.h"
+#include "util/TaxonNames.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QToolButton>
 #include <QComboBox>
@@ -20,7 +28,16 @@
 #include <QDate>
 #include <QDateEdit>
 #include <QDesktopServices>
+#include <QDir>
 #include <QEvent>
+#include <QFile>
+#include <QFileInfo>
+#include <QFileDialog>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QSplitter>
+#include <QStandardPaths>
+#include <QStyledItemDelegate>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -40,6 +57,8 @@
 #include <QtMath>
 
 #include <cmath>
+#include <memory>
+#include <utility>
 
 namespace pl {
 namespace {
@@ -47,19 +66,129 @@ constexpr int kPerPage = 500;   // iNaturalist's most per page
 constexpr int kLookForRole = Qt::UserRole;
 const QString kAnyTaxon = QStringLiteral("pick:");   // "Any taxon..." in the Look for box
 
-// Sorts by number where a column holds one (records, photos), else by text.
+constexpr int kPinnedRole = Qt::UserRole + 5;   // on the Pin column
+constexpr int kThumb = 44;                      // the reference photo's side, in the list
+
+// Sorts by number where a column holds one (records, photos), else by text
+// -- the pinned first, whichever way.
 class TargetItem : public QTreeWidgetItem
 {
 public:
     using QTreeWidgetItem::QTreeWidgetItem;
     bool operator<(const QTreeWidgetItem &other) const override
     {
-        const int column = treeWidget() ? treeWidget()->sortColumn() : 0;
+        QTreeWidget *tree = treeWidget();
+        const int column = tree ? tree->sortColumn() : 0;
+        const bool mine = data(TargetsPage::PinColumn, kPinnedRole).toBool();
+        const bool theirs = other.data(TargetsPage::PinColumn, kPinnedRole).toBool();
+        if (mine != theirs && column != TargetsPage::PinColumn) {
+            const bool ascending = !tree || tree->header()->sortIndicatorOrder() == Qt::AscendingOrder;
+            return ascending ? mine : theirs;
+        }
         const QVariant a = data(column, Qt::UserRole), b = other.data(column, Qt::UserRole);
         if (a.isValid() && b.isValid())
             return a.toDouble() < b.toDouble();
         return text(column).localeAwareCompare(other.text(column)) < 0;
     }
+};
+
+// The Species column: the iNaturalist photo, then both names on two lines
+// in the chosen order, the scientific name in italics.
+class TargetNameDelegate : public QStyledItemDelegate
+{
+public:
+    TargetNameDelegate(net::PhotoCache *photos, QObject *parent) : QStyledItemDelegate(parent), m_photos(photos) {}
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QSize size = QStyledItemDelegate::sizeHint(option, index);
+        size.setHeight(std::max({size.height(), kThumb + 6, option.fontMetrics.height() * 2 + 8}));
+        return size;
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        opt.text.clear();
+        opt.icon = QIcon();
+        const QWidget *widget = option.widget;
+        QStyle *style = widget ? widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
+
+        const QRect r = option.rect.adjusted(3, 3, -3, -3);
+        QRect thumb(r.left(), r.top() + (r.height() - kThumb) / 2, kThumb, kThumb);
+        const QString url = index.data(TargetsPage::kPhotoUrlRole).toString();
+        // Asked for only when it's drawn: a long list downloads what's seen.
+        const QPixmap photo = m_photos && !url.isEmpty() ? m_photos->photo(url) : QPixmap();
+        painter->save();
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        if (!photo.isNull()) {
+            const QPixmap square = photo.scaled(thumb.size() * painter->device()->devicePixelRatioF(),
+                                                Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+            const QRect source((square.width() - thumb.width() * square.devicePixelRatioF()) / 2,
+                               (square.height() - thumb.height() * square.devicePixelRatioF()) / 2,
+                               thumb.width() * square.devicePixelRatioF(), thumb.height() * square.devicePixelRatioF());
+            painter->drawPixmap(thumb, square, source);
+        } else {
+            QColor box = option.palette.color(QPalette::Text);
+            box.setAlphaF(0.08);
+            painter->fillRect(thumb, box);
+        }
+        const names::Ordered o = names::ordered(index.data(TargetsPage::kScientificRole).toString(),
+                                                index.data(TargetsPage::kCommonRole).toString());
+        const bool selected = option.state & QStyle::State_Selected;
+        QColor text = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        QColor muted = text;
+        muted.setAlphaF(0.65);
+        QFont first = option.font;
+        first.setItalic(o.firstIsScientific);
+        QFont second = option.font;
+        second.setItalic(!o.firstIsScientific);
+        const QRect textRect(thumb.right() + 8, r.top(), r.right() - thumb.right() - 8, r.height());
+        const int lineH = option.fontMetrics.height();
+        const int top = textRect.top() + (textRect.height() - (o.second.isEmpty() ? lineH : lineH * 2)) / 2;
+        // Seen, not photographed: a label just after the name.
+        const bool seen = index.data(TargetsPage::kSeenRole).toBool();
+        QFont label = option.font;
+        label.setPointSizeF(label.pointSizeF() * 0.85);
+        const QString seenText = TargetsPage::tr("Seen, but yet to photograph");
+        const QFontMetrics labelMetrics(label);
+        const int labelW = seen ? labelMetrics.horizontalAdvance(seenText) + 14 : 0;
+        const QFontMetrics firstMetrics(first);
+        const int nameRoom = seen ? std::max(40, textRect.width() - labelW - 8) : textRect.width();
+        const QString firstText = firstMetrics.elidedText(o.first, Qt::ElideRight, nameRoom);
+        painter->setFont(first);
+        painter->setPen(text);
+        painter->drawText(QRect(textRect.left(), top, nameRoom, lineH), Qt::AlignLeft | Qt::AlignVCenter, firstText);
+        if (seen) {
+            const int x = textRect.left() + firstMetrics.horizontalAdvance(firstText) + 8;
+            const int h = labelMetrics.height() + 2;
+            const QRectF pill(x, top + (lineH - h) / 2.0, std::min(labelW, textRect.right() - x), h);
+            QColor accent = selected ? text : option.palette.color(QPalette::Highlight);
+            QColor fill = accent;
+            fill.setAlphaF(0.14);
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(fill);
+            painter->drawRoundedRect(pill, h / 2.0, h / 2.0);
+            painter->setFont(label);
+            painter->setPen(selected ? text : option.palette.color(QPalette::Text));
+            painter->drawText(pill, Qt::AlignCenter,
+                              labelMetrics.elidedText(seenText, Qt::ElideRight, int(pill.width()) - 10));
+        }
+        if (!o.second.isEmpty()) {
+            painter->setFont(second);
+            painter->setPen(muted);
+            painter->drawText(QRect(textRect.left(), top + lineH, textRect.width(), lineH),
+                              Qt::AlignLeft | Qt::AlignVCenter,
+                              QFontMetrics(second).elidedText(o.second, Qt::ElideRight, textRect.width()));
+        }
+        painter->restore();
+    }
+
+private:
+    net::PhotoCache *m_photos = nullptr;
 };
 } // namespace
 
@@ -117,14 +246,28 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     refillLookFor();
 
     m_header = new TabHeader(tr("Filter by common or scientific name…"), this);
-    m_hideSeen = m_header->addToggle(tr("Hide seen"), tr("Leave out species ticked in the Seen column (seen, not "
-                                                         "photographed)."),
+    m_hideSeen = m_header->addToggle(tr("Hide seen"), tr("Leave out species you've ticked as seen in the Reference "
+                                                         "Tree but not photographed yet."),
                                      false);
     m_includePhotographed = m_header->addToggle(
         tr("Photographed too"), tr("List the species you've already photographed as well, for better shots."), false);
     m_includePhotographed->setObjectName(QStringLiteral("planIncludePhotographed"));
+    m_pinnedOnly = m_header->addToggle(tr("Pinned only"), tr("Only the targets you've pinned (K, or click the pin "
+                                                             "column)."),
+                                       false);
+    m_pinnedOnly->setObjectName(QStringLiteral("planPinnedOnly"));
+    m_showMap = m_header->addToggle(tr("Map"), tr("Show the place and the circle searched on a map; click it to "
+                                                  "look somewhere else."),
+                                    true);
+    m_showMap->setObjectName(QStringLiteral("planShowMap"));
     connect(m_hideSeen, &QAbstractButton::toggled, this, &TargetsPage::fill);
     connect(m_includePhotographed, &QAbstractButton::toggled, this, &TargetsPage::fill);
+    connect(m_pinnedOnly, &QAbstractButton::toggled, this, &TargetsPage::fill);
+    m_export = new QPushButton(tr("Export…"), this);
+    m_export->setObjectName(QStringLiteral("planExport"));
+    m_export->setToolTip(tr("Save the targets listed as a PDF checklist to print, or a spreadsheet (CSV)."));
+    connect(m_export, &QPushButton::clicked, this, &TargetsPage::exportChosen);
+    m_header->addWidget(m_export);
     connect(m_header->filter(), &QLineEdit::textChanged, this, &TargetsPage::fill);
     m_find = new QPushButton(tr("Find Targets"), this);
     m_find->setObjectName(QStringLiteral("planFind"));
@@ -135,6 +278,8 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     connect(m_radius, &QSpinBox::editingFinished, this, [this] {
         if (m_plan && m_plan->radiusKm != m_radius->value()) {
             edited();
+            showPlaceOnMap();
+            refreshPhotographed();   // the trip's photos: a bigger or smaller circle
             find();
         }
     });
@@ -158,6 +303,34 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
         edited();
         find();
     });
+    // The months searched: the trip's (fixed on), and any others added.
+    for (int m = 1; m <= 12; ++m) {
+        auto *chip = new QToolButton(this);
+        chip->setObjectName(QStringLiteral("planMonth%1").arg(m));
+        chip->setText(QLocale().monthName(m, QLocale::ShortFormat));
+        chip->setCheckable(true);
+        chip->setProperty("chip", true);
+        chip->setFocusPolicy(Qt::TabFocus);
+        connect(chip, &QToolButton::clicked, this, [this, m, chip](bool on) {
+            if (!m_plan || m_loading)
+                return;
+            if (m_plan->tripMonths().contains(m)) {   // the trip's: always searched
+                const QSignalBlocker block(chip);
+                chip->setChecked(true);
+                return;
+            }
+            if (on && !m_plan->alsoMonths.contains(m)) {
+                m_plan->alsoMonths << m;
+                std::sort(m_plan->alsoMonths.begin(), m_plan->alsoMonths.end());
+            } else if (!on) {
+                m_plan->alsoMonths.removeAll(m);
+            }
+            edited();
+            updateMonthChips();
+            find();
+        });
+        m_monthChips << chip;
+    }
     connect(m_lookFor, &QComboBox::activated, this, &TargetsPage::lookForChosen);
 
     auto *row = new QHBoxLayout;
@@ -166,16 +339,26 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     row->addWidget(new QLabel(tr("within"), this));
     row->addWidget(m_radius);
     auto *row2 = new QHBoxLayout;
-    row2->addWidget(new QLabel(tr("Dates:"), this));
+    row2->addWidget(new QLabel(tr("Trip dates:"), this));
     row2->addWidget(m_from);
     row2->addWidget(new QLabel(tr("to"), this));
     row2->addWidget(m_to);
-    row2->addWidget(m_anyTime);
     row2->addSpacing(12);
     row2->addWidget(new QLabel(tr("Look for:"), this));
     row2->addWidget(m_lookFor);
     row2->addStretch(1);
     row2->addWidget(m_find);
+    auto *row3 = new QHBoxLayout;
+    row3->setSpacing(4);
+    auto *monthsLabel = new QLabel(tr("Search months:"), this);
+    monthsLabel->setToolTip(tr("The months of any year iNaturalist's records are counted from: the trip's, and any "
+                               "others you add."));
+    row3->addWidget(monthsLabel);
+    for (QToolButton *chip : std::as_const(m_monthChips))
+        row3->addWidget(chip);
+    row3->addSpacing(8);
+    row3->addWidget(m_anyTime);
+    row3->addStretch(1);
 
     m_status = new QLabel(this);
     m_status->setObjectName(QStringLiteral("planStatus"));
@@ -183,24 +366,50 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     m_status->setProperty("keyHint", true);   // muted, under the header
     m_tree = new QTreeWidget(this);
     m_tree->setObjectName(QStringLiteral("planTargets"));
-    m_tree->setColumnCount(5);
-    m_tree->setHeaderLabels({tr("Records nearby"), tr("Species"), tr("You"), tr("On the trip"), tr("Seen")});
+    m_tree->setColumnCount(PinColumn + 1);
+    m_tree->setHeaderLabels({tr("Records nearby"), tr("Species"), tr("You"), tr("On the trip"), QString()});
+    m_tree->headerItem()->setIcon(PinColumn, icons::icon(icons::Id::Pin));
+    m_tree->headerItem()->setToolTip(PinColumn, tr("Pinned: the ones you most want (K pins the selected)"));
+    m_tree->header()->moveSection(PinColumn, 0);   // first, where it's easy to click
+    m_tree->setItemDelegateForColumn(NameColumn, new TargetNameDelegate(&m_app.photoCache(), m_tree));
+    m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    m_tree->setUniformRowHeights(true);
+    m_tree->installEventFilter(this);   // K
+    connect(&m_app.photoCache(), &net::PhotoCache::ready, m_tree->viewport(), qOverload<>(&QWidget::update));
+    connect(m_tree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item, int column) {
+        if (column == PinColumn)
+            togglePins({item->data(NameColumn, kInatIdRole).toLongLong()});
+    });
+    connect(m_tree, &QTreeWidget::currentItemChanged, this, &TargetsPage::updateMonthBars);
     m_tree->headerItem()->setToolTip(YouColumn, tr("How many photos you have of it, anywhere"));
     m_tree->headerItem()->setToolTip(TripColumn, tr("Photographed between the trip's dates, within the circle"));
     m_tree->setRootIsDecorated(false);
     m_tree->setSortingEnabled(true);
     m_tree->header()->setSectionResizeMode(NameColumn, QHeaderView::Stretch);
+    m_tree->header()->setStretchLastSection(false);   // the names get the room, not On the trip
     m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
-        emit showTaxon(item->data(NameColumn, kInatIdRole).toLongLong());
+        if (!isExporting())   // exporting: the plan stays on show
+            emit showTaxon(item->data(NameColumn, kInatIdRole).toLongLong());
     });
     connect(m_tree, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         QTreeWidgetItem *item = m_tree->itemAt(pos);
         if (!item)
             return;
         const qint64 id = item->data(NameColumn, kInatIdRole).toLongLong();
+        QList<qint64> chosen;
+        for (QTreeWidgetItem *i : m_tree->selectedItems())
+            chosen << i->data(NameColumn, kInatIdRole).toLongLong();
+        if (!chosen.contains(id))
+            chosen = {id};
         QMenu menu(this);
-        menu.addAction(tr("Show in the Reference Tree"), this, [this, id] { emit showTaxon(id); });
+        const bool pinned = m_plan && m_plan->pinned.contains(id);
+        menu.addAction(pinned ? tr("Unpin") : tr("Pin"), this, [this, chosen] { togglePins(chosen); })
+            ->setEnabled(!isExporting());
+        menu.addSeparator();
+        if (m_inOpenTree && m_inOpenTree(id))
+            menu.addAction(tr("Show in the Reference Tree"), this, [this, id] { emit showTaxon(id); })
+                ->setEnabled(!isExporting());
         menu.addAction(tr("Open on iNaturalist"), this, [id] {
             QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.inaturalist.org/taxa/%1").arg(id)));
         });
@@ -215,8 +424,26 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
                                                    .arg(p.radiusKm)));
             });
         }
+        menu.addSeparator();
+        menu.addAction(isExporting() ? tr("Stop Exporting") : tr("Export…"), this, &TargetsPage::exportChosen);
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
     });
+
+    // The place and its circle; a click looks there instead.
+    m_map = new LocationPickerMap(m_app.tileCache(), m_app.satelliteTileCache(), this);
+    m_map->setObjectName(QStringLiteral("planMap"));
+    m_map->setMinimumHeight(150);
+    connect(m_map, &LocationPickerMap::pinMoved, this, [this](double lat, double lon) {
+        if (!m_plan)
+            return;
+        const QString at = QStringLiteral("%1, %2").arg(lat, 0, 'f', 4).arg(lon, 0, 'f', 4);
+        placeFound(lat, lon, at, tr("At %1 (chosen on the map)").arg(at));
+    });
+    connect(m_showMap, &QAbstractButton::toggled, m_map, &QWidget::setVisible);
+    m_map->installEventFilter(this);   // fitted to the circle again as it's resized
+    m_monthBars = new MonthBars(this);
+    m_monthBars->setToolTip(tr("iNaturalist's records of it near the place, by month (any year); the trip's months "
+                               "are highlighted."));
 
     m_more = new QPushButton(this);
     m_more->setObjectName(QStringLiteral("planMore"));
@@ -243,10 +470,19 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(row);
     layout->addLayout(row2);
+    layout->addLayout(row3);
     layout->addWidget(m_place);
     layout->addWidget(m_header);
     layout->addWidget(m_status);
-    layout->addWidget(m_body, 1);
+    auto *split = new QSplitter(Qt::Vertical, this);
+    split->setObjectName(QStringLiteral("planMapSplit"));
+    split->setChildrenCollapsible(false);
+    split->addWidget(m_map);
+    split->addWidget(m_body);
+    split->setStretchFactor(0, 0);
+    split->setStretchFactor(1, 1);
+    split->setSizes({220, 400});
+    layout->addWidget(split, 1);
     layout->addWidget(m_more, 0, Qt::AlignLeft);
     setPlan(std::nullopt);
 }
@@ -343,6 +579,15 @@ void TargetsPage::showEvent(QShowEvent *event)
 
 void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan)
 {
+    // Another plan (or this one reloaded): an export running is dropped.
+    if (isExporting()) {
+        m_exportFile.clear();
+        if (m_exportMapper)
+            m_exportMapper->deleteLater();
+        m_exportMapper = nullptr;
+        setExporting(false);
+    }
+    stopFetchingMonths(false);
     m_plan = plan;
     ++m_generation;   // an answer for the last plan is dropped
     m_results.clear();
@@ -372,7 +617,11 @@ void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan)
         m_anyTime->setChecked(false);
     }
     refillLookFor();
+    updateMonthChips();
     m_loading = false;
+    showPlaceOnMap();
+    m_monthBars->setHighlighted(m_plan ? m_plan->months() : QList<int>{});
+    m_monthBars->setMessage(tr("Select a species to see when it's recorded there."));
     refreshPhotographed();
     if (m_plan && m_plan->hasPlace)
         find();
@@ -388,7 +637,33 @@ void TargetsPage::edited()
     m_plan->from = m_from->date();
     m_plan->to = m_to->date();
     m_plan->anyTime = m_anyTime->isChecked();
+    m_monthBars->setHighlighted(m_plan->months());
+    updateMonthChips();
     emit planEdited(*m_plan);
+}
+
+void TargetsPage::updateMonthChips()
+{
+    const QList<int> trip = m_plan ? m_plan->tripMonths() : QList<int>{};
+    // Dates a year or more apart: every month already.
+    const bool wholeYear = m_plan && trip.isEmpty() && m_plan->from.isValid() && m_plan->to.isValid();
+    const bool any = m_plan && (m_plan->anyTime || wholeYear);
+    const QLocale locale;
+    for (int m = 1; m <= 12; ++m) {
+        QToolButton *chip = m_monthChips.at(m - 1);
+        const bool ofTrip = trip.contains(m);
+        const QSignalBlocker block(chip);
+        chip->setChecked(m_plan && (any || ofTrip || m_plan->alsoMonths.contains(m)));
+        chip->setEnabled(m_plan && !any && !isExporting());
+        QFont font = chip->font();
+        font.setBold(ofTrip && !any);   // the trip's own
+        chip->setFont(font);
+        const QString name = locale.monthName(m);
+        chip->setToolTip(!m_plan  ? QString()
+                         : any    ? tr("Every month is searched.")
+                         : ofTrip ? tr("%1: the trip's month, always searched.").arg(name)
+                                  : tr("Search %1 too: species recorded then count as well.").arg(name));
+    }
 }
 
 bool TargetsPage::tripStarted() const
@@ -432,8 +707,8 @@ void TargetsPage::updateCard()
                            m_newPlan ? QList<QPushButton *>{m_newPlan} : QList<QPushButton *>{});
     } else if (!m_plan->hasPlace) {
         m_card->setMessage(tr("Where are you going?"),
-                           tr("Type a place, coordinates or a saved place above: Find Targets lists what you could "
-                              "photograph there, the most recorded first."),
+                           tr("Type a place, coordinates or a saved place above, or click the map: the planner lists "
+                              "what you could photograph there, the most recorded first."),
                            {m_choosePlace});
     } else if (m_searched && m_results.isEmpty()) {
         m_card->setMessage(tr("Nothing recorded there"),
@@ -472,6 +747,22 @@ void TargetsPage::updateCard()
 
 bool TargetsPage::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_map && event->type() == QEvent::Resize && m_plan && m_plan->hasPlace) {
+        const geo::GeoBox b = *m_plan->circleBox();
+        m_map->fitTo(b.swLat, b.swLng, b.neLat, b.neLng);
+    }
+    if (watched == m_tree && event->type() == QEvent::KeyPress) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_K && !(key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+            QList<qint64> ids;
+            for (QTreeWidgetItem *item : m_tree->selectedItems())
+                ids << item->data(NameColumn, kInatIdRole).toLongLong();
+            if (ids.isEmpty() && m_tree->currentItem())
+                ids << m_tree->currentItem()->data(NameColumn, kInatIdRole).toLongLong();
+            togglePins(ids);
+            return true;
+        }
+    }
     if (watched == m_where && event->type() == QEvent::FocusIn) {
         QStringList names;
         for (const geo::SavedPlace &p : geo::parseSavedPlaces(m_app.settings().savedPlaces()))
@@ -496,20 +787,6 @@ void TargetsPage::findPlace()
         find();
         return;
     }
-    auto found = [this](double lat, double lng, const QString &label, const QString &note) {
-        m_plan->hasPlace = true;
-        m_plan->latitude = lat;
-        m_plan->longitude = lng;
-        m_plan->placeLabel = label;
-        {
-            const QSignalBlocker block(m_where);
-            m_where->setText(label);
-        }
-        m_place->setText(note);
-        edited();
-        refreshPhotographed();
-        find();
-    };
     // A place saved from the map: its middle, out to its corners.
     if (text.startsWith(QLatin1String("place:"), Qt::CaseInsensitive))
         text = text.mid(6).trimmed();
@@ -520,17 +797,17 @@ void TargetsPage::findPlace()
         const double northKm = std::abs(b.neLat - b.swLat) * 111.32;
         const double eastKm = std::abs(b.neLng - b.swLng) * 111.32 * std::cos(qDegreesToRadians(midLat));
         m_radius->setValue(qBound(1, int(std::ceil(std::hypot(northKm, eastKm) / 2.0)), m_radius->maximum()));
-        found(midLat, midLng, saved->name, tr("%1 (saved place)").arg(saved->name));
+        placeFound(midLat, midLng, saved->name, tr("%1 (saved place)").arg(saved->name));
         return;
     }
     if (const std::optional<QPointF> at = geo::parseLatLon(text)) {   // parseLatLon: x = longitude
-        found(at->y(), at->x(), text, tr("At %1, %2").arg(at->y(), 0, 'f', 4).arg(at->x(), 0, 'f', 4));
+        placeFound(at->y(), at->x(), text, tr("At %1, %2").arg(at->y(), 0, 'f', 4).arg(at->x(), 0, 'f', 4));
         return;
     }
     m_place->setText(tr("Finding %1…").arg(text));
     QPointer<TargetsPage> self(this);
     const int generation = m_generation;
-    m_app.geocoder().search(text, [self, text, generation, found](net::Outcome<QList<net::geocode::Place>> out) {
+    m_app.geocoder().search(text, [self, text, generation](net::Outcome<QList<net::geocode::Place>> out) {
         if (!self || generation != self->m_generation || !self->m_plan)
             return;
         if (!out.ok() || out.value.isEmpty()) {
@@ -539,8 +816,40 @@ void TargetsPage::findPlace()
             return;
         }
         const net::geocode::Place &p = out.value.first();
-        found(p.latitude, p.longitude, text, p.name);
+        self->placeFound(p.latitude, p.longitude, text, p.name);
     });
+}
+
+void TargetsPage::placeFound(double latitude, double longitude, const QString &label, const QString &note)
+{
+    if (!m_plan)
+        return;
+    m_plan->hasPlace = true;
+    m_plan->latitude = latitude;
+    m_plan->longitude = longitude;
+    m_plan->placeLabel = label;
+    {
+        const QSignalBlocker block(m_where);
+        m_where->setText(label);
+    }
+    m_place->setText(note);
+    edited();
+    showPlaceOnMap();
+    refreshPhotographed();
+    find();
+}
+
+void TargetsPage::showPlaceOnMap()
+{
+    if (!m_plan || !m_plan->hasPlace) {
+        m_map->clearPin();
+        m_map->setCircle(0, 0, 0);
+        return;
+    }
+    m_map->setPin(m_plan->latitude, m_plan->longitude);
+    m_map->setCircle(m_plan->latitude, m_plan->longitude, m_plan->radiusKm);
+    const geo::GeoBox b = *m_plan->circleBox();
+    m_map->fitTo(b.swLat, b.swLng, b.neLat, b.neLng);
 }
 
 void TargetsPage::find(int page)
@@ -658,29 +967,370 @@ void TargetsPage::fill()
         if (!search.isEmpty() && !c.taxon.name.contains(search, Qt::CaseInsensitive)
             && !c.taxon.commonName.contains(search, Qt::CaseInsensitive))
             continue;
+        const bool pinned = m_plan && m_plan->pinned.contains(c.taxon.inatId);
+        if (m_pinnedOnly->isChecked() && !pinned)
+            continue;
         auto *item = new TargetItem(m_tree);
+        item->setData(PinColumn, kPinnedRole, pinned);
+        if (pinned)
+            item->setIcon(PinColumn, icons::icon(icons::Id::Pin));
+        item->setToolTip(PinColumn, pinned ? tr("Pinned: click to unpin (K)") : tr("Click to pin (K)"));
+        item->setTextAlignment(PinColumn, Qt::AlignCenter);
         item->setData(CountColumn, Qt::DisplayRole, c.count);
         item->setData(CountColumn, Qt::UserRole, c.count);
         item->setTextAlignment(CountColumn, Qt::AlignRight | Qt::AlignVCenter);
-        const bool hasCommon = !c.taxon.commonName.isEmpty();
-        item->setText(NameColumn, hasCommon ? QStringLiteral("%1 (%2)").arg(c.taxon.commonName, c.taxon.name) : c.taxon.name);
+        item->setText(NameColumn, names::plain(c.taxon.name, c.taxon.commonName));
+        item->setToolTip(NameColumn, names::html(c.taxon.name, c.taxon.commonName));
         item->setData(NameColumn, kInatIdRole, c.taxon.inatId);
+        item->setData(NameColumn, kScientificRole, c.taxon.name);
+        item->setData(NameColumn, kCommonRole, c.taxon.commonName);
+        item->setData(NameColumn, kPhotoUrlRole, c.taxon.photoUrl);
         const int yours = m_photos.value(t.species);
         item->setText(YouColumn, yours > 0 ? tr("%n photo(s)", nullptr, yours) : tr("New"));
         item->setData(YouColumn, Qt::UserRole, yours);
         item->setText(TripColumn, onTrip > 0 ? QStringLiteral("✓") : QString());
         item->setData(TripColumn, Qt::UserRole, onTrip);
         item->setTextAlignment(TripColumn, Qt::AlignCenter);
-        item->setText(SeenColumn, isSeen ? QStringLiteral("✓") : QString());
-        item->setTextAlignment(SeenColumn, Qt::AlignCenter);
+        // Seen and photographed: You says so.
+        item->setData(NameColumn, kSeenRole, isSeen && yours == 0);
     }
     m_tree->setColumnHidden(YouColumn, !includePhotographed);
     m_tree->setColumnHidden(TripColumn, !tripStarted());
     m_tree->setSortingEnabled(true);
     m_tree->sortByColumn(CountColumn, Qt::DescendingOrder);
     m_tree->resizeColumnToContents(CountColumn);
+    m_tree->resizeColumnToContents(PinColumn);
+    m_export->setEnabled(isExporting() || m_tree->topLevelItemCount() > 0);
     updateStatus();
     updateCard();
+}
+
+void TargetsPage::togglePins(const QList<qint64> &ids)
+{
+    if (!m_plan || ids.isEmpty() || isExporting())
+        return;
+    // All pinned already: unpin them; else pin the rest.
+    bool all = true;
+    for (qint64 id : ids)
+        all = all && m_plan->pinned.contains(id);
+    for (qint64 id : ids) {
+        if (all)
+            m_plan->pinned.removeAll(id);
+        else if (!m_plan->pinned.contains(id))
+            m_plan->pinned << id;
+    }
+    const qint64 current = m_tree->currentItem() ? m_tree->currentItem()->data(NameColumn, kInatIdRole).toLongLong() : 0;
+    edited();
+    fill();
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
+        if (m_tree->topLevelItem(i)->data(NameColumn, kInatIdRole).toLongLong() == current) {
+            m_tree->setCurrentItem(m_tree->topLevelItem(i));
+            break;
+        }
+}
+
+void TargetsPage::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange)
+        m_tree->viewport()->update();
+}
+
+QString TargetsPage::histogramKey(qint64 inatId) const
+{
+    return m_plan ? QStringLiteral("%1,%2,%3:%4")
+                        .arg(m_plan->latitude, 0, 'f', 4)
+                        .arg(m_plan->longitude, 0, 'f', 4)
+                        .arg(m_plan->radiusKm)
+                        .arg(inatId)
+                  : QString();
+}
+
+void TargetsPage::updateMonthBars()
+{
+    QTreeWidgetItem *item = m_tree->currentItem();
+    if (!item || !m_plan || !m_plan->hasPlace) {
+        m_monthBars->setMessage(tr("Select a species to see when it's recorded there."));
+        return;
+    }
+    const qint64 id = item->data(NameColumn, kInatIdRole).toLongLong();
+    const QString key = histogramKey(id);
+    if (const auto it = m_histograms.constFind(key); it != m_histograms.constEnd()) {
+        m_monthBars->setCounts(*it);
+        return;
+    }
+    m_monthBars->setMessage(tr("Asking iNaturalist…"));
+    QPointer<TargetsPage> self(this);
+    m_app.inat().monthHistogram(id, m_plan->latitude, m_plan->longitude, m_plan->radiusKm,
+                                [self, key, id](net::Outcome<QList<int>> out) {
+                                    if (!self)
+                                        return;
+                                    if (out.ok())
+                                        self->m_histograms.insert(key, out.value);
+                                    // Still the one chosen: shown.
+                                    QTreeWidgetItem *now = self->m_tree->currentItem();
+                                    if (!now || now->data(NameColumn, kInatIdRole).toLongLong() != id
+                                        || self->histogramKey(id) != key)
+                                        return;
+                                    if (out.ok())
+                                        self->m_monthBars->setCounts(out.value);
+                                    else
+                                        self->m_monthBars->setMessage(
+                                            tr("iNaturalist couldn't be asked: %1").arg(out.error));
+                                });
+}
+
+QList<TargetsPage::Row> TargetsPage::shownRows() const
+{
+    QList<Row> rows;
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+        const QTreeWidgetItem *item = m_tree->topLevelItem(i);
+        Row r;
+        r.inatId = item->data(NameColumn, kInatIdRole).toLongLong();
+        r.scientificName = item->data(NameColumn, kScientificRole).toString();
+        r.commonName = item->data(NameColumn, kCommonRole).toString();
+        r.records = item->data(CountColumn, Qt::UserRole).toInt();
+        r.pinned = item->data(PinColumn, kPinnedRole).toBool();
+        r.seen = item->data(NameColumn, kSeenRole).toBool();
+        r.yourPhotos = item->data(YouColumn, Qt::UserRole).toInt();
+        r.onTrip = item->data(TripColumn, Qt::UserRole).toInt() > 0;
+        if (const auto it = m_histograms.constFind(histogramKey(r.inatId)); it != m_histograms.constEnd()) {
+            MonthBars bars;
+            bars.setCounts(*it);
+            r.bestMonths = bars.bestMonths();
+        }
+        rows << r;
+    }
+    return rows;
+}
+
+bool TargetsPage::exportTo(const QString &path, QString *error, const QImage &map) const
+{
+    plan::TargetSheet sheet;
+    sheet.map = map;
+    if (m_plan) {
+        sheet.title = m_plan->name;
+        const QLocale locale;
+        QStringList parts;
+        if (m_plan->hasPlace)
+            parts << tr("Near %1, within %2 km").arg(m_plan->placeLabel).arg(m_plan->radiusKm);
+        if (m_plan->from.isValid() && m_plan->to.isValid())
+            parts << QStringLiteral("%1 \u2013 %2").arg(locale.toString(m_plan->from, QLocale::ShortFormat),
+                                                         locale.toString(m_plan->to, QLocale::ShortFormat));
+        parts << m_lookFor->currentText();
+        sheet.subtitle = parts.join(QStringLiteral(" \u00b7 "));
+    }
+    const QLocale locale;
+    for (const Row &r : shownRows()) {
+        plan::TargetRow t;
+        t.pinned = r.pinned;
+        t.commonName = r.commonName;
+        t.scientificName = r.scientificName;
+        t.records = r.records;
+        QStringList months;
+        for (int m : r.bestMonths)
+            months << locale.standaloneMonthName(m, QLocale::ShortFormat);
+        t.bestMonths = months.join(QStringLiteral(", "));
+        t.seen = r.seen;
+        t.yourPhotos = r.yourPhotos;
+        t.onTrip = r.onTrip;
+        sheet.rows << t;
+    }
+    if (path.endsWith(QLatin1String(".csv"), Qt::CaseInsensitive)) {
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            if (error)
+                *error = f.errorString();
+            return false;
+        }
+        f.write(plan::targetsCsv(sheet).toUtf8());
+        return true;
+    }
+    return plan::writeTargetsPdf(sheet, path, error);
+}
+
+void TargetsPage::exportChosen()
+{
+    // Stop: saved with what's in.
+    if (isExporting()) {
+        stopExport();
+        return;
+    }
+    if (m_tree->topLevelItemCount() == 0)
+        return;
+    const QString base = m_plan ? m_plan->name : tr("Targets");
+    QString chosenFilter;
+    const QString path = QFileDialog::getSaveFileName(
+        this, tr("Export Targets"),
+        QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(base + QStringLiteral(".pdf")),
+        tr("PDF checklist (*.pdf);;Spreadsheet (*.csv)"), &chosenFilter);
+    if (path.isEmpty())
+        return;
+    QString file = path;
+    if (QFileInfo(file).suffix().isEmpty())
+        file += chosenFilter.contains(QLatin1String("csv")) ? QStringLiteral(".csv") : QStringLiteral(".pdf");
+    exportPlan(file);
+}
+
+void TargetsPage::exportPlan(const QString &path)
+{
+    if (isExporting() || path.isEmpty())
+        return;
+    m_exportFile = path;
+    setExporting(true);
+    // The best months first: each target's season chart, those not fetched yet.
+    QPointer<TargetsPage> self(this);
+    fetchBestMonths([self](bool complete) {
+        if (self && self->isExporting())
+            self->writeExport(complete);
+    });
+}
+
+void TargetsPage::stopExport()
+{
+    if (!isExporting())
+        return;
+    if (isFetchingMonths())
+        stopFetchingMonths(true);   // on to the map: drawn with the tiles there are
+    else if (m_exportMapper)
+        m_exportMapper->finishNow();
+}
+
+void TargetsPage::writeExport(bool complete)
+{
+    const QString file = m_exportFile;
+    const bool pdf = !file.endsWith(QLatin1String(".csv"), Qt::CaseInsensitive);
+    // A PDF has the place on a street map: its tiles fetched first (stopped:
+    // drawn with those there are).
+    if (pdf && m_plan && m_plan->hasPlace && !m_exportMapper) {
+        auto *mapper = new PlanMapImage(m_app.tileCache(), m_plan->latitude, m_plan->longitude, m_plan->radiusKm,
+                                        QSize(1280, 640), this);
+        m_exportMapper = mapper;
+        m_status->setText(tr("Fetching the map for the checklist… Stop saves it with what's there."));
+        m_status->show();
+        QPointer<TargetsPage> self(this);
+        mapper->start([self, mapper, complete](const QImage &image, bool allTiles) {
+            mapper->deleteLater();
+            if (!self || !self->isExporting())
+                return;
+            self->finishExport(complete && allTiles, image);
+        }, complete ? 20000 : 0);
+        return;
+    }
+    finishExport(complete, {});
+}
+
+void TargetsPage::finishExport(bool complete, const QImage &map)
+{
+    const QString file = std::exchange(m_exportFile, QString());
+    m_exportMapper = nullptr;
+    setExporting(false);
+    QString error;
+    if (!exportTo(file, &error, map)) {
+        m_status->setText(tr("The targets couldn't be saved: %1").arg(error));
+        m_status->show();
+        emit exported(file, error);
+        return;
+    }
+    m_status->setText(complete ? tr("Saved %1.").arg(QDir::toNativeSeparators(file))
+                               : tr("Saved %1, stopped before every best month (or the whole map) was in.")
+                                     .arg(QDir::toNativeSeparators(file)));
+    m_status->show();
+    emit exported(file, {});
+}
+
+void TargetsPage::setExporting(bool on)
+{
+    // Everything but Stop, while the export runs: the list it's saving stays as it is.
+    if (on) {
+        m_lockedWhileExporting.clear();
+        for (QWidget *w : std::initializer_list<QWidget *>{
+                 m_where, m_radius, m_from, m_to, m_anyTime, m_lookFor, m_find, m_more, m_hideSeen,
+                 m_monthChips.value(0), m_monthChips.value(1), m_monthChips.value(2), m_monthChips.value(3),
+                 m_monthChips.value(4), m_monthChips.value(5), m_monthChips.value(6), m_monthChips.value(7),
+                 m_monthChips.value(8), m_monthChips.value(9), m_monthChips.value(10), m_monthChips.value(11),
+                 m_includePhotographed, m_pinnedOnly, m_showMap, m_map, m_choosePlace, m_showSeen,
+                 m_showPhotographed, m_clearSearch, m_newPlan, m_header->filter()}) {
+            if (!w)
+                continue;
+            m_lockedWhileExporting.append({w, w->isEnabled()});
+            w->setEnabled(false);
+        }
+    } else {
+        for (const auto &[w, enabled] : std::as_const(m_lockedWhileExporting))
+            if (w)
+                w->setEnabled(enabled);
+        m_lockedWhileExporting.clear();
+    }
+    m_export->setText(on ? tr("Stop") : tr("Export…"));
+    m_export->setToolTip(on ? tr("Stop, and save the list with what's been found so far.")
+                            : tr("Save the targets listed as a PDF checklist to print, or a spreadsheet (CSV)."));
+    m_export->setEnabled(on || m_tree->topLevelItemCount() > 0);
+    emit exportingChanged(on);
+}
+
+void TargetsPage::stopFetchingMonths(bool finish)
+{
+    if (!m_monthsRun)
+        return;
+    m_monthsRun = 0;   // replies still on their way are dropped
+    auto done = std::exchange(m_monthsDone, nullptr);
+    if (finish && done)
+        done(false);
+    else
+        updateStatus();
+}
+
+void TargetsPage::fetchBestMonths(std::function<void(bool complete)> done)
+{
+    stopFetchingMonths(false);
+    QList<qint64> missing;
+    if (m_plan && m_plan->hasPlace)
+        for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+            const qint64 id = m_tree->topLevelItem(i)->data(NameColumn, kInatIdRole).toLongLong();
+            if (!m_histograms.contains(histogramKey(id)))
+                missing << id;
+        }
+    if (missing.isEmpty()) {
+        done(true);
+        return;
+    }
+    const int run = ++m_monthsRuns;
+    m_monthsRun = run;
+    m_monthsDone = std::move(done);
+    const int total = int(missing.size());
+    // One after another (iNaturalist takes about one request a second).
+    auto next = std::make_shared<std::function<void(int)>>();
+    const std::weak_ptr<std::function<void(int)>> weakNext = next;   // no cycle: the replies hold it
+    *next = [this, run, missing, total, weakNext](int at) {
+        if (m_monthsRun != run)
+            return;
+        if (at >= total) {
+            m_monthsRun = 0;
+            updateStatus();
+            if (auto finished = std::exchange(m_monthsDone, nullptr))
+                finished(true);
+            return;
+        }
+        m_status->setText(tr("Finding each species' best months on iNaturalist: %1 of %2 (about %n second(s) "
+                             "left). Stop saves what's found so far.",
+                             nullptr, total - at)
+                              .arg(at + 1)
+                              .arg(total));
+        m_status->show();
+        const qint64 id = missing.at(at);
+        const QString key = histogramKey(id);
+        QPointer<TargetsPage> self(this);
+        m_app.inat().monthHistogram(id, m_plan->latitude, m_plan->longitude, m_plan->radiusKm,
+                                    [self, run, key, next = weakNext.lock(), at](net::Outcome<QList<int>> out) {
+                                        if (!self || self->m_monthsRun != run)
+                                            return;
+                                        if (out.ok())
+                                            self->m_histograms.insert(key, out.value);
+                                        (*next)(at + 1);
+                                    });
+    };
+    (*next)(0);
 }
 
 TaxonPanel::Info TargetsPage::info(qint64 inatId) const

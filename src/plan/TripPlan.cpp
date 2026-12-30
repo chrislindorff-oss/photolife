@@ -52,9 +52,23 @@ std::optional<geo::GeoBox> TripPlan::circleBox() const
     return boxAround(latitude, longitude, radiusKm);
 }
 
+QList<int> TripPlan::tripMonths() const
+{
+    return monthsCovered(from, to);
+}
+
 QList<int> TripPlan::months() const
 {
-    return anyTime ? QList<int>{} : monthsCovered(from, to);
+    if (anyTime)
+        return {};
+    QList<int> out = monthsCovered(from, to);
+    // Dates spanning a year: every month already.
+    if (out.isEmpty() && from.isValid() && to.isValid())
+        return {};
+    for (int m : alsoMonths)
+        if (m >= 1 && m <= 12 && !out.contains(m))
+            out << m;
+    return out.size() >= 12 ? QList<int>{} : out;
 }
 
 TripPlan parseTrip(const QString &line)
@@ -80,7 +94,17 @@ TripPlan parseTrip(const QString &line)
     }
     p.placeLabel = f.value(5);
     p.lookFor = f.value(6);
-    p.anyTime = f.value(7).split(QLatin1Char(',')).contains(QLatin1String("anytime"));
+    for (const QString &flag : f.value(7).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        if (flag == QLatin1String("anytime"))
+            p.anyTime = true;
+        else if (flag.startsWith(QLatin1String("also"))) {
+            bool ok = false;
+            const int m = flag.mid(4).toInt(&ok);
+            if (ok && m >= 1 && m <= 12 && !p.alsoMonths.contains(m))
+                p.alsoMonths << m;
+        }
+    }
+    std::sort(p.alsoMonths.begin(), p.alsoMonths.end());
     for (const QString &id : f.value(8).split(QLatin1Char(','), Qt::SkipEmptyParts))
         if (const qint64 n = id.toLongLong(); n > 0 && !p.pinned.contains(n))
             p.pinned << n;
@@ -95,7 +119,15 @@ QString formatTrip(const TripPlan &p)
                                .arg(QString::number(p.latitude, 'f', 5), QString::number(p.longitude, 'f', 5))
                                .arg(p.radiusKm)
                          : QString());
-    extra << clean(p.placeLabel) << clean(p.lookFor) << (p.anyTime ? QStringLiteral("anytime") : QString());
+    QStringList flags;
+    if (p.anyTime)
+        flags << QStringLiteral("anytime");
+    QList<int> also = p.alsoMonths;
+    std::sort(also.begin(), also.end());
+    for (int m : also)
+        if (m >= 1 && m <= 12 && !flags.contains(QStringLiteral("also%1").arg(m)))
+            flags << QStringLiteral("also%1").arg(m);
+    extra << clean(p.placeLabel) << clean(p.lookFor) << flags.join(QLatin1Char(','));
     QStringList ids;
     for (qint64 id : p.pinned)
         ids << QString::number(id);

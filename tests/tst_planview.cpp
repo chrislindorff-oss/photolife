@@ -8,19 +8,26 @@
 #include "TestHome.h"
 
 #include "app/Application.h"
+#include "catalogue/SeenStore.h"
 #include "net/HttpClient.h"
+#include "net/TileCache.h"
 #include "plan/TripPlan.h"
 #include "scan/CatalogueWriter.h"
 #include "scan/FileScanner.h"
 #include "settings/Settings.h"
+#include "ui/LocationPickerMap.h"
 #include "ui/MainWindow.h"
+#include "ui/MonthBars.h"
 #include "ui/NavRail.h"
+#include "ui/PlanMapImage.h"
 #include "ui/PlanView.h"
 #include "ui/RowDelegate.h"
+#include "ui/TabHeader.h"
 #include "ui/TargetsPage.h"
 #include "ui/TripsDialog.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
 #include <QDialog>
@@ -31,6 +38,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QSpinBox>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -81,6 +89,17 @@ private:
             out << tree->topLevelItem(i)->text(TargetsPage::NameColumn);
         return out;
     }
+    // The tiles `mapper` wants, put in the street map's cache: one blue each.
+    void seedTiles(const PlanMapImage &mapper)
+    {
+        QImage tile(256, 256, QImage::Format_RGB32);
+        tile.fill(QColor(0x40, 0x80, 0xc0));
+        for (const QPoint &t : mapper.tiles()) {
+            const QString dir = QStringLiteral("%1/%2/%3").arg(m_app->tileCache().cacheDir()).arg(mapper.zoom()).arg(t.x());
+            QVERIFY(QDir().mkpath(dir));
+            QVERIFY(tile.save(QStringLiteral("%1/%2.png").arg(dir).arg(t.y())));
+        }
+    }
     static QTreeWidgetItem *row(QTreeWidget *tree, const QString &startsWith)
     {
         for (int i = 0; i < tree->topLevelItemCount(); ++i)
@@ -101,6 +120,9 @@ private slots:
         {
             auto fake = std::make_unique<FakeTransport>();
             fake->responder = [this](const net::Transport::Request &req, int) {
+                if (req.url.path().endsWith(QLatin1String("/observations/histogram")))
+                    return FakeTransport::ok(R"({"results": {"month_of_year": {"1": 5, "2": 0, "3": 1, "4": 0,
+                        "5": 9, "6": 0, "7": 0, "8": 0, "9": 2, "10": 30, "11": 12, "12": 7}}})");
                 if (req.url.path().endsWith(QLatin1String("/observations/species_counts"))) {
                     m_asked << QUrlQuery(req.url);
                     return FakeTransport::ok(answer());
@@ -108,9 +130,13 @@ private slots:
                 return FakeTransport::httpStatus(404);
             };
             m_app->http().setTransportForTesting(std::move(fake));
+            m_app->http().setMinRequestIntervalMs(0);
             auto geocode = std::make_unique<FakeTransport>();
             geocode->responder = [](const net::Transport::Request &, int) { return FakeTransport::httpStatus(404); };
             m_app->geocodeHttp().setTransportForTesting(std::move(geocode));
+            // Map tiles: none from the internet (those a test wants are put on disk).
+            m_app->tileCache().setUrlTemplate(QStringLiteral("http://127.0.0.1:9/{z}/{x}/{y}.png"));
+            m_app->satelliteTileCache().setUrlTemplate(QStringLiteral("http://127.0.0.1:9/{z}/{x}/{y}.png"));
         }
         for (const char *name : {"DSC_0001.JPG", "DSC_0002.JPG", "DSC_0003.JPG"}) {
             QFile f(QDir(m_lib.path()).filePath(QString::fromLatin1(name)));
@@ -223,6 +249,41 @@ private slots:
         QVERIFY(!m_asked.first().hasQueryItem(QStringLiteral("taxon_id")));   // all life
         QCOMPARE(m_asked.first().queryItemValue(QStringLiteral("radius")), QStringLiteral("25.0"));
 
+        // The months searched: the trip's fixed on, others to add.
+        auto *nov = targets->findChild<QToolButton *>(QStringLiteral("planMonth11"));
+        auto *jan = targets->findChild<QToolButton *>(QStringLiteral("planMonth1"));
+        QVERIFY(nov && jan);
+        QVERIFY(nov->isChecked());
+        QVERIFY(nov->font().bold());
+        nov->click();   // the trip's: stays on, nothing asked
+        QVERIFY(nov->isChecked());
+        QVERIFY(!jan->isChecked());
+        QVERIFY(jan->isEnabled());
+        m_asked.clear();
+        jan->click();
+        QTRY_COMPARE(m_asked.size(), 1);
+        QCOMPARE(m_asked.first().queryItemValue(QStringLiteral("month")), QStringLiteral("11,1"));
+        QCOMPARE(plan::parseTrip(m_app->settings().lifeListTrips().at(1)).alsoMonths, QList<int>{1});
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        // Any month: every chip on, none to change.
+        auto *anyMonth = targets->findChild<QCheckBox *>(QStringLiteral("planAnyTime"));
+        m_asked.clear();
+        anyMonth->setChecked(true);
+        QTRY_COMPARE(m_asked.size(), 1);
+        QVERIFY(!m_asked.first().hasQueryItem(QStringLiteral("month")));
+        QVERIFY(targets->findChild<QToolButton *>(QStringLiteral("planMonth6"))->isChecked());
+        QVERIFY(!jan->isEnabled());
+        anyMonth->setChecked(false);
+        QVERIFY(jan->isChecked());   // the one added, kept
+        QTRY_COMPARE(m_asked.size(), 2);
+        QCOMPARE(m_asked.last().queryItemValue(QStringLiteral("month")), QStringLiteral("11,1"));
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        m_asked.clear();
+        jan->click();   // and off again
+        QTRY_COMPARE(m_asked.size(), 1);
+        QCOMPARE(m_asked.first().queryItemValue(QStringLiteral("month")), QStringLiteral("11"));
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+
         // Saved: the place is the plan's, and a trip's.
         const plan::TripPlan saved = plan::parseTrip(m_app->settings().lifeListTrips().at(1));
         QVERIFY(saved.hasPlace);
@@ -232,13 +293,28 @@ private slots:
 
         // The robin (photographed before) and the whistler (its subspecies)
         // are left out; the raven, photographed on the trip, is ticked.
-        QCOMPARE(names(tree), (QStringList{QStringLiteral("Little Raven (Corvus mellori)"),
-                                           QStringLiteral("Brown Thornbill (Acanthiza pusilla)")}));
+        QCOMPARE(names(tree), (QStringList{QStringLiteral("Corvus mellori · Little Raven"),
+                                           QStringLiteral("Acanthiza pusilla · Brown Thornbill")}));
+        QCOMPARE(tree->topLevelItem(0)->data(TargetsPage::kNameColumn, TargetsPage::kCommonRole).toString(),
+                 QStringLiteral("Little Raven"));
         QVERIFY(!tree->isColumnHidden(TargetsPage::TripColumn));
-        QCOMPARE(row(tree, QStringLiteral("Little Raven"))->text(TargetsPage::TripColumn), QStringLiteral("✓"));
-        QVERIFY(row(tree, QStringLiteral("Brown Thornbill"))->text(TargetsPage::TripColumn).isEmpty());
+        QCOMPARE(row(tree, QStringLiteral("Corvus mellori"))->text(TargetsPage::TripColumn), QStringLiteral("✓"));
+        QVERIFY(row(tree, QStringLiteral("Acanthiza pusilla"))->text(TargetsPage::TripColumn).isEmpty());
         auto *status = targets->findChild<QLabel *>(QStringLiteral("planStatus"));
         QVERIFY2(status->text().contains(QStringLiteral("2 you've photographed are left out")), qPrintable(status->text()));
+
+        // Ticked as seen in the Reference Tree: said beside the name, while
+        // it's not photographed (the raven is).
+        catalogue::SeenStore seen(m_app->database().connectionName());
+        QVERIFY(seen.setSeen(5555, true));
+        QVERIFY(seen.setSeen(8000, true));
+        targets->header()->filter()->setText(QStringLiteral(" "));   // listed again
+        targets->header()->filter()->clear();
+        QVERIFY(row(tree, QStringLiteral("Acanthiza pusilla"))->data(TargetsPage::kNameColumn, TargetsPage::kSeenRole).toBool());
+        QVERIFY(!row(tree, QStringLiteral("Corvus mellori"))->data(TargetsPage::kNameColumn, TargetsPage::kSeenRole).toBool());
+        QCOMPARE(tree->columnCount(), 5);   // no Seen column
+        QVERIFY(seen.setSeen(5555, false));
+        QVERIFY(seen.setSeen(8000, false));
         QVERIFY2(status->text().contains(QStringLiteral("you photographed 1 of the 2 target(s)")), qPrintable(status->text()));
 
         // Photographed too: all four, with your photos.
@@ -246,8 +322,8 @@ private slots:
         include->setChecked(true);
         QCOMPARE(tree->topLevelItemCount(), 4);
         QVERIFY(!tree->isColumnHidden(TargetsPage::YouColumn));
-        QCOMPARE(row(tree, QStringLiteral("Golden Whistler"))->text(TargetsPage::YouColumn), QStringLiteral("1 photo(s)"));
-        QCOMPARE(row(tree, QStringLiteral("Brown Thornbill"))->text(TargetsPage::YouColumn), QStringLiteral("New"));
+        QCOMPARE(row(tree, QStringLiteral("Pachycephala pectoralis"))->text(TargetsPage::YouColumn), QStringLiteral("1 photo(s)"));
+        QCOMPARE(row(tree, QStringLiteral("Acanthiza pusilla"))->text(TargetsPage::YouColumn), QStringLiteral("New"));
         include->setChecked(false);
 
         // The panel's details come from iNaturalist's answer.
@@ -286,6 +362,206 @@ private slots:
         QTRY_COMPARE(m_asked.size(), 1);   // asked again for it
         QCOMPARE(lookFor->currentText(), QStringLiteral("Birds"));
         QCOMPARE(where->text(), QStringLiteral("-37.90, 144.22"));
+    }
+
+    void pinsChartMapAndExport()
+    {
+        plan::TripPlan p;
+        p.name = QStringLiteral("Pins");
+        p.from = QDate(2026, 11, 19);
+        p.to = QDate(2026, 11, 21);
+        p.hasPlace = true;
+        p.latitude = -37.9;
+        p.longitude = 144.22;
+        p.placeLabel = QStringLiteral("Anakie");
+        m_app->settings().setLifeListTrips({plan::formatTrip(p)});
+        auto *targets = new TargetsPage(*m_app);
+        PlanView view(*m_app, targets, targets);
+        auto *tree = targets->list();
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        // The map shows the place and the circle.
+        QVERIFY(targets->map()->hasPin());
+        QVERIFY(targets->map()->hasCircle());
+        QCOMPARE(targets->map()->pinLatitude(), -37.9);
+
+        // Pin the thornbill: it sorts first, and is saved in the plan.
+        QCOMPARE(tree->topLevelItem(0)->data(TargetsPage::kNameColumn, TargetsPage::kInatIdRole).toLongLong(), qint64(8000));
+        targets->togglePins({5555});
+        QCOMPARE(tree->topLevelItem(0)->data(TargetsPage::kNameColumn, TargetsPage::kInatIdRole).toLongLong(), qint64(5555));
+        QCOMPARE(plan::parseTrip(m_app->settings().lifeListTrips().at(0)).pinned, QList<qint64>{5555});
+        // K on the raven pins it too; Pinned only lists the two.
+        tree->setCurrentItem(row(tree, QStringLiteral("Corvus")));
+        QTest::keyClick(tree, Qt::Key_K);
+        QCOMPARE(plan::parseTrip(m_app->settings().lifeListTrips().at(0)).pinned, (QList<qint64>{5555, 8000}));
+        tree->setCurrentItem(row(tree, QStringLiteral("Corvus")));
+        QTest::keyClick(tree, Qt::Key_K);   // and off again
+        QCOMPARE(plan::parseTrip(m_app->settings().lifeListTrips().at(0)).pinned, QList<qint64>{5555});
+        targets->findChild<QToolButton *>(QStringLiteral("planPinnedOnly"))->setChecked(true);
+        QCOMPARE(tree->topLevelItemCount(), 1);
+        targets->findChild<QToolButton *>(QStringLiteral("planPinnedOnly"))->setChecked(false);
+
+        // The season chart for the one chosen, the trip's month marked.
+        tree->setCurrentItem(row(tree, QStringLiteral("Acanthiza")));
+        QTRY_COMPARE(targets->monthBars()->counts().size(), 12);
+        QCOMPARE(targets->monthBars()->bestMonths(), (QList<int>{10, 11, 5}));
+
+        // Export asks for the charts not fetched yet, so every row has its
+        // best months; Stop hands over what's in. (Both were seen above: a
+        // wider circle makes them new.)
+        auto *radius = targets->findChild<QSpinBox *>(QStringLiteral("planRadius"));
+        radius->setValue(30);
+        emit radius->editingFinished();
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        QVERIFY(targets->shownRows().first().bestMonths.isEmpty());
+        bool finished = false, complete = false;
+        targets->fetchBestMonths([&](bool all) { finished = true; complete = all; });
+        QVERIFY(targets->isFetchingMonths());
+        targets->stopFetchingMonths();   // stopped part way: the export goes ahead, saying so
+        QVERIFY(finished);
+        QVERIFY(!complete);
+        QVERIFY(!targets->isFetchingMonths());
+        finished = false;
+        targets->fetchBestMonths([&](bool all) { finished = true; complete = all; });
+        QVERIFY(targets->isFetchingMonths());
+        QTRY_VERIFY(finished);
+        QVERIFY(complete);
+        for (const TargetsPage::Row &r : targets->shownRows())
+            QCOMPARE(r.bestMonths, (QList<int>{10, 11, 5}));
+        finished = false;
+        targets->fetchBestMonths([&](bool all) { finished = true; complete = all; });
+        QVERIFY(finished && complete);   // nothing left to ask
+
+        // Exported: a spreadsheet, and a PDF checklist.
+        QTemporaryDir out;
+        QString error;
+        QVERIFY2(targets->exportTo(out.filePath(QStringLiteral("t.csv")), &error), qPrintable(error));
+        QFile csv(out.filePath(QStringLiteral("t.csv")));
+        QVERIFY(csv.open(QIODevice::ReadOnly));
+        const QStringList lines = QString::fromUtf8(csv.readAll()).trimmed().split(QLatin1Char('\n'));
+        QCOMPARE(lines.size(), 3);
+        QCOMPARE(lines.at(1), QStringLiteral("yes,Brown Thornbill,Acanthiza pusilla,10,\"Oct, Nov, May\",,0,"));
+        QVERIFY2(lines.at(2).startsWith(QStringLiteral(",Little Raven,Corvus mellori,30,\"Oct, Nov, May\",")),
+                 qPrintable(lines.at(2)));
+        QVERIFY(lines.at(2).endsWith(QStringLiteral(",yes")));   // on the trip
+        QVERIFY2(targets->exportTo(out.filePath(QStringLiteral("t.pdf")), &error), qPrintable(error));
+        QFile pdf(out.filePath(QStringLiteral("t.pdf")));
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        QVERIFY(pdf.read(5) == "%PDF-");
+
+        // A click on the map looks there instead.
+        m_asked.clear();
+        emit targets->map()->pinMoved(-38.0, 144.5);
+        QTRY_COMPARE(m_asked.size(), 1);
+        QCOMPARE(m_asked.first().queryItemValue(QStringLiteral("lat")), QStringLiteral("-38.00000"));
+        const plan::TripPlan moved = plan::parseTrip(m_app->settings().lifeListTrips().at(0));
+        QCOMPARE(moved.latitude, -38.0);
+        QCOMPARE(moved.placeLabel, QStringLiteral("-38.0000, 144.5000"));
+    }
+
+    void theMapForThePdf()
+    {
+        // Every tile in: drawn at once, the circle and pin over them.
+        PlanMapImage mapper(m_app->tileCache(), -37.9, 144.2, 10, QSize(1280, 640));
+        QVERIFY(mapper.tilesWanted() > 0);
+        seedTiles(mapper);
+        QImage image;
+        bool complete = false, called = false;
+        mapper.start([&](const QImage &i, bool all) { image = i; complete = all; called = true; });
+        QVERIFY(called);
+        QVERIFY(complete);
+        QCOMPARE(image.size(), QSize(1280, 640));
+        QCOMPARE(QColor(image.pixel(5, 5)), QColor(0x40, 0x80, 0xc0));   // a tile, not the blank
+        // Somewhere with no tiles: given up on after the wait, drawn blank.
+        PlanMapImage far(m_app->tileCache(), 10.0, 10.0, 5, QSize(400, 200));
+        called = false;
+        far.start([&](const QImage &i, bool all) { image = i; complete = all; called = true; }, 50);
+        QTRY_VERIFY(called);
+        QVERIFY(!complete);
+        QCOMPARE(image.size(), QSize(400, 200));
+    }
+
+    void exportingKeepsThePlanOnShow()
+    {
+        plan::TripPlan p;
+        p.name = QStringLiteral("Export Trip");
+        p.from = QDate(2027, 3, 1);
+        p.to = QDate(2027, 3, 4);
+        p.hasPlace = true;
+        p.latitude = -37.9;
+        p.longitude = 144.2;
+        p.radiusKm = 12;
+        p.placeLabel = QStringLiteral("Anakie");
+        m_app->settings().setLifeListTrips({plan::formatTrip(p)});
+        m_app->settings().setAdvancedFeatures(true);
+        PlanMapImage tiles(m_app->tileCache(), p.latitude, p.longitude, p.radiusKm, QSize(1280, 640));
+        seedTiles(tiles);
+
+        MainWindow window(*m_app);
+        auto *planAction = window.findChild<QAction *>(QStringLiteral("viewPlanAction"));
+        auto *library = window.findChild<QAction *>(QStringLiteral("viewLibraryAction"));
+        planAction->trigger();
+        auto *targets = window.findChild<TargetsPage *>();
+        auto *view = window.findChild<PlanView *>();
+        auto *tree = targets->findChild<QTreeWidget *>(QStringLiteral("planTargets"));
+        QTRY_VERIFY(tree->topLevelItemCount() > 0);
+        auto *exportButton = targets->findChild<QPushButton *>(QStringLiteral("planExport"));
+        QVERIFY(exportButton);
+
+        // Under way: only Stop. The plan, its inputs and the other views wait.
+        QTemporaryDir out;
+        const QString pdfPath = out.filePath(QStringLiteral("trip.pdf"));
+        QSignalSpy exported(targets, &TargetsPage::exported);
+        targets->exportPlan(pdfPath);
+        QVERIFY(targets->isExporting());
+        QCOMPARE(exportButton->text(), QStringLiteral("Stop"));
+        QVERIFY(exportButton->isEnabled());
+        QVERIFY(!targets->findChild<QSpinBox *>(QStringLiteral("planRadius"))->isEnabled());
+        QVERIFY(!targets->map()->isEnabled());
+        QVERIFY(!view->plans()->isEnabled());
+        QVERIFY(!view->newPlanAction()->isEnabled());
+        QVERIFY(!library->isEnabled());
+        QVERIFY(!window.findChild<QAction *>(QStringLiteral("viewNotInTreeAction"))->isEnabled());
+        // Asked for another view anyway (a link, a shortcut): back to the plan.
+        library->setEnabled(true);
+        library->setChecked(true);
+        library->setEnabled(false);
+        QTRY_VERIFY(planAction->isChecked());
+        auto *stack = qobject_cast<QStackedWidget *>(view->parentWidget());
+        QCOMPARE(stack->currentWidget(), view);
+        // Basic would hide it: refused.
+        window.findChild<QAction *>(QStringLiteral("advancedFeaturesAction"))->trigger();
+        QVERIFY(planAction->isVisible());
+        QTRY_VERIFY(window.findChild<QAction *>(QStringLiteral("advancedFeaturesAction"))->isChecked());
+
+        // Left to finish: the months, then the map, then saved.
+        QTRY_COMPARE_WITH_TIMEOUT(exported.size(), 1, 10000);
+        QCOMPARE(exported.first().at(1).toString(), QString());
+        QVERIFY(!targets->isExporting());
+        QCOMPARE(exportButton->text(), QStringLiteral("Export…"));
+        QVERIFY(targets->findChild<QSpinBox *>(QStringLiteral("planRadius"))->isEnabled());
+        QVERIFY(view->plans()->isEnabled());
+        QVERIFY(library->isEnabled());
+        QFile pdf(pdfPath);
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        const QByteArray bytes = pdf.readAll();
+        QVERIFY(bytes.startsWith("%PDF-"));
+        QVERIFY2(bytes.contains("/Subtype /Image") || bytes.contains("/Subtype/Image"), "the map is in it");
+
+        // Stopped part way: saved at once with what's in.
+        auto *radius = targets->findChild<QSpinBox *>(QStringLiteral("planRadius"));
+        radius->setValue(13);   // new charts to fetch, and a map with tiles missing
+        emit radius->editingFinished();
+        QTRY_VERIFY(tree->topLevelItemCount() > 0);
+        const QString stopped = out.filePath(QStringLiteral("stopped.pdf"));
+        targets->exportPlan(stopped);
+        QVERIFY(targets->isExporting());
+        exportButton->click();   // Stop
+        QTRY_COMPARE(exported.size(), 2);
+        QVERIFY(!targets->isExporting());
+        QVERIFY(QFile::exists(stopped));
+        QVERIFY(library->isEnabled());
+        library->trigger();
+        QVERIFY(library->isChecked());
     }
 
     void tripsEditorKeepsThePlan()

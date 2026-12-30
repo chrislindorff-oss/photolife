@@ -16,7 +16,8 @@ namespace pl::plan {
 //   4  "lat,lon,radiusKm"   where to look (empty: no place yet)
 //   5  the place's name as found ("Anakie, Victoria")
 //   6  what to look for: "" (all life), "taxon:<id>|<name>" or "tree:<project id>"
-//   7  flags: "anytime" (any month, not the trip's months)
+//   7  flags, comma-separated: "anytime" (any month, not the trip's months),
+//      "also<n>" (month n searched too, besides the trip's)
 //   8  pinned targets' iNaturalist ids, comma-separated
 struct TripPlan
 {
@@ -33,6 +34,7 @@ struct TripPlan
 
     QString lookFor;
     bool anyTime = false;
+    QList<int> alsoMonths;   // searched besides the trip's months (1-12, in order)
     QList<qint64> pinned;
 
     // What `lookFor` means.
@@ -44,9 +46,12 @@ struct TripPlan
 
     // The circle's bounding box, when there's a place.
     std::optional<geo::GeoBox> circleBox() const;
-    // The months iNaturalist is asked about: the trip's (any year), or none
-    // (any month) with anyTime, no dates, or dates spanning a year.
+    // The months iNaturalist is asked about (any year): the trip's, then
+    // alsoMonths not among them. None (any month) with anyTime, dates
+    // spanning a year, all twelve, or neither dates nor months added.
     QList<int> months() const;
+    // Just the trip's (monthsCovered()).
+    QList<int> tripMonths() const;
 };
 
 TripPlan parseTrip(const QString &line);

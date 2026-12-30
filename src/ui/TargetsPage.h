@@ -5,8 +5,12 @@
 #include "ui/TaxonPanel.h"
 
 #include <QHash>
+#include <QImage>
+#include <QPointer>
+#include <QSet>
 #include <QWidget>
 
+#include <functional>
 #include <optional>
 
 class QAbstractButton;
@@ -19,6 +23,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSpinBox;
+class QToolButton;
 class QStringListModel;
 class QTreeWidget;
 
@@ -26,6 +31,8 @@ namespace pl {
 
 class Application;
 class EmptyCard;
+class LocationPickerMap;
+class MonthBars;
 class TabHeader;
 
 // The Trip Planner's targets for a plan: what you could photograph at its
@@ -57,8 +64,53 @@ public:
     TabHeader *header() const { return m_header; }
     QTreeWidget *list() const { return m_tree; }
     static constexpr int kInatIdRole = Qt::UserRole + 1;   // on the Species column
+    static constexpr int kScientificRole = Qt::UserRole + 2;
+    static constexpr int kCommonRole = Qt::UserRole + 3;
+    static constexpr int kPhotoUrlRole = Qt::UserRole + 4;
+    // Ticked as seen in the Reference Tree, and not photographed yet: said
+    // beside the name.
+    static constexpr int kSeenRole = Qt::UserRole + 6;
     static constexpr int kNameColumn = 1;
-    enum Column { CountColumn, NameColumn, YouColumn, TripColumn, SeenColumn };
+    enum Column { CountColumn, NameColumn, YouColumn, TripColumn, PinColumn };
+    // The season chart for the target chosen (the window puts it in the panel).
+    MonthBars *monthBars() const { return m_monthBars; }
+    LocationPickerMap *map() const { return m_map; }
+    // Whether a taxon is in the tree open on the left (Show in the Reference Tree).
+    void setInOpenTree(std::function<bool(qint64)> inTree) { m_inOpenTree = std::move(inTree); }
+    // Pins or unpins the targets (pinned ones sort first, and are saved in the plan).
+    void togglePins(const QList<qint64> &ids);
+    // What's listed, for export.
+    struct Row
+    {
+        qint64 inatId = 0;
+        QString scientificName;
+        QString commonName;
+        int records = 0;
+        bool pinned = false;
+        bool seen = false;
+        int yourPhotos = 0;
+        bool onTrip = false;
+        QList<int> bestMonths;   // when its season chart was fetched
+    };
+    QList<Row> shownRows() const;
+    // CSV (.csv) or a PDF checklist (anything else), of what's listed.
+    // `map`: the place on a street map, for the PDF.
+    bool exportTo(const QString &path, QString *error = nullptr, const QImage &map = {}) const;
+    // Exports to `path` as Export... does once a file is chosen: the best
+    // months fetched first, then the map's tiles (PDF), then saved. Until
+    // it's saved the plan can't be left (exportingChanged()); Stop
+    // (stopExport()) saves with what's in.
+    void exportPlan(const QString &path);
+    bool isExporting() const { return !m_exportFile.isEmpty(); }
+    void stopExport();
+    // Fetches the season charts not yet fetched for the targets listed (their
+    // best months, for export), one after another; `done(complete)` when all
+    // are in, or with false when stopped (stopFetchingMonths()). Another plan
+    // chosen meanwhile drops it, without `done`.
+    void fetchBestMonths(std::function<void(bool complete)> done);
+    // `finish`: `done(false)` is called (the export goes ahead with what's in).
+    void stopFetchingMonths(bool finish = true);
+    bool isFetchingMonths() const { return m_monthsRun > 0; }
     // The empty card's button with no plan chosen.
     void setCardActions(QAction *newPlan);
     bool isCardShown() const;
@@ -80,9 +132,14 @@ signals:
     void cardShown(bool shown);   // the empty card, or the list
     // The plan was changed here (place, radius, dates, what to look for).
     void planEdited(const pl::plan::TripPlan &plan);
+    // An export started or ended: while it runs, the plan stays on show.
+    void exportingChanged(bool exporting);
+    // Saved (or not, with `error`).
+    void exported(const QString &path, const QString &error);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void changeEvent(QEvent *event) override;
     void showEvent(QShowEvent *event) override;
 
 private:
@@ -93,6 +150,14 @@ private:
     };
 
     void findPlace();
+    void placeFound(double latitude, double longitude, const QString &label, const QString &note);
+    void showPlaceOnMap();
+    void updateMonthBars();
+    void exportChosen();
+    void writeExport(bool complete);
+    void finishExport(bool complete, const QImage &map);
+    void setExporting(bool on);
+    QString histogramKey(qint64 inatId) const;
     void find(int page = 1);
     void fill();
     void updateCard();
@@ -100,6 +165,7 @@ private:
     void refillLookFor();
     void lookForChosen();
     void edited();   // the inputs into m_plan, then planEdited()
+    void updateMonthChips();   // the trip's months on (fixed), the ones added on
     bool tripStarted() const;
     int photosBefore(qint64 species) const;   // yours, other than on the trip
 
@@ -113,9 +179,23 @@ private:
     QDateEdit *m_from = nullptr;
     QDateEdit *m_to = nullptr;
     QCheckBox *m_anyTime = nullptr;
+    QList<QToolButton *> m_monthChips;   // Jan..Dec: the months searched
     QComboBox *m_lookFor = nullptr;
     QAbstractButton *m_hideSeen = nullptr;
     QAbstractButton *m_includePhotographed = nullptr;
+    QAbstractButton *m_pinnedOnly = nullptr;
+    QAbstractButton *m_showMap = nullptr;
+    QPushButton *m_export = nullptr;
+    int m_monthsRun = 0;        // the fetch running for export (0: none)
+    int m_monthsRuns = 0;       // runs started, so a stopped one's replies are dropped
+    std::function<void(bool)> m_monthsDone;
+    QString m_exportFile;       // being exported to (empty: no export)
+    QPointer<class PlanMapImage> m_exportMapper;   // the PDF's map, while its tiles come
+    QList<QPair<QPointer<QWidget>, bool>> m_lockedWhileExporting;   // and whether each was enabled
+    LocationPickerMap *m_map = nullptr;
+    MonthBars *m_monthBars = nullptr;
+    QHash<QString, QList<int>> m_histograms;   // records by month, per place and taxon
+    std::function<bool(qint64)> m_inOpenTree;
     TabHeader *m_header = nullptr;
     QStackedWidget *m_body = nullptr;
     EmptyCard *m_card = nullptr;

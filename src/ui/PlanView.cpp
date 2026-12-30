@@ -21,6 +21,24 @@
 #include <QVBoxLayout>
 
 namespace pl {
+namespace {
+// "19–21 Dec", "28 Nov – 3 Dec", "28 Dec – 3 Jan 2027": the year only when
+// it isn't this one.
+QString shortDates(const QDate &from, const QDate &to, const QLocale &locale)
+{
+    if (!from.isValid() || !to.isValid())
+        return {};
+    const int thisYear = QDate::currentDate().year();
+    const QString year = to.year() != thisYear ? QStringLiteral(" %1").arg(to.year()) : QString();
+    if (from == to)
+        return locale.toString(from, QStringLiteral("d MMM")) + year;
+    if (from.year() == to.year() && from.month() == to.month())
+        return QStringLiteral("%1\u2013%2").arg(from.day()).arg(locale.toString(to, QStringLiteral("d MMM"))) + year;
+    return QStringLiteral("%1 \u2013 %2").arg(locale.toString(from, QStringLiteral("d MMM")),
+                                               locale.toString(to, QStringLiteral("d MMM")))
+           + year;
+}
+} // namespace
 
 PlanView::PlanView(Application &app, TargetsPage *targets, QWidget *targetsTab, QWidget *parent)
     : QWidget(parent), m_app(app), m_targets(targets)
@@ -58,6 +76,7 @@ PlanView::PlanView(Application &app, TargetsPage *targets, QWidget *targetsTab, 
     connect(m_delete, &QPushButton::clicked, this, &PlanView::deletePlan);
 
     auto *side = new QWidget(this);
+    side->setMinimumWidth(240);
     auto *sideLayout = new QVBoxLayout(side);
     sideLayout->setContentsMargins(0, 0, 0, 0);
     auto *top = new QHBoxLayout;
@@ -72,6 +91,14 @@ PlanView::PlanView(Application &app, TargetsPage *targets, QWidget *targetsTab, 
     sideLayout->addLayout(buttons);
 
     connect(targets, &TargetsPage::planEdited, this, &PlanView::save);
+    // Exporting: the plan stays chosen until it's saved (or stopped).
+    connect(targets, &TargetsPage::exportingChanged, this, [this](bool exporting) {
+        m_list->setEnabled(!exporting);
+        m_newPlan->setEnabled(!exporting);
+        updateButtons();
+        if (!exporting && m_app.settings().lifeListTrips() != m_trips)
+            reload();   // changed meanwhile
+    });
 
     auto *split = new QSplitter(Qt::Horizontal, this);
     split->setObjectName(QStringLiteral("planSplit"));
@@ -80,7 +107,7 @@ PlanView::PlanView(Application &app, TargetsPage *targets, QWidget *targetsTab, 
     split->addWidget(targetsTab);
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
-    split->setSizes({220, 900});
+    split->setSizes({260, 900});
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 6, 6, 6);
     layout->addWidget(split);
@@ -96,6 +123,8 @@ void PlanView::showEvent(QShowEvent *event)
 
 void PlanView::reload()
 {
+    if (m_targets->isExporting())
+        return;   // once it's saved
     const QString current = m_list->currentItem() ? m_list->currentItem()->text() : QString();
     m_trips = m_app.settings().lifeListTrips();
     const QLocale locale;
@@ -107,18 +136,15 @@ void PlanView::reload()
         for (const QString &line : std::as_const(m_trips)) {
             const plan::TripPlan p = plan::parseTrip(line);
             auto *item = new QListWidgetItem(p.name, m_list);
-            QString when = p.from.isValid() && p.to.isValid()
-                               ? QStringLiteral("%1 \u2013 %2").arg(locale.toString(p.from, QLocale::ShortFormat),
-                                                                    locale.toString(p.to, QLocale::ShortFormat))
-                               : tr("No dates");
-            item->setData(RowDelegate::DetailRole,
-                          when + QStringLiteral(" \u00b7 ") + (p.hasPlace ? p.placeLabel : tr("no place yet")));
+            // The place under the name; the dates, short, at the right.
+            item->setData(RowDelegate::DetailRole, p.hasPlace ? p.placeLabel : tr("no place yet"));
+            item->setData(RowDelegate::CountRole, shortDates(p.from, p.to, locale));
+            item->setToolTip(QStringLiteral("%1\n%2 \u2013 %3").arg(p.name, locale.toString(p.from, QLocale::LongFormat),
+                                                                    locale.toString(p.to, QLocale::LongFormat)));
             if (p.from.isValid() && p.from > today)
                 item->setData(RowDelegate::ChipsRole, QStringList{tr("Upcoming") + QStringLiteral("|accent")});
             else if (p.from.isValid() && p.from <= today && (!p.to.isValid() || p.to >= today))
                 item->setData(RowDelegate::ChipsRole, QStringList{tr("On now") + QStringLiteral("|ok")});
-            if (!p.pinned.isEmpty())
-                item->setData(RowDelegate::CountRole, tr("%n pinned", nullptr, int(p.pinned.size())));
             if (p.name == current && select < 0)
                 select = m_list->count() - 1;
         }
@@ -248,7 +274,7 @@ void PlanView::deletePlan()
 
 void PlanView::updateButtons()
 {
-    const bool chosen = m_list->currentRow() >= 0;
+    const bool chosen = m_list->currentRow() >= 0 && !m_targets->isExporting();
     m_rename->setEnabled(chosen);
     m_delete->setEnabled(chosen);
 }

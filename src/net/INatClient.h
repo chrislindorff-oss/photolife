@@ -219,6 +219,12 @@ public:
                            const QList<int> &months, int page, int perPage,
                            std::function<void(Outcome<SpeciesCountsPage>)> done);
 
+    // GET /v1/observations/histogram?interval=month_of_year&taxon_id=&lat=&lng=&radius=&verifiable=true:
+    // how many records of a taxon near a spot fall in each month (any year) --
+    // the Trip Planner's season chart. `done` gets 12 counts, January first.
+    void monthHistogram(qint64 taxonId, double latitude, double longitude, double radiusKm,
+                        std::function<void(Outcome<QList<int>>)> done);
+
     // GET /v1/observations/species_counts?taxon_id=&place_id=&verifiable=true&page=
     // With several places, each species once (recorded in any of them), so
     // total_results counts them uniquely.

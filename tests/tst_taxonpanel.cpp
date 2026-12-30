@@ -2,6 +2,7 @@
 // and rows, its buttons' state, and the empty text.
 
 #include "ui/TaxonPanel.h"
+#include "util/TaxonNames.h"
 
 #include <QPushButton>
 #include <QSignalSpy>
@@ -43,7 +44,17 @@ private slots:
         info.introduced = true;
         panel.setInfo(info);
         QVERIFY(!panel.isEmptyShown());
+        // Scientific name first (the default), in italics, the common name under it.
+        QCOMPARE(panel.title(), QStringLiteral("Diuris fragrantissima"));
+        QVERIFY(panel.titleItalic());
+        QCOMPARE(panel.subtitleHtml(), QStringLiteral("Sunshine Diuris"));
+        // Common name first: the scientific one under it, in italics.
+        names::setCommonFirst(true);
+        panel.setInfo(info);
         QCOMPARE(panel.title(), QStringLiteral("Sunshine Diuris"));
+        QVERIFY(!panel.titleItalic());
+        QCOMPARE(panel.subtitleHtml(), QStringLiteral("<i>Diuris fragrantissima</i>"));
+        names::setCommonFirst(false);
         const QString badges = panel.badgesText();
         QVERIFY2(badges.contains(QStringLiteral("species")), qPrintable(badges));
         QVERIFY(badges.contains(QStringLiteral("Critically Endangered")));

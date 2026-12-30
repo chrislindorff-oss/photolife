@@ -193,7 +193,7 @@ bool edit(Application &app, QWidget *parent, int *added)
     dates->addWidget(new QLabel(tr("to"), section));
     dates->addWidget(to);
     dates->addStretch(1);
-    form->addRow(tr("Dates:"), dates);
+    form->addRow(tr("Trip dates:"), dates);
     form->addRow(tr("Places:"), place);
     auto *sectionButtons = new QHBoxLayout;
     sectionButtons->addWidget(message, 10);

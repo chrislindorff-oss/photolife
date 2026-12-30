@@ -436,6 +436,43 @@ void INatClient::speciesCountsNear(qint64 taxonId, double latitude, double longi
     getSpeciesCountsPage(url, std::move(done));
 }
 
+void INatClient::monthHistogram(qint64 taxonId, double latitude, double longitude, double radiusKm,
+                                std::function<void(Outcome<QList<int>>)> done)
+{
+    QUrl url(m_baseUrl + QStringLiteral("/observations/histogram"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("taxon_id"), QString::number(taxonId));
+    q.addQueryItem(QStringLiteral("lat"), QString::number(latitude, 'f', 5));
+    q.addQueryItem(QStringLiteral("lng"), QString::number(longitude, 'f', 5));
+    q.addQueryItem(QStringLiteral("radius"), QString::number(radiusKm, 'f', 1));
+    q.addQueryItem(QStringLiteral("date_field"), QStringLiteral("observed"));
+    q.addQueryItem(QStringLiteral("interval"), QStringLiteral("month_of_year"));
+    q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
+    url.setQuery(q);
+    request(url, [done = std::move(done)](HttpResponse resp) {
+        Outcome<QList<int>> out;
+        if (!resp.error.isEmpty() || !resp.ok()) {
+            out.error = resp.error.isEmpty() ? QStringLiteral("HTTP %1").arg(resp.status) : resp.error;
+            done(out);
+            return;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(resp.body);
+        const QJsonObject months = doc.object()
+                                       .value(QStringLiteral("results"))
+                                       .toObject()
+                                       .value(QStringLiteral("month_of_year"))
+                                       .toObject();
+        if (!doc.isObject() || months.isEmpty()) {
+            out.error = QStringLiteral("unexpected reply");
+            done(out);
+            return;
+        }
+        for (int m = 1; m <= 12; ++m)
+            out.value << months.value(QString::number(m)).toInt();
+        done(out);
+    });
+}
+
 void INatClient::userSpeciesCounts(const QString &userLogin, qint64 taxonId, const PlaceFilter &places,
                                    ObservationQuality quality, int page, int perPage,
                                    std::function<void(Outcome<SpeciesCountsPage>)> done)

@@ -514,12 +514,12 @@ int main(int argc, char *argv[])
             // view-mode split, and across the Reference Tree mode's own tab order/insertions):
             //   0 Photos of Tree Selection, 1 All Library Photos, 2 Review Unmatched,
             //   3 Unphotographed Taxa, 4 Reference Photos, 5 My Best Shots, 6 Map,
-            //   7 iNaturalist (Download My Observations), 8 Not in Any Tree,
-            //   9 Photographic Life List, 10 Organise New Photos (the last folder
-            //   opened, its fifth photo selected).
+            //   7 iNaturalist (Download My Observations), 8 Not in Any Tree (in
+            //   Review), 9 Photographic Life List, 10 Organise New Photos (the last
+            //   folder opened, its fifth photo selected), 11 the Trip Planner.
             // Values are indices within the Reference Tree mode's QTabWidget (Photos, Map,
-            // Best, Missing, Life List, Stats, Targets, Not in Any Tree, Reference).
-            static const int kTreeTabIndex[] = {0, -1, -1, 3, 8, 2, 1, -1, 7, 4};
+            // Best, Missing, Life List, Stats, Reference).
+            static const int kTreeTabIndex[] = {0, -1, -1, 3, 6, 2, 1, -1, -1, 4};
             for (QWidget *w : QApplication::topLevelWidgets()) {
                 auto *treeAction = w->findChild<QAction *>(QStringLiteral("viewTreeAction"));
                 auto *libraryAction = w->findChild<QAction *>(QStringLiteral("viewLibraryAction"));
@@ -535,6 +535,12 @@ int main(int argc, char *argv[])
                 } else if (tab == 7) {
                     if (inatAction)
                         inatAction->setChecked(true);
+                } else if (tab == 8) {
+                    if (auto *notInTree = w->findChild<QAction *>(QStringLiteral("viewNotInTreeAction")))
+                        notInTree->trigger();
+                } else if (tab == 11) {
+                    if (auto *planAction = w->findChild<QAction *>(QStringLiteral("viewPlanAction")))
+                        planAction->setChecked(true);
                 } else if (tab == 10) {
                     if (auto *organiseAction = w->findChild<QAction *>(QStringLiteral("viewOrganiseAction")))
                         organiseAction->setChecked(true);

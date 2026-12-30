@@ -43,6 +43,7 @@ private slots:
     void addObservationPhotoPostsTheFile();
     void fetchObservationsReadsTheCommunitysView();
     void identificationsAreComparedThroughTheTree();
+    void recordsByMonthNearAPlace();
     void speciesNearAPlaceAsksByRadiusAndMonth();
 
 private:
@@ -588,6 +589,28 @@ void TestINatClient::speciesNearAPlaceAsksByRadiusAndMonth()
     QTRY_VERIFY(done);
     QCOMPARE(query.queryItemValue(QStringLiteral("month")), QStringLiteral("12,1"));
     QVERIFY(!query.hasQueryItem(QStringLiteral("taxon_id")));   // all life
+}
+
+void TestINatClient::recordsByMonthNearAPlace()
+{
+    QUrlQuery query;
+    QString path;
+    wire([&](const Transport::Request &req, int) {
+        query = QUrlQuery(req.url);
+        path = req.url.path();
+        return FakeTransport::ok(R"({"total_results": 12, "results": {"month_of_year":
+            {"1": 5, "2": 0, "3": 1, "4": 0, "5": 9, "6": 0, "7": 0, "8": 0, "9": 2, "10": 30, "11": 12, "12": 7}}})");
+    });
+    Outcome<QList<int>> got;
+    bool done = false;
+    m_inat->monthHistogram(12936, -37.9, 144.2, 25, [&](auto o) { got = o; done = true; });
+    QTRY_VERIFY(done);
+    QVERIFY2(got.ok(), qPrintable(got.error));
+    QVERIFY(path.endsWith(QLatin1String("/observations/histogram")));
+    QCOMPARE(query.queryItemValue(QStringLiteral("interval")), QStringLiteral("month_of_year"));
+    QCOMPARE(query.queryItemValue(QStringLiteral("taxon_id")), QStringLiteral("12936"));
+    QCOMPARE(query.queryItemValue(QStringLiteral("radius")), QStringLiteral("25.0"));
+    QCOMPARE(got.value, (QList<int>{5, 0, 1, 0, 9, 0, 0, 0, 2, 30, 12, 7}));
 }
 
 void TestINatClient::identificationsAreComparedThroughTheTree()

@@ -12,6 +12,7 @@
 #include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QtMath>
 #include <QPainterPath>
 #include <QToolButton>
 #include <QToolTip>
@@ -94,8 +95,10 @@ void LocationPickerMap::setTrack(const QList<QList<TrackVertex>> &segments)
 
 void LocationPickerMap::fitTo(double south, double west, double north, double east)
 {
-    // Before the dialog is laid out the widget has no real size yet.
-    const QSizeF view(width() > 400 ? width() : 700, height() > 300 ? height() : 560);
+    // Before the dialog is laid out the widget has no real size yet; once
+    // it's on show, its own (a short map, as in the Trip Planner, too).
+    const bool shown = isVisible() && width() >= 100 && height() >= 100;
+    const QSizeF view(shown || width() > 400 ? width() : 700, shown || height() > 300 ? height() : 560);
     int zoom = 17;
     for (; zoom > kMinZoom; --zoom) {
         const QPointF a = geo::lonLatToWorldPixel(west, north, zoom);
@@ -182,12 +185,37 @@ void LocationPickerMap::zoomAround(int zoom, QPointF screen)
     update();
 }
 
+void LocationPickerMap::setCircle(double latitude, double longitude, double radiusKm)
+{
+    m_circleLat = latitude;
+    m_circleLon = longitude;
+    m_circleKm = std::max(0.0, radiusKm);
+    update();
+}
+
 void LocationPickerMap::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.fillRect(rect(), QColor(0xdd, 0xdd, 0xd5));
     drawMapTiles(p, tiles(), origin(), m_zoom, size());
     p.setRenderHint(QPainter::Antialiasing);
+
+    // The search circle: a ring of points the radius away, filled lightly.
+    if (m_circleKm > 0) {
+        QPolygonF ring;
+        const double dLat = qRadiansToDegrees(m_circleKm / 6371.0);
+        const double cosLat = std::max(0.01, std::cos(qDegreesToRadians(m_circleLat)));
+        for (int i = 0; i <= 72; ++i) {
+            const double a = qDegreesToRadians(i * 5.0);
+            ring << toScreen(m_circleLon + dLat / cosLat * std::sin(a), m_circleLat + dLat * std::cos(a));
+        }
+        QColor fill = palette().color(QPalette::Highlight);
+        fill.setAlpha(40);
+        p.setBrush(fill);
+        p.setPen(QPen(palette().color(QPalette::Highlight), 2));
+        p.drawPolygon(ring);
+        p.setBrush(Qt::NoBrush);
+    }
 
     // The GPS track: a line with a white casing, its ends marked. Points
     // that land on the one before (a long stop, or zoomed out) are skipped.

@@ -74,6 +74,32 @@ private slots:
         p.from = QDate(2026, 9, 30);
         p.to = QDate(2026, 10, 2);
         QCOMPARE(p.months(), (QList<int>{9, 10}));
+        QCOMPARE(p.tripMonths(), (QList<int>{9, 10}));
+
+        // Other months searched too: after the trip's, kept with the plan.
+        p.alsoMonths = {3, 10, 4};
+        QCOMPARE(p.months(), (QList<int>{9, 10, 3, 4}));
+        p.name = QStringLiteral("Spring");
+        const TripPlan back = parseTrip(formatTrip(p));
+        QCOMPARE(back.alsoMonths, (QList<int>{3, 4, 10}));
+        QCOMPARE(back.months(), (QList<int>{9, 10, 3, 4}));
+        QVERIFY(!back.anyTime);
+        p.anyTime = true;   // any month wins
+        QVERIFY(p.months().isEmpty());
+        QVERIFY(parseTrip(formatTrip(p)).anyTime);
+        QCOMPARE(parseTrip(formatTrip(p)).alsoMonths, (QList<int>{3, 4, 10}));
+        p.anyTime = false;
+        p.alsoMonths = {1, 2, 3, 4, 5, 6, 7, 8, 11, 12};   // with the trip's: all twelve
+        QVERIFY(p.months().isEmpty());
+        p.from = QDate(2026, 1, 1);   // a year: every month already
+        p.to = QDate(2026, 12, 31);
+        p.alsoMonths = {3};
+        QVERIFY(p.months().isEmpty());
+        TripPlan noDates;
+        noDates.alsoMonths = {5};
+        QCOMPARE(noDates.months(), QList<int>{5});
+        // Nonsense in the flags is ignored.
+        QVERIFY(parseTrip(QStringLiteral("T\t\t\t\t\t\t\talso13,alsox,also0")).alsoMonths.isEmpty());
     }
 
     void circles()

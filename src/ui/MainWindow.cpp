@@ -133,6 +133,7 @@
 #include "ui/TripsDialog.h"
 #include "coverage/PhotoStats.h"
 #include "ui/StoragePanel.h"
+#include "ui/MonthBars.h"
 #include "ui/PlanView.h"
 #include "ui/TargetsPage.h"
 #include "ui/StaleMatchDialog.h"
@@ -1665,8 +1666,11 @@ void MainWindow::refreshKeyboardShortcuts()
              && qobject_cast<TaxonListPage *>(m_tabs->currentWidget()))
         sections.append(TaxonListPage::keySection());
     // An iNaturalist tool: its list's keys.
-    if (view == QLatin1String("plan"))
-        sections.append(TaxonListPage::keySection());
+    if (view == QLatin1String("plan")) {
+        KeySection list = TaxonListPage::keySection();
+        list.keys.append({QStringLiteral("K"), tr("Pin the selected targets, or unpin them.")});
+        sections.append(list);
+    }
     if (view == QLatin1String("inat") && m_inatView) {
         if (const KeySection s = m_inatView->currentKeySection(); !s.keys.isEmpty())
             sections.append(s);
@@ -3369,6 +3373,11 @@ void MainWindow::setCommonNameFirst(bool on)
     for (model::CaptureListModel *m : {m_model, m_taxonModel, m_bestShotModel, m_untreedModel})
         if (m)
             m->refreshCaptions();
+    // The species lists' panels, and the Trip Planner's names.
+    for (TaxonListPage *page : std::as_const(m_taxonPages))
+        page->refreshPanel();
+    if (m_targetsPage)
+        m_targetsPage->list()->viewport()->update();
 }
 
 void MainWindow::applyCaptionFields(int fields)
@@ -3416,6 +3425,18 @@ QAction *MainWindow::advanced(QAction *action)
 
 void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
 {
+    // Basic hides the Trip Planner: not while a plan is being exported.
+    if (!advancedFeatures && m_targetsPage && m_targetsPage->isExporting()) {
+        m_app.notices().warn(tr("The plan is still being exported: wait for it, or press Stop."),
+                             QStringLiteral("plan-exporting"));
+        QTimer::singleShot(0, this, [this] {
+            if (m_advancedFeaturesAction && !m_advancedFeaturesAction->isChecked()) {
+                const QSignalBlocker block(m_advancedFeaturesAction);
+                m_advancedFeaturesAction->setChecked(true);
+            }
+        });
+        return;
+    }
     m_advancedFeatures = advancedFeatures;
     m_app.settings().setAdvancedFeatures(advancedFeatures);
 
@@ -6671,6 +6692,9 @@ void MainWindow::buildCentralWidget()
     m_targetsTab->addList(m_targetsPage->list(), TargetsPage::kInatIdRole, TargetsPage::kNameColumn);
     // The panel tells of a target from iNaturalist's answer: it needn't be in a tree.
     m_targetsTab->setInfoSource([this](qint64 inatId) { return m_targetsPage->info(inatId); });
+    if (m_targetsTab->panel())
+        m_targetsTab->panel()->addSection(m_targetsPage->monthBars(), tr("Records nearby, by month"));
+    m_targetsPage->setInOpenTree([this](qint64 inatId) { return m_coverage.byTaxon.contains(inatId); });
     m_planView = new PlanView(m_app, m_targetsPage, m_targetsTab, this);
     m_targetsTab->setPanelSuppressed(m_targetsPage->isCardShown());
     connect(m_targetsPage, &TargetsPage::cardShown, m_targetsTab, &TaxonListPage::setPanelSuppressed);
@@ -6745,6 +6769,23 @@ void MainWindow::buildCentralWidget()
     connect(m_viewPlanAction, &QAction::toggled, this, [this](bool on) {
         if (on)
             m_targetsPage->refreshPhotographed();
+        // Exporting: the plan stays on show until it's saved (or stopped), else
+        // the export would be lost. Back to it, whatever asked for another view.
+        else if (m_targetsPage->isExporting())
+            QTimer::singleShot(0, this, [this] {
+                if (m_targetsPage->isExporting() && !m_viewPlanAction->isChecked()) {
+                    m_viewPlanAction->setChecked(true);
+                    m_app.notices().warn(tr("The plan is still being exported: wait for it, or press Stop."),
+                                         QStringLiteral("plan-exporting"));
+                }
+            });
+    });
+    // While it exports, the other views can't be chosen.
+    connect(m_targetsPage, &TargetsPage::exportingChanged, this, [this](bool exporting) {
+        for (QAction *a : m_viewModeGroup->actions())
+            if (a != m_viewPlanAction)
+                a->setEnabled(!exporting);
+        m_viewNotInTreeAction->setEnabled(!exporting);
     });
     showView(m_viewOrganiseAction, m_organiseView);
     m_viewLibraryAction->setChecked(true);   // for now: the last view is opened once all is built
@@ -8874,6 +8915,21 @@ void MainWindow::restoreLayout()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    // Exporting a plan: quitting loses it.
+    if (m_targetsPage && m_targetsPage->isExporting() && !m_closeConfirmed) {
+        Confirm c;
+        c.title = tr("Export Plan");
+        c.text = tr("The plan is still being exported.");
+        c.detail = tr("Quit anyway? The checklist isn't saved yet. Or keep exporting, and press Stop to save it with "
+                      "what's been found so far.");
+        c.accept = tr("Quit Without Saving");
+        c.cancel = tr("Keep Exporting");
+        c.risky = true;
+        if (!ConfirmDialog::ask(this, c)) {
+            event->ignore();
+            return;
+        }
+    }
     // Copying from a card: say so first.
     if (CardImportJob *job = m_organiseView->cardImportJob(); job->isRunning() && !m_closeConfirmed) {
         Confirm c;
