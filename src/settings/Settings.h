@@ -409,6 +409,10 @@ public:
     // Organise into Folders' "Rename only": rename where they are, no folders.
     bool organiseRenameInPlace() const;
     void setOrganiseRenameInPlace(bool on);
+    // Organise into Folders' "Rename the rejects (REJECT - ...)": remembered
+    // for renaming in place (default on) and for moving (default off) apart.
+    bool organiseRenameRejects(bool inPlace) const;
+    void setOrganiseRenameRejects(bool inPlace, bool on);
     void setOrganiseRenameOnOrganise(bool on);
 
     // The Getting Started guide: open it at start-up while the basics aren't

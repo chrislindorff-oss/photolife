@@ -172,7 +172,10 @@ private:
     QSet<QString> placesToFind(const QList<int> &rows) const;
     void findPlacesThen(const QList<int> &rows, std::function<void()> then);
     // `inPlace`: rename the named photos where they are, moving nothing.
-    void executePlan(const organise::OrganisePlan &plan, bool rename, bool inPlace = false);
+    // `renameRejects`: rejects get "REJECT - " names (where they are, when
+    // renaming in place; in Rejects otherwise).
+    void executePlan(const organise::OrganisePlan &plan, bool rename, bool inPlace = false,
+                     bool renameRejects = false);
     void updatePreview();
     // "Photo 12 of 340" above the preview (above the grid in grid mode).
     void updatePosition();

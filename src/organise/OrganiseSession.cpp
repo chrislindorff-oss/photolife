@@ -48,6 +48,7 @@ QList<Item> OrganiseSession::listFolder(const QString &folder)
     QList<Item> items;
     QSet<QString> claimed;   // files that belong to a shot
     scan::FileScanner scanner;
+    scanner.setLeaveRejectsOut(false);   // renamed rejects stay rejects here
     const QList<scan::DiscoveredCapture> captures = scanner.scan({dir});
     for (const scan::DiscoveredCapture &c : captures) {
         if (QDir(c.dirPath).absolutePath() != dir)
@@ -563,6 +564,12 @@ QString OrganiseSession::renamedBase(const QString &folderName, const QString &p
         out = out.isEmpty() ? tail : out + QStringLiteral(" - ") + tail;
     out.truncate(kMaxStem);
     return folderNameFor(out);
+}
+
+QString OrganiseSession::rejectBase(const QString &baseName)
+{
+    const QString prefix = QLatin1String(kRejectPrefix);
+    return baseName.startsWith(prefix, Qt::CaseInsensitive) ? baseName : prefix + baseName;
 }
 
 OrganisePlan OrganiseSession::plan(bool markUnsure) const

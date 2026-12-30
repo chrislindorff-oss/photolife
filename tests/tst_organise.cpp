@@ -95,6 +95,7 @@ private slots:
     void gpxTrackChoiceIsKeptWithTheFolder();
     void organiseRenamesShotsTogetherAndUndoPutsNamesBack();
     void renamingOnlyLeavesThePhotosWhereTheyAre();
+    void rejectsRenamedWhereTheyAreOrInRejects();
     void neverOverwrites();
     void undoTakesBackOneWholeOrganiseAtATime();
 };
@@ -1020,6 +1021,56 @@ void TestOrganise::undoTakesBackOneWholeOrganiseAtATime()
     QVERIFY(dir.exists(QStringLiteral("elsewhere.NEF")));
     QVERIFY(!dir.exists(QStringLiteral("Flame Robin")));
     QVERIFY(!OrganiseMover::canUndo(tmp.path()));
+}
+
+// Rename the rejects: "REJECT - " names (never twice), where they are or in
+// Rejects, the shot's files together; still rejects; Undo puts names back.
+void TestOrganise::rejectsRenamedWhereTheyAreOrInRejects()
+{
+    QCOMPARE(OrganiseSession::rejectBase(QStringLiteral("DSC_1240")), QStringLiteral("REJECT - DSC_1240"));
+    QCOMPARE(OrganiseSession::rejectBase(QStringLiteral("REJECT - DSC_1240")), QStringLiteral("REJECT - DSC_1240"));
+    QCOMPARE(OrganiseSession::rejectBase(QStringLiteral("reject - DSC_1240")), QStringLiteral("reject - DSC_1240"));
+
+    for (const bool inPlace : {true, false}) {
+        QTemporaryDir tmp;
+        const QDir dir(tmp.path());
+        writeShot(dir, QStringLiteral("DSC_0001.NEF"), 1000);
+        writeShot(dir, QStringLiteral("DSC_0002.NEF"), 2000);
+        writeShot(dir, QStringLiteral("DSC_0002.JPG"), 2000);
+        OrganiseSession s;
+        s.setItems(tmp.path(), OrganiseSession::scanFolder(tmp.path()));
+        s.setName(0, QStringLiteral("Scarlet Robin"));
+        s.setRejected(1, true);
+        QVERIFY(s.saveProgress());
+        const Item &reject = s.items().at(1);
+        const QList<ShotMove> moves{{reject.baseName, reject.files,
+                                     inPlace ? QString() : QLatin1String(OrganiseSession::kRejectsFolder),
+                                     OrganiseSession::rejectBase(reject.baseName)}};
+        QHash<QString, QString> renamed;
+        const OrganiseMover::Result r = OrganiseMover::execute(tmp.path(), moves, &renamed);
+        QVERIFY2(r.failures.isEmpty(), qPrintable(r.failures.join(QLatin1Char('\n'))));
+        const QDir where(inPlace ? tmp.path() : dir.filePath(QStringLiteral("Rejects")));
+        QVERIFY(where.exists(QStringLiteral("REJECT - DSC_0002.NEF")));
+        QVERIFY(where.exists(QStringLiteral("REJECT - DSC_0002.JPG")));
+        QVERIFY(!dir.exists(QStringLiteral("DSC_0002.NEF")));
+        if (inPlace) {
+            QVERIFY(s.carryProgressTo(renamed));
+            OrganiseSession again;
+            again.setItems(tmp.path(), OrganiseSession::scanFolder(tmp.path()));
+            again.loadProgress();
+            int at = -1;
+            for (int i = 0; i < again.count(); ++i)
+                if (again.items().at(i).baseName == QLatin1String("REJECT - DSC_0002"))
+                    at = i;
+            QVERIFY2(at >= 0, qPrintable(baseNames(again.items()).join(QLatin1Char(','))));
+            QVERIFY(again.isRejected(at));   // still a reject here
+        }
+        const OrganiseMover::Result back = OrganiseMover::undo(tmp.path());
+        QVERIFY(back.failures.isEmpty());
+        QVERIFY(dir.exists(QStringLiteral("DSC_0002.NEF")));
+        QVERIFY(dir.exists(QStringLiteral("DSC_0002.JPG")));
+        QVERIFY(!dir.exists(QStringLiteral("REJECT - DSC_0002.NEF")));
+    }
 }
 
 QTEST_GUILESS_MAIN(TestOrganise)

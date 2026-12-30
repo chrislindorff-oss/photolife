@@ -374,26 +374,38 @@ known from your library's photos appear at once, even offline).</p>
       the last download folder at the last photo you named (not before, so starting in
       another view doesn't read it). <b>Organise &rarr; Continue Organising
       &ldquo;<i>folder</i>&rdquo;</b> (<b>Ctrl+Shift+O</b>) does the same from anywhere.</li>
-  <li><b>Organise into Folders&hellip;</b> shows what will happen, then moves each run
-      into a folder of its name inside the download folder (<i>Lakeside 2025-10-18/Flame
-      Robin/DSC_1234.NEF</i>), and rejects into <i>Rejects</i>. File names are kept;
-      RAW, JPEG and sidecar files (.xmp &hellip;) move together; two runs given the same
-      name share a folder; nothing is overwritten (a name already taken gets
-      &ldquo;(2)&rdquo;) or deleted. Photos before the first name stay where they
-      are.<br>
-      Tick <b>Also rename the photos</b> to name each one for its folder, where it was
-      taken and the date &mdash; <i>Scarlet Robin - Lakeside, Victoria, 2025-10-18.NEF</i>
-      (just the date when it has no GPS). Later photos with the same name get
-      &ldquo;(2)&rdquo;, &ldquo;(3)&rdquo;&hellip; in the order they were taken; a
-      photo's RAW, JPEG and sidecars share its name. Places not already known are
-      looked up on OpenStreetMap first, about one a second. Rejects keep their
-      names.<br>
-      Tick <b>Rename only &mdash; leave them in this folder</b> as well to rename the named
-      photos where they are, without making species folders: nothing is moved, and rejects
-      and photos before the first name are left exactly as they were. The photos keep their
-      names, best-shot marks and notes in Organise under their new file names, and
-      <b>Undo Organise</b> puts the old names back. Photos that already have the name
-      they'd be given are left alone.</li>
+  <li><b>Organise into Folders&hellip;</b> asks what should happen to the folder's photos,
+      with three choices:
+      <ul>
+        <li><b>Move into species folders</b>: each run goes into a folder of its name inside
+            the download folder (<i>Lakeside 2025-10-18/Flame Robin/DSC_1234.NEF</i>) and
+            rejects into <i>Rejects</i>. File names are kept.</li>
+        <li><b>Move into species folders and rename</b>: the same, and each photo is named
+            for its folder, where it was taken and the date &mdash; <i>Scarlet Robin -
+            Lakeside, Victoria, 2025-10-18.NEF</i> (just the date when it has no GPS). Later
+            photos with the same name get &ldquo;(2)&rdquo;, &ldquo;(3)&rdquo;&hellip; in the
+            order they were taken. Places not already known are looked up on OpenStreetMap
+            first, about one a second.</li>
+        <li><b>Rename only, leave them here</b>: the named photos are renamed where they are,
+            and no folders are made. The photos keep their names, best-shot marks and notes
+            in Organise under their new file names. Photos that already have the name
+            they'd be given are left alone.</li>
+      </ul>
+      Below the choices, a list shows what will happen to each group: every folder with how
+      many photos go into it and an example (<i>DSC_1234.NEF &rarr; Flame Robin - Anakie,
+      Victoria, 2025-10-18.NEF</i>), the rejects, and the photos before the first name,
+      which always stay where they are. The button says what it will do (<b>Move 102
+      Photos</b>, <b>Rename 61 Photos</b>&hellip;), and the choice is remembered for next
+      time.<br>
+      Tick <b>Rename the rejects</b> to give each reject a name that marks it out from the
+      good photos: <i>REJECT - DSC_1240.NEF</i>. It's ticked to start with for
+      <b>Rename only</b>, where the rejects stay among the good photos, and can be ticked when
+      moving too. Rejects (in a <i>Rejects</i> folder or named <i>REJECT - &hellip;</i>)
+      aren't added to the library.<br>
+      Either way, a photo's RAW, JPEG and sidecar files (.xmp &hellip;) move and are renamed
+      together; two runs given the same name share a folder; nothing is overwritten (a name
+      already taken gets &ldquo;(2)&rdquo;) or deleted; and <b>Undo Organise</b> puts
+      everything back, old names too.</li>
   <li><b>Undo Organise&hellip;</b> takes back a whole <i>Organise into Folders</i> &mdash;
       every folder it made, not just one taxon. It first lists exactly what will go back
       (when that organise was done, each folder and how many photos), then returns the
@@ -410,7 +422,9 @@ away; named after their taxa, they match automatically.</p>
 <p><b>Library &rarr; Add Folder to Library&hellip;</b> and choose a folder. PhotoLife
 walks it, records every image, and groups a RAW file and its same-name JPEG as one
 <i>capture</i>. It skips junk (<tt>Thumbs.db</tt>, sidecar files, folders like
-&ldquo;To Sort and Upload&rdquo;).</p>
+&ldquo;To Sort and Upload&rdquo;), and Organise's rejects: anything in a folder called
+<i>Rejects</i>, and photos named <i>REJECT - &hellip;</i>. Rejects already in the library
+are taken out of it at the next scan; their files are left where they are.</p>
 <p>Once it's scanned, the folder's new photos are matched against your reference trees by
 their names, as <b>Match Library</b> does, so they show in the tree straight away. Only
 photos never matched before are checked, so nothing you've already decided changes.

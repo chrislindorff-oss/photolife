@@ -1,6 +1,7 @@
 #include "ui/OrganiseView.h"
 
 #include "ui/ConfirmDialog.h"
+#include "ui/OrganiseConfirmDialog.h"
 #include "ui/GpxTrackDialog.h"
 
 
@@ -2806,152 +2807,55 @@ void OrganiseView::commit()
     const organise::OrganisePlan plan = m_session.plan(markUnsure);
     if (plan.folders.isEmpty() && plan.rejects.isEmpty())
         return;
-    QStringList lines;
-    for (const organise::FolderMove &f : plan.folders)
-        lines << tr("%1 — %Ln photo(s)", nullptr, int(f.items.size())).arg(f.folderName);
-    if (!plan.rejects.isEmpty())
-        lines << tr("%1 — %Ln photo(s)", nullptr, int(plan.rejects.size()))
-                     .arg(QLatin1String(organise::OrganiseSession::kRejectsFolder));
-    const int bestCount = int(m_session.bestShots().size());
-    const QString extrasNote =
-        bestCount > 0 ? tr("%Ln best shot(s) are rated 5 stars (in the JPEG, or an .xmp sidecar "
-                           "beside a RAW) so the library takes them as Best Shots. ",
-                           nullptr, bestCount)
-                      : QString();
-    QList<int> named;   // the photos going into named folders (or renamed)
-    for (const organise::FolderMove &f : plan.folders)
-        named += f.items;
-    const int toFind = int(placesToFind(named).size());
 
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Organise into Folders"));
-    auto *question = new QLabel(&dialog);
-    question->setWordWrap(true);
-    QFont bigger = question->font();
-    bigger.setBold(true);
-    question->setFont(bigger);
-    auto *info = new QLabel(&dialog);
-    info->setWordWrap(true);
-    auto *details = new QPlainTextEdit(lines.join(QLatin1Char('\n')), &dialog);
-    details->setReadOnly(true);
-    details->setMaximumHeight(120);
-    details->hide();
-    auto *showDetails = new QPushButton(tr("Show Folders…"), &dialog);
-    showDetails->setAutoDefault(false);
-    showDetails->setCheckable(true);
-    connect(showDetails, &QPushButton::toggled, details, &QWidget::setVisible);
-
-    // Renaming too: "Scarlet Robin - Anakie, Victoria, 2025-10-18" -- in the
-    // species folders, or right here (rename only).
-    auto *rename = new QCheckBox(&dialog);
-    auto *inPlace = new QCheckBox(tr("Rename only — leave them in this folder (no species folders)"), &dialog);
-    inPlace->setToolTip(tr("The named photos get their new names where they are; nothing is moved, and rejects "
-                           "and photos before the first name are left as they are. Undo Organise puts the old "
-                           "names back."));
-    if (!plan.folders.isEmpty()) {
-        const organise::FolderMove &first = plan.folders.first();
-        const organise::Item &it = m_session.items().at(first.items.first());
-        const QString known = shortPlace(m_model->places.value(placeKey(it)));
-        const QString example = organise::OrganiseSession::renamedBase(
-            first.folderName, it.hasGps() && known.isEmpty() ? tr("Town, State") : known, it.taken);
-        rename->setText(tr("Also rename the photos, e.g. \u201c%1\u201d").arg(example));
-        rename->setToolTip(tr("Named for their taxon, where they were taken (from their GPS) and "
-                              "the date. RAW, JPEG and sidecar files keep their extensions; Undo "
-                              "Organise puts the old names back."));
-        rename->setChecked(m_app.settings().organiseRenameOnOrganise());
-        inPlace->setChecked(m_app.settings().organiseRenameInPlace());
-    } else {
-        rename->hide();
-        inPlace->hide();
-    }
-    auto *buttons = new QDialogButtonBox(&dialog);
-    QPushButton *go = buttons->addButton(tr("Organise"), QDialogButtonBox::AcceptRole);
-    buttons->addButton(QDialogButtonBox::Cancel);
-    go->setDefault(true);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    const QString folderText = QDir::toNativeSeparators(m_session.folder());
-    const int moving = plan.photos() + int(plan.rejects.size());
-    const int folderCount = int(plan.folders.size()) + (plan.rejects.isEmpty() ? 0 : 1);
-    const auto explain = [=, this](bool) {
-        // Rename only means renaming.
-        if (inPlace->isChecked() && !rename->isChecked())
-            rename->setChecked(true);
-        const bool renameOnly = inPlace->isChecked() && !plan.folders.isEmpty();
-        const bool renaming = rename->isChecked() && !plan.folders.isEmpty();
-        QString text;
-        if (renameOnly) {
-            question->setText(tr("Rename %Ln photo(s) in %1, leaving them where they are?", nullptr, plan.photos())
-                                  .arg(folderText));
-            text = (plan.rejects.isEmpty() && plan.unnamed == 0
-                        ? QString()
-                        : tr("Rejects and photos before the first name keep their names. "))
-                   + extrasNote
-                   + tr("RAW, JPEG and sidecar files keep their extensions and stay together, nothing is "
-                        "overwritten, and Undo Organise puts the old names back.");
-            go->setText(tr("Rename"));
-            showDetails->hide();
-            details->hide();
-        } else {
-            question->setText(tr("Move %Ln photo(s) into %1 folder(s) inside %2?", nullptr, moving)
-                                  .arg(folderCount)
-                                  .arg(folderText));
-            text = (plan.unnamed > 0 ? tr("%Ln photo(s) before the first name stay where they are. ", nullptr,
-                                          plan.unnamed)
-                                     : QString())
-                   + extrasNote
-                   + (renaming ? tr("The photos in named folders are renamed (rejects keep their names); RAW and "
-                                    "JPEG and sidecar files move together, nothing is overwritten, and Undo "
-                                    "Organise puts all of it back, old names too.")
-                               : tr("File names are kept, RAW and JPEG and sidecar files move together, nothing is "
-                                    "overwritten, and Undo Organise puts all of it back."));
-            go->setText(tr("Organise"));
-            showDetails->show();
-        }
-        if (renaming && toFind > 0)
-            text += QStringLiteral("\n\n")
-                    + tr("Where %Ln spot(s) are will be looked up on OpenStreetMap first "
-                         "(about a second each; needs the internet).",
-                         nullptr, toFind);
-        info->setText(text);
+    // What will happen, with an example from each group.
+    const auto fileOf = [](const organise::Item &it) {
+        return it.files.isEmpty() ? it.baseName : QFileInfo(it.files.first()).fileName();
     };
-    connect(rename, &QCheckBox::toggled, &dialog, [=](bool on) {
-        // Not renaming: not renaming only either.
-        if (!on && inPlace->isChecked())
-            inPlace->setChecked(false);
-        explain(on);
-    });
-    connect(inPlace, &QCheckBox::toggled, &dialog, explain);
-    explain(true);
+    const auto withNewBase = [&fileOf](const organise::Item &it, const QString &base) {
+        return base + fileOf(it).mid(it.baseName.size());   // ".NEF", ".NEF + .JPG" keep theirs
+    };
+    const QList<int> bestShots = m_session.bestShots();
+    QList<int> named;   // the photos going into named folders (or renamed)
+    OrganiseConfirmDialog::Input in;
+    in.folder = m_session.folder();
+    for (const organise::FolderMove &f : plan.folders) {
+        named += f.items;
+        const organise::Item &it = m_session.items().at(f.items.first());
+        const QString known = shortPlace(m_model->places.value(placeKey(it)));
+        OrganiseConfirmDialog::Group g;
+        g.folderName = f.folderName;
+        g.photos = int(f.items.size());
+        g.exampleFile = fileOf(it);
+        g.renamedFile = withNewBase(it, organise::OrganiseSession::renamedBase(
+                                            f.folderName, it.hasGps() && known.isEmpty() ? tr("Town, State") : known,
+                                            it.taken));
+        for (int i : f.items)
+            g.hasBestShot = g.hasBestShot || bestShots.contains(i);
+        in.groups << g;
+    }
+    in.rejects = int(plan.rejects.size());
+    if (!plan.rejects.isEmpty()) {
+        const organise::Item &it = m_session.items().at(plan.rejects.first());
+        in.rejectExample = fileOf(it);
+        in.rejectRenamed = withNewBase(it, organise::OrganiseSession::rejectBase(it.baseName));
+    }
+    in.unnamed = plan.unnamed;
+    in.bestShots = int(bestShots.size());
+    in.placesToFind = int(placesToFind(named).size());
 
-    auto *detailsRow = new QHBoxLayout;
-    detailsRow->addWidget(showDetails);
-    detailsRow->addStretch(1);
-    auto *layout = new QVBoxLayout(&dialog);
-    layout->addWidget(question);
-    layout->addWidget(info);
-    layout->addLayout(detailsRow);
-    layout->addWidget(details);
-    layout->addSpacing(6);
-    layout->addWidget(rename);
-    layout->addWidget(inPlace);
-    layout->addWidget(buttons);
-    dialog.setMinimumWidth(560);
+    OrganiseConfirmDialog dialog(in, m_app.settings(), this);
     if (dialog.exec() != QDialog::Accepted)
         return;
-    const bool renaming = !plan.folders.isEmpty() && rename->isChecked();
-    const bool renameOnly = renaming && inPlace->isChecked();
-    if (!plan.folders.isEmpty()) {
-        m_app.settings().setOrganiseRenameOnOrganise(renaming);
-        m_app.settings().setOrganiseRenameInPlace(renameOnly);
-    }
-    if (renaming) {
+    const OrganiseConfirmDialog::Choice choice = dialog.choice();
+    if (choice.rename) {
         // The places first; then on, unless cancelled.
-        findPlacesThen(named, [this, plan, renameOnly] { executePlan(plan, true, renameOnly); });
+        findPlacesThen(named, [this, plan, choice] {
+            executePlan(plan, true, choice.inPlace, choice.renameRejects);
+        });
         return;
     }
-    executePlan(plan, false);
+    executePlan(plan, false, choice.inPlace, choice.renameRejects);
 }
 
 QSet<QString> OrganiseView::placesToFind(const QList<int> &rows) const
@@ -3043,7 +2947,7 @@ void OrganiseView::findPlacesThen(const QList<int> &rows, std::function<void()> 
     (*step)(0);
 }
 
-void OrganiseView::executePlan(const organise::OrganisePlan &plan, bool rename, bool inPlace)
+void OrganiseView::executePlan(const organise::OrganisePlan &plan, bool rename, bool inPlace, bool renameRejects)
 {
     // Best shots first: rated 5 stars, so the library takes them as Best
     // Shots. A new sidecar goes with its photo.
@@ -3111,10 +3015,19 @@ void OrganiseView::executePlan(const organise::OrganisePlan &plan, bool rename, 
             moves.append(move);
         }
     }
-    // Rejects go to Rejects -- unless only renaming, when nothing moves.
-    for (int i : inPlace ? QList<int>{} : plan.rejects) {
+    // Rejects go to Rejects -- unless only renaming, when they stay. Either
+    // way they can be renamed "REJECT - ...", to tell them from the rest.
+    for (int i : plan.rejects) {
         const organise::Item &it = m_session.items().at(i);
-        moves.append({it.baseName, it.files, QLatin1String(organise::OrganiseSession::kRejectsFolder)});
+        const QString rejectName = renameRejects ? organise::OrganiseSession::rejectBase(it.baseName) : QString();
+        if (inPlace) {
+            if (!renameRejects || rejectName == it.baseName)
+                continue;   // left as it is
+            moves.append({it.baseName, it.files, QString(), rejectName});
+        } else {
+            moves.append({it.baseName, it.files, QLatin1String(organise::OrganiseSession::kRejectsFolder),
+                          rejectName == it.baseName ? QString() : rejectName});
+        }
     }
     // Renamed where they are, they'd come back unnamed: their names, rejects
     // and the rest go with them to their new file names.

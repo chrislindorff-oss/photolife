@@ -26,6 +26,7 @@ class TestFileScanner : public QObject
 private slots:
     void groupsRawAndJpegIntoOneCapture();
     void skipsJunkFilesAndDirs();
+    void leavesRejectsOut();
     void cancelPredicateStopsTheWalk();
     void missingRootIsSkipped();
 };
@@ -95,6 +96,36 @@ void TestFileScanner::missingRootIsSkipped()
     const QList<DiscoveredCapture> caps =
         scanner.scan({QStringLiteral("/no/such/place/at/all")});
     QVERIFY(caps.isEmpty());
+}
+
+// Organise's rejects aren't catalogued: a Rejects folder (any case, any
+// depth) and files renamed "REJECT - ...". Elsewhere they're ordinary files.
+void TestFileScanner::leavesRejectsOut()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    writeFile(tmp.filePath(QStringLiteral("Day/DSC_0001.jpg")));
+    writeFile(tmp.filePath(QStringLiteral("Day/Rejects/DSC_0002.jpg")));
+    writeFile(tmp.filePath(QStringLiteral("Day/rejects/deeper/DSC_0003.jpg")));
+    writeFile(tmp.filePath(QStringLiteral("Day/REJECT - DSC_0004.jpg")));
+    writeFile(tmp.filePath(QStringLiteral("Day/reject - DSC_0005.nef")));
+    writeFile(tmp.filePath(QStringLiteral("Day/Rejected birds/DSC_0006.jpg")));   // not Organise's
+
+    const QList<DiscoveredCapture> caps = FileScanner().scan({tmp.path()});
+    QStringList names;
+    for (const DiscoveredCapture &c : caps)
+        names << c.baseName;
+    names.sort();
+    QCOMPARE(names, (QStringList{QStringLiteral("DSC_0001"), QStringLiteral("DSC_0006")}));
+    FileScanner organise;   // Organise lists them
+    organise.setLeaveRejectsOut(false);
+    QCOMPARE(organise.scan({tmp.path()}).size(), 6);
+
+    QVERIFY(FileScanner::isRejectPath(QStringLiteral("C:\\Photos\\Day\\rejects\\DSC_1.NEF")));
+    QVERIFY(FileScanner::isRejectPath(QStringLiteral("/p/reject - DSC_1.NEF")));
+    QVERIFY(!FileScanner::isRejectPath(QStringLiteral("/p/Rejected birds/DSC_1.NEF")));
+    QVERIFY(!FileScanner::isIgnoredFile(QStringLiteral("REJECT - DSC_1.NEF")));
+    QVERIFY(!FileScanner::isIgnoredDir(QStringLiteral("Rejects")));
 }
 
 QTEST_GUILESS_MAIN(TestFileScanner)

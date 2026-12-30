@@ -73,6 +73,11 @@ private:
 
     int folderIdFor(const QString &dirPath, const QString &rootPath);
     QString rootForDir(const QString &dirPath, const QStringList &roots) const;
+    // Takes out of the catalogue the photos under `roots` all of whose files
+    // are Organise's rejects (FileScanner::isRejectPath), catalogued before
+    // the library left them out. Their files aren't touched. Returns how
+    // many, or -1 on an error (in `error`).
+    int forgetRejects(const QStringList &roots, QString *error);
     bool cancelled() const { return m_cancel && m_cancel(); }
 
     QString m_connectionName;

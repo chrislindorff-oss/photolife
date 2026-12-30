@@ -1359,6 +1359,20 @@ void Settings::setOrganiseRenameInPlace(bool on)
     m_settings.setValue(QStringLiteral("organise/renameInPlace"), on);
 }
 
+bool Settings::organiseRenameRejects(bool inPlace) const
+{
+    return m_settings
+        .value(inPlace ? QStringLiteral("organise/renameRejects/inPlace") : QStringLiteral("organise/renameRejects/moving"),
+               inPlace)
+        .toBool();
+}
+
+void Settings::setOrganiseRenameRejects(bool inPlace, bool on)
+{
+    m_settings.setValue(
+        inPlace ? QStringLiteral("organise/renameRejects/inPlace") : QStringLiteral("organise/renameRejects/moving"), on);
+}
+
 bool Settings::organiseRenameOnOrganise() const
 {
     return m_settings.value(QStringLiteral("organise/renameOnOrganise"), false).toBool();

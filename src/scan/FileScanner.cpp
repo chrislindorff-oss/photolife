@@ -69,6 +69,31 @@ bool FileScanner::isIgnoredDir(const QString &dirName)
     return names.contains(dirName.toLower());
 }
 
+bool FileScanner::isRejectsDir(const QString &dirName)
+{
+    return dirName.compare(QLatin1String("Rejects"), Qt::CaseInsensitive) == 0;
+}
+
+bool FileScanner::isRejectFile(const QString &fileName)
+{
+    return fileName.startsWith(QLatin1String("REJECT - "), Qt::CaseInsensitive);
+}
+
+bool FileScanner::isRejectPath(const QString &path)
+{
+    QString p = path;
+    p.replace(QLatin1Char('\\'), QLatin1Char('/'));   // a Windows path, wherever it is read
+    const QStringList parts = p.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (parts.isEmpty())
+        return false;
+    if (isRejectFile(parts.last()))
+        return true;
+    for (int i = 0; i + 1 < parts.size(); ++i)
+        if (isRejectsDir(parts.at(i)))
+            return true;
+    return false;
+}
+
 QList<DiscoveredCapture> FileScanner::scan(const QStringList &roots)
 {
     m_stats = {};
@@ -125,13 +150,14 @@ void FileScanner::scanDir(const QString &dirPath)
             return;
 
         if (entry.isDir()) {
-            if (!isIgnoredDir(entry.fileName()))
+            // Organise's rejects aren't part of the library.
+            if (!isIgnoredDir(entry.fileName()) && !(m_leaveRejectsOut && isRejectsDir(entry.fileName())))
                 subdirs << entry.absoluteFilePath();
             continue;
         }
 
         const QString fileName = entry.fileName();
-        if (isIgnoredFile(fileName))
+        if (isIgnoredFile(fileName) || (m_leaveRejectsOut && isRejectFile(fileName)))
             continue;
 
         const QString ext = entry.suffix().toLower();

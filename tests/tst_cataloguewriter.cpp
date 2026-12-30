@@ -167,6 +167,7 @@ private slots:
     void pgSyncWritesFolderTreeCaptureAndRenditions();
     void cameraTimeKeptOnTheFileNamesDay();
     void timeLookedForOnceForPhotosAlreadyThere();
+    void rejectsCataloguedBeforeAreTakenOut();
 
 private:
     QTemporaryDir m_tmp;
@@ -561,6 +562,46 @@ void TestCatalogueWriter::timeLookedForOnceForPhotosAlreadyThere()
                         "WHERE base_name LIKE 'Diuris pardina%'"));
     QVERIFY(CatalogueWriter(m_db->connectionName()).sync(scanner.scan({m_root}), {m_root}).ok());
     QCOMPARE(scalarInt(QStringLiteral("SELECT MIN(time_checked) FROM capture WHERE base_name LIKE 'Diuris pardina%'")), 1);
+}
+
+// Rejects catalogued before the library left them out are taken out on the
+// next sync: only photos whose files are all rejects, only under the roots
+// scanned, and their files untouched.
+void TestCatalogueWriter::rejectsCataloguedBeforeAreTakenOut()
+{
+    const QString day = m_root + QStringLiteral("/Day");
+    writeFile(day + QStringLiteral("/DSC_0007.jpg"), QByteArrayLiteral("seven"));
+    writeFile(day + QStringLiteral("/DSC_0008.jpg"), QByteArrayLiteral("eight"));
+    writeFile(day + QStringLiteral("/DSC_0009.jpg"), QByteArrayLiteral("nine"));
+    writeFile(day + QStringLiteral("/DSC_0010.jpg"), QByteArrayLiteral("ten-jpeg"));
+    writeFile(day + QStringLiteral("/DSC_0010.nef"), QByteArrayLiteral("ten-raw"));
+    CatalogueWriter writer(m_db->connectionName());
+    QVERIFY(writer.sync(FileScanner().scan({m_root}), {m_root}).ok());
+    const int before = scalarInt(QStringLiteral("SELECT COUNT(*) FROM capture"));
+
+    // Organise moved and renamed them since (as the catalogue now records).
+    QDir().mkpath(day + QStringLiteral("/Rejects"));
+    const auto move = [&](const QString &from, const QString &to) {
+        QVERIFY(QFile::rename(day + from, day + to));
+        exec(QStringLiteral("UPDATE rendition SET path = '%1' WHERE path = '%2'").arg(day + to, day + from));
+    };
+    move(QStringLiteral("/DSC_0008.jpg"), QStringLiteral("/Rejects/DSC_0008.jpg"));
+    move(QStringLiteral("/DSC_0009.jpg"), QStringLiteral("/REJECT - DSC_0009.jpg"));
+    move(QStringLiteral("/DSC_0010.nef"), QStringLiteral("/Rejects/DSC_0010.nef"));   // half a reject: kept
+
+    const ScanSummary s = writer.sync(FileScanner().scan({m_root}), {m_root});
+    QVERIFY2(s.ok(), qPrintable(s.error));
+    QCOMPARE(s.rejectsLeftOut, 2);
+    QCOMPARE(scalarInt(QStringLiteral("SELECT COUNT(*) FROM capture")), before - 2);
+    QCOMPARE(scalarInt(QStringLiteral("SELECT COUNT(*) FROM rendition WHERE path LIKE '%DSC_0008%' "
+                                      "OR path LIKE '%DSC_0009%'")), 0);
+    QCOMPARE(scalarInt(QStringLiteral("SELECT COUNT(*) FROM rendition WHERE path LIKE '%DSC_0010%'")), 2);
+    QVERIFY(QFile::exists(day + QStringLiteral("/Rejects/DSC_0008.jpg")));   // files untouched
+
+    // Outside the roots scanned: left alone.
+    exec(QStringLiteral("UPDATE rendition SET path = '/elsewhere/Rejects/DSC_0007.jpg' WHERE path = '%1'")
+             .arg(day + QStringLiteral("/DSC_0007.jpg")));
+    QCOMPARE(writer.sync(FileScanner().scan({m_root}), {m_root}).rejectsLeftOut, 0);
 }
 
 QTEST_GUILESS_MAIN(TestCatalogueWriter)

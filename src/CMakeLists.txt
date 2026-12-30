@@ -207,6 +207,7 @@ qt_add_library(photolife_core STATIC
     ui/FlowLayout.h         ui/FlowLayout.cpp
     ui/NavRail.h ui/NavRail.cpp
     ui/OrganiseInspector.h ui/OrganiseInspector.cpp
+    ui/OrganiseConfirmDialog.h ui/OrganiseConfirmDialog.cpp
     ui/PhotoPanel.h ui/PhotoPanel.cpp
     ui/KeysDialog.h ui/KeysDialog.cpp
     ui/CapturePanel.h ui/CapturePanel.cpp

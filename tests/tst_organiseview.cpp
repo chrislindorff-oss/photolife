@@ -171,7 +171,7 @@ private slots:
             });
         };
         QVERIFY(!stepper->buttonFor(Stage::Organise)->isDone());
-        answer(QStringLiteral("Organise"));
+        answer(QStringLiteral("Move 3 Photos"));   // the button says what it does
         view.commit();
         QTRY_COMPARE(list->model()->rowCount(), 3);   // the three rejects moved out
         QTRY_VERIFY(stepper->buttonFor(Stage::Organise)->isDone());
@@ -181,6 +181,33 @@ private slots:
         QTRY_COMPARE(list->model()->rowCount(), 6);
         QTRY_VERIFY(!stepper->buttonFor(Stage::Organise)->isDone());
         QVERIFY(stepper->buttonFor(Stage::NameCull)->summary().contains(QStringLiteral("3 reject")));
+
+        // Rename only, with the rejects renamed: "REJECT - ..." where they
+        // are, still rejects here; Undo puts the old names back.
+        m_app->settings().setOrganiseRenameInPlace(true);
+        const auto rejectFiles = [&folder] {
+            return QDir(folder).entryList({QStringLiteral("REJECT - *")}, QDir::Files).size();
+        };
+        answer(QStringLiteral("Rename 3 Photos"));
+        view.commit();
+        QTRY_VERIFY(rejectFiles() > 0);
+        const auto rejectRows = [list] {
+            QAbstractItemModel *m = list->model();
+            return m->rowCount() ? m->match(m->index(0, 0), Qt::DisplayRole, QStringLiteral("REJECT - "), -1,
+                                            Qt::MatchContains)
+                                       .size()
+                                 : 0;
+        };
+        QTRY_COMPARE(rejectRows(), 3);   // the folder read again: renamed, and still here
+        QCOMPARE(list->model()->rowCount(), 6);
+        QTRY_VERIFY(stepper->buttonFor(Stage::NameCull)->summary().contains(QStringLiteral("3 reject")));
+        QVERIFY(!QDir(folder).exists(QStringLiteral("Rejects")));
+        answer(QStringLiteral("Put Them All Back"));
+        view.undoLast();
+        QTRY_COMPARE(rejectFiles(), 0);
+        QTRY_COMPARE(list->model()->rowCount(), 6);
+        QTRY_VERIFY(stepper->buttonFor(Stage::NameCull)->summary().contains(QStringLiteral("3 reject")));
+        m_app->settings().setOrganiseRenameInPlace(false);
 
         // Results and problems are notices, not pop-ups: anything modal now fails.
         bool popped = false;
@@ -208,7 +235,7 @@ private slots:
 #ifndef Q_OS_WIN   // Windows doesn't stop writes into a read-only folder
         // A folder it can't write in: the rejects stay, and the notice lists them.
         QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
-        answer(QStringLiteral("Organise"));
+        answer(QStringLiteral("Move 3 Photos"));
         view.commit();
         QTRY_COMPARE(m_app->notices().last().tone, QStringLiteral("error"));
         QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);

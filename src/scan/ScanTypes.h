@@ -46,6 +46,7 @@ struct ScanSummary
     int renditionsUpdated = 0;
     int renditionsUnchanged = 0;
     int filesHashed = 0;
+    int rejectsLeftOut = 0;   // catalogued rejects (Organise's) taken out of the library
     bool cancelled = false;
     QString error;
 

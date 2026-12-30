@@ -8471,14 +8471,14 @@ void MainWindow::onScanFinished(const scan::ScanSummary &summary)
     // A scan runs in the background while you browse: the grid is only
     // reloaded (losing its place) when it found something.
     const bool changed = summary.capturesAdded + summary.capturesUpdated + summary.renditionsAdded
-                             + summary.renditionsUpdated + summary.filesHashed
+                             + summary.renditionsUpdated + summary.filesHashed + summary.rejectsLeftOut
                          > 0;
     if (changed)
         m_model->reload();
     // A file added, renamed or moved (here or in a file manager): every grid
     // showing it, and what counts it, takes the new name -- not just All
     // Library Photos -- so a photo opens straight away from wherever it is.
-    if (summary.capturesAdded + summary.renditionsAdded + summary.renditionsUpdated > 0) {
+    if (summary.capturesAdded + summary.renditionsAdded + summary.renditionsUpdated + summary.rejectsLeftOut > 0) {
         m_taxonModel->reload();
         m_bestShotModel->reload();
         if (m_untreedModel)
@@ -8494,6 +8494,10 @@ void MainWindow::onScanFinished(const scan::ScanSummary &summary)
     } else if (summary.cancelled) {
         statusBar()->showMessage(tr("Scan stopped."), 5000);
     } else {
+        if (summary.rejectsLeftOut > 0)
+            m_app.notices().muted(tr("Left %n reject(s) out of the library: they're in a Rejects folder or "
+                                     "named \u201cREJECT - \u2026\u201d. Their files are untouched.",
+                                     nullptr, summary.rejectsLeftOut));
         statusBar()->showMessage(
             tr("Scan complete — %1 new, %2 updated, %3 unchanged")
                 .arg(summary.capturesAdded)

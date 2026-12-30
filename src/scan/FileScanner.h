@@ -34,9 +34,19 @@ public:
     // File names and directory names skipped outright (case-insensitive).
     static bool isIgnoredFile(const QString &fileName);
     static bool isIgnoredDir(const QString &dirName);
+    // Organise's rejects, left out of the library: a "Rejects" folder (any
+    // case) and files named "REJECT - ..." (Organise's Rename the rejects).
+    // The library scan skips them (see setLeaveRejectsOut); elsewhere
+    // they're ordinary files.
+    static bool isRejectsDir(const QString &dirName);
+    static bool isRejectFile(const QString &fileName);
+    // `path` is in a Rejects folder or is a REJECT - file.
+    static bool isRejectPath(const QString &path);
 
     void setProgressCallback(ProgressFn fn) { m_progress = std::move(fn); }
     void setCancelPredicate(CancelFn fn) { m_externalCancel = std::move(fn); }
+    // The library scan leaves rejects out (the default); Organise lists them.
+    void setLeaveRejectsOut(bool on) { m_leaveRejectsOut = on; }
 
     // Requests the current walk stop as soon as possible. Thread-safe.
     void cancel() { m_cancelled.store(true); }
@@ -55,6 +65,7 @@ private:
 
     ProgressFn m_progress;
     CancelFn m_externalCancel;
+    bool m_leaveRejectsOut = true;
     std::atomic_bool m_cancelled{false};
 
     ScanProgress m_stats;

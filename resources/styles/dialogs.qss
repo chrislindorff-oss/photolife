@@ -130,7 +130,8 @@ QListWidget#settingsPages::item {
     border-radius: @radiusSmall@px;
 }
 
-QLabel#settingsNote {
+QLabel#settingsNote,
+QLabel#organiseChoiceNote {
     color: @textMuted@;
 }
 

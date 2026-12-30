@@ -1,4 +1,6 @@
 #include "scan/CatalogueWriter.h"
+#include "scan/FileScanner.h"
+#include "scan/CatalogueMaintenance.h"
 
 #include "db/Database.h"
 #include "raw/RawPreview.h"
@@ -583,7 +585,66 @@ ScanSummary CatalogueWriter::sync(const QList<DiscoveredCapture> &captures,
         return bail(QStringLiteral("commit failed: %1").arg(db.lastError().text()));
 
     summary.foldersUpserted = m_folderIds.size();
+    if (!summary.cancelled) {
+        QString error;
+        const int forgotten = forgetRejects(roots, &error);
+        if (forgotten < 0)
+            summary.error = error;
+        else
+            summary.rejectsLeftOut = forgotten;
+    }
     return summary;
+}
+
+int CatalogueWriter::forgetRejects(const QStringList &roots, QString *error)
+{
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName, false);
+    QSqlQuery q(db);
+    q.setForwardOnly(true);
+    if (!q.exec(QStringLiteral("SELECT capture_id, path FROM rendition ORDER BY capture_id"))) {
+        if (error)
+            *error = q.lastError().text();
+        return -1;
+    }
+    const auto underRoots = [&roots](const QString &path) {
+        const QString p = QDir::fromNativeSeparators(path);
+        for (const QString &root : roots) {
+            const QString r = QDir::fromNativeSeparators(root);
+            if (p.startsWith(r.endsWith(QLatin1Char('/')) ? r : r + QLatin1Char('/')))
+                return true;
+        }
+        return false;
+    };
+    QList<int> rejects;
+    int current = -1;
+    bool allRejects = false, under = false;
+    const auto flush = [&] {
+        if (current > 0 && allRejects && under)
+            rejects << current;
+    };
+    while (q.next()) {
+        const int id = q.value(0).toInt();
+        const QString path = q.value(1).toString();
+        if (id != current) {
+            flush();
+            current = id;
+            allRejects = true;
+            under = false;
+        }
+        allRejects = allRejects && FileScanner::isRejectPath(path);
+        under = under || underRoots(path);
+    }
+    flush();
+    if (rejects.isEmpty())
+        return 0;
+    CatalogueMaintenance maint(m_connectionName);
+    const int forgotten = maint.forgetCaptures(rejects);
+    if (forgotten <= 0 && !maint.error().isEmpty()) {
+        if (error)
+            *error = maint.error();
+        return -1;
+    }
+    return forgotten;
 }
 
 CatalogueWriter::UnsortedPlan CatalogueWriter::planUnsorted(const QList<DiscoveredCapture> &captures,

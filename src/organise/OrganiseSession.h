@@ -229,6 +229,10 @@ public:
     // "Scarlet Robin - Anakie, Victoria, 2025-10-18", or without the place
     // when there isn't one. Safe for the file system.
     static QString renamedBase(const QString &folderName, const QString &place, const QDateTime &taken);
+    // A reject's new base name when Organise renames the rejects:
+    // "REJECT - DSC_1240". One named so already is left as it is.
+    static constexpr const char *kRejectPrefix = "REJECT - ";
+    static QString rejectBase(const QString &baseName);
 
 private:
     QJsonObject applyProgress(int from);   // to the photos from `from` on; returns the file's root
