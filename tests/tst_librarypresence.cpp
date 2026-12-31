@@ -23,6 +23,11 @@ private slots:
     void unmatchedFilenameCountsByScientificOrCommonName();
     void pendingAndRejectedMatchesDontCount();
     void annotateFillsCandidates();
+    void samePlaceAndDayMayBeInLibrary();
+    void exactPhotoIdNeedsNoMatch();
+    void summaryAddsUp();
+    void changesBetweenChecks();
+    void failedReadKeepsWhatWasKnown();
 
 private:
     std::unique_ptr<Database> m_db;
@@ -31,6 +36,8 @@ private:
     void addTaxon(qint64 id, qint64 parent, const QString &rank, const QString &name);
     qint64 localId(qint64 inatId);
     int addCapture(const QString &nameText);
+    void place(int captureId, const QString &on, double lat, double lon);
+    static Candidate observation(qint64 id, qint64 taxon, const QString &on, const QList<qint64> &photos);
     void match(int captureId, qint64 inatId, const QString &status);
 };
 
@@ -168,6 +175,121 @@ void TestLibraryPresence::annotateFillsCandidates()
     QVERIFY(!list[0].inAnyTree);
     QVERIFY(!list[1].inLibrary);
     QVERIFY(list[1].inAnyTree);
+}
+
+void TestLibraryPresence::place(int captureId, const QString &on, double lat, double lon)
+{
+    QSqlQuery q = query();
+    q.prepare(QStringLiteral("UPDATE capture SET captured_on = ?, latitude = ?, longitude = ? WHERE id = ?"));
+    q.addBindValue(on);
+    q.addBindValue(lat);
+    q.addBindValue(lon);
+    q.addBindValue(captureId);
+    QVERIFY(q.exec());
+}
+
+Candidate TestLibraryPresence::observation(qint64 id, qint64 taxon, const QString &on, const QList<qint64> &photos)
+{
+    Candidate c;
+    c.observation.id = id;
+    c.observation.taxonInatId = taxon;
+    c.observation.observedOn = on;
+    c.observation.latitude = -37.8136;
+    c.observation.longitude = 144.9631;
+    for (qint64 p : photos) {
+        taxonomy::ObservationPhoto photo;
+        photo.id = p;
+        c.observation.photos.append(photo);
+    }
+    return c;
+}
+
+void TestLibraryPresence::samePlaceAndDayMayBeInLibrary()
+{
+    const int id = addCapture(QStringLiteral("x"));
+    match(id, 201, QStringLiteral("confirmed"));
+    place(id, QStringLiteral("2025-01-10 09:00:00"), -37.8136, 144.9631);
+
+    QList<Candidate> list = {observation(1, 201, QStringLiteral("2025-01-10"), {11}),
+                             observation(2, 201, QStringLiteral("2025-01-11"), {12}),   // a day off
+                             observation(3, 201, QStringLiteral("2025-01-13"), {13}),   // three
+                             observation(4, 101, QStringLiteral("2025-01-10"), {14}),   // another species
+                             observation(5, 201, QStringLiteral("2025-01-10"), {15}),   // 11 km off
+                             observation(6, 201, QStringLiteral("2025-01-10"), {16})};  // no location
+    list[4].observation.latitude = -37.9136;
+    list[5].observation.latitude.reset();
+    list[5].observation.longitude.reset();
+    QVERIFY(LibraryPresence::annotate(m_db->connectionName(), list));
+    QList<bool> maybe;
+    for (const Candidate &c : list)
+        maybe << c.likelyDuplicate;
+    QCOMPARE(maybe, (QList<bool>{true, true, false, false, false, true}));
+}
+
+void TestLibraryPresence::exactPhotoIdNeedsNoMatch()
+{
+    // Downloaded, never matched to a taxon.
+    QVERIFY(query().exec(QStringLiteral(
+        "INSERT INTO capture (folder_id, base_name, inat_observation_id, inat_photo_id) VALUES (1, 'y', 5, 55)")));
+    QList<Candidate> list = {observation(5, 201, QStringLiteral("2025-01-10"), {55, 56})};
+    QVERIFY(LibraryPresence::annotate(m_db->connectionName(), list));
+    QVERIFY(!list.first().likelyDuplicate);
+    QCOMPARE(list.first().alreadyDownloadedPhotoIds, QSet<qint64>{55});
+    QVERIFY(list.first().inLibrary);   // so the species isn't new either
+}
+
+void TestLibraryPresence::summaryAddsUp()
+{
+    Candidate a = observation(1, 201, {}, {1, 2});
+    a.likelyDuplicate = true;
+    a.alreadyDownloadedPhotoIds = {1};   // known, so not also "may be"
+    a.inLibrary = true;
+    const Candidate b = observation(2, 101, {}, {3});
+    const Candidate unidentified = observation(3, 0, {}, {4});
+    const PresenceSummary s = summarise({a, b, unidentified});
+    QCOMPARE(s.inLibrary, QSet<qint64>{1});
+    QCOMPARE(s.maybeInLibrary, QSet<qint64>{2});
+    QCOMPARE(s.notInLibrary, (QSet<qint64>{3, 4}));
+    QCOMPARE(s.taxa, (QSet<qint64>{101, 201}));
+    QCOMPARE(s.newTaxa, QSet<qint64>{101});
+    QCOMPARE(s.noTreeTaxa, (QSet<qint64>{101, 201}));
+}
+
+void TestLibraryPresence::changesBetweenChecks()
+{
+    const Candidate before = observation(1, 201, {}, {1, 2});
+    QVERIFY(!changesBetween(summarise({before}), summarise({before})).any());
+
+    Candidate after = before;
+    after.alreadyDownloadedPhotoIds = {1};
+    after.likelyDuplicate = true;
+    after.inLibrary = true;
+    after.inAnyTree = true;
+    PresenceChanges c = changesBetween(summarise({before}), summarise({after}));
+    QVERIFY(c.any());
+    QCOMPARE(c.nowInLibrary, 1);
+    QCOMPARE(c.nowMaybe, 1);
+    QCOMPARE(c.nowNotInLibrary, 0);
+    QCOMPARE(c.noLongerNew, 1);
+    QCOMPARE(c.nowInTree, 1);
+
+    c = changesBetween(summarise({after}), summarise({before}));
+    QCOMPARE(c.nowNotInLibrary, 2);
+    QCOMPARE(c.newAgain, 1);
+    QCOMPARE(c.nowInNoTree, 1);
+    QCOMPARE(c.nowInLibrary + c.nowMaybe + c.noLongerNew + c.nowInTree, 0);
+}
+
+void TestLibraryPresence::failedReadKeepsWhatWasKnown()
+{
+    Candidate c = observation(1, 201, {}, {1});
+    c.presenceChecked = true;
+    c.inLibrary = true;
+    c.likelyDuplicate = true;
+    QList<Candidate> list = {c};
+    QVERIFY(!LibraryPresence::annotate(QStringLiteral("no such catalogue"), list));
+    QVERIFY(list.first().inLibrary);
+    QVERIFY(list.first().likelyDuplicate);
 }
 
 QTEST_GUILESS_MAIN(TestLibraryPresence)

@@ -1,7 +1,9 @@
 #pragma once
 
+#include "inat/LibraryPresence.h"
 #include "ui/InatTabPage.h"
 
+#include <QDateTime>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -10,9 +12,11 @@
 
 class QAbstractButton;
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QListView;
 class QPushButton;
+class QTimer;
 
 namespace pl {
 
@@ -27,14 +31,13 @@ class TaxonLimitRow;
 namespace inat {
 class InatDownloadModel;
 class InatObservationFetcher;
-struct Candidate;
 struct ImportItem;
 }
 
 // "Download My Observations": searches the account's own iNaturalist
 // observations (optionally limited to one reference tree's species and/or
-// locality, and/or to one taxonomic group), shows the photos as a selectable grid flagged against the
-// library, and hands the selection to MainWindow -- which owns the
+// locality, and/or to one taxonomic group), shows the photos as a selectable grid labelled by what's in
+// the library already, and hands the selection to MainWindow -- which owns the
 // download -> add to library -> match pipeline, since that needs the scan
 // and match services and locks the rest of the app while it runs. The
 // photo selected is in the panel beside the grid; D downloads the
@@ -60,9 +63,12 @@ public:
     // `inatId` and everything beneath it.
     void limitToTaxon(qint64 inatId, const QString &label);
 
-    // Annotates the last search's results against the trees and library,
-    // refills the grid and summarises the result in the status line.
-    void recheckAgainstLibrary();
+    // The catalogue or the trees changed: the results are compared with them
+    // again, once things settle -- or when the tab is next looked at.
+    void libraryChanged();
+    // While a download is being added and matched: one comparison when it's
+    // all done, rather than one at each step.
+    void setChecksHeld(bool held);
     void setDownloadEnabled(bool enabled);
     // Replaces the grid selection with the photos among `photoIds` that are
     // still shown.
@@ -72,11 +78,20 @@ signals:
     void statusMessage(const QString &text, int timeoutMs);
     void downloadRequested(const QList<inat::ImportItem> &items);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
     int selectedProjectId() const;   // -1 when no tree is chosen
     void updateLocalityEnabled();
     void search();
     void onSearchFinished(bool ok, const QString &error, QList<inat::Candidate> candidates);
+    // Compares the results with the library and the trees, and says above the
+    // photos what's there and what's changed. `asked`: by Check Again, so
+    // "Nothing has changed" is worth saying.
+    enum class Check { AfterSearch, Automatic, Asked };
+    void checkAgainstLibrary(Check why);
+    void updateSummary();
     void requestDownload();
     void selectAll();
     void updateCount();
@@ -93,6 +108,13 @@ private:
     inat::InatDownloadModel *m_model = nullptr;
     InatFilterProxyModel *m_proxy = nullptr;
     QList<inat::Candidate> m_candidates;   // last search's results, for re-checking
+    inat::PresenceSummary m_summary;
+    bool m_summaryKnown = false;           // m_summary is these results'
+    bool m_checkFailed = false;
+    bool m_checksHeld = false;
+    QDateTime m_checkedAt;
+    QString m_lastChange;                  // what the last check that had news said
+    QTimer *m_checkSoon = nullptr;
     bool m_searched = false;
     bool m_downloadEnabled = true;
 
@@ -103,14 +125,17 @@ private:
     QPushButton *m_searchButton = nullptr;
     QLineEdit *m_filterEdit = nullptr;       // the header's
     QComboBox *m_sortCombo = nullptr;
-    QComboBox *m_presenceCombo = nullptr;    // Show: all / new to library / not in any tree
+    QComboBox *m_presenceCombo = nullptr;    // Show: all / new species / not in any tree
     QAbstractButton *m_hideFaded = nullptr;
+    QWidget *m_presence = nullptr;           // the line above the photos
+    QLabel *m_presenceTotals = nullptr;
+    QLabel *m_presenceNews = nullptr;
+    QPushButton *m_checkButton = nullptr;    // Check Again
     QListView *m_grid = nullptr;
 
     InatObservationPanel *m_panel = nullptr;
     QPushButton *m_downloadButton = nullptr;
     QPushButton *m_selectAllButton = nullptr;
-    QPushButton *m_checkButton = nullptr;    // re-check results against trees and library
     QPushButton *m_largerButton = nullptr;
     QPushButton *m_openButton = nullptr;
     ReferencePhotoDialog *m_photoDialog = nullptr;

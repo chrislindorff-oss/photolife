@@ -23,6 +23,7 @@ private slots:
     void resolvesTaxonNameFromLocalStore();
     void displayRoleJoinsNameAndDate();
     void roleNamesIncludesNameRole();
+    void updatePresenceChangesRowsInPlace();
 
 private:
     std::unique_ptr<Database> m_db;
@@ -97,6 +98,33 @@ void TestInatDownloadModel::roleNamesIncludesNameRole()
 {
     InatDownloadModel model(*m_photos, *m_store);
     QVERIFY(model.roleNames().values().contains(QByteArray("name")));
+}
+
+void TestInatDownloadModel::updatePresenceChangesRowsInPlace()
+{
+    InatDownloadModel model(*m_photos, *m_store);
+    QList<Candidate> list = {makeCandidate(1, 900, QStringLiteral("2025-01-10"), false),
+                             makeCandidate(2, 900, QStringLiteral("2025-01-11"), false)};
+    model.setCandidates(list);
+    QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+    QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+
+    model.updatePresence(list);
+    QCOMPARE(changed.count(), 0);   // nothing to redraw
+
+    list[1].presenceChecked = true;
+    list[1].alreadyDownloadedPhotoIds = {20};
+    model.updatePresence(list);
+    QCOMPARE(reset.count(), 0);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(changed.at(0).at(0).toModelIndex().row(), 1);
+    QVERIFY(model.index(1).data(InatDownloadModel::AlreadyDownloadedRole).toBool());
+    QVERIFY(model.index(1).data(InatDownloadModel::LikelyDuplicateRole).toBool());
+    QVERIFY(!model.index(0).data(InatDownloadModel::LikelyDuplicateRole).toBool());
+
+    model.updatePresence({list.first()});   // other candidates: the whole list again
+    QCOMPARE(reset.count(), 1);
+    QCOMPARE(model.rowCount(), 1);
 }
 
 QTEST_MAIN(TestInatDownloadModel)

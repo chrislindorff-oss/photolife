@@ -526,8 +526,6 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
                 const QString group = std::exchange(m_groupMatchName, QString());
                 const bool download = std::exchange(m_matchingDownload, false);
                 if (download) {
-                    // The downloaded taxa are no longer NEW -- refresh the badges.
-                    m_inatView->downloadPage()->recheckAgainstLibrary();
                     finishInatPipeline(
                         !s.ok()       ? tr("Matching the downloaded photos failed: %1").arg(s.error)
                         : s.cancelled ? tr("Matching cancelled — the downloaded photos are in the "
@@ -2674,6 +2672,8 @@ void MainWindow::refreshCoverage()
 void MainWindow::refreshCoverageNow()
 {
     m_coverageRefreshQueued = false;
+    if (m_inatView)
+        m_inatView->downloadPage()->libraryChanged();   // photos, matches or trees did
     // Phase timings, logged when the whole refresh is slow -- on a remote
     // catalogue they show which step the network time goes to.
     QElapsedTimer total, phase;
@@ -8201,6 +8201,7 @@ void MainWindow::downloadSelectedInatPhotos(const QList<inat::ImportItem> &items
     m_inatPendingDestFolder = destFolder;
     m_inatPendingItems = items;
     m_inatView->downloadPage()->setDownloadEnabled(false);
+    m_inatView->downloadPage()->setChecksHeld(true);   // until finishInatPipeline()
     statusBar()->showMessage(tr("Downloading %n photo(s)…", nullptr, items.size()));
 
     // Locks the rest of the app until the whole pipeline -- download, add to
@@ -8347,6 +8348,8 @@ void MainWindow::finishInatPipeline(const QString &message)
         m_inatPipelineCancelled = false;
         endTaskProgress();
     }
+    // However far it got: what was downloaded is labelled In library.
+    m_inatView->downloadPage()->setChecksHeld(false);
     statusBar()->showMessage(message, 10000);
 }
 

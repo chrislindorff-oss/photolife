@@ -89,14 +89,14 @@ QVariant InatDownloadModel::data(const QModelIndex &index, int role) const
         QString tip = row.taxonName.isEmpty() ? tr("(unidentified)") : row.taxonName;
         tip += QLatin1Char('\n') + (row.observedOn.isEmpty() ? tr("(no date)") : row.observedOn);
         if (row.alreadyDownloaded)
-            tip += QStringLiteral("\nAlready downloaded to your library");
+            tip += tr("\nIn library: this photo is in your library");
         else if (row.likelyDuplicate)
-            tip += QStringLiteral("\nPossibly already in your library");
-        if (row.presenceChecked) {
+            tip += tr("\nMay be in library: you have a photo of this taxon from about then and there");
+        if (row.presenceChecked && row.taxonInatId > 0) {
             if (!row.inLibrary)
-                tip += tr("\nNEW: no photos of this taxon in your library yet");
+                tip += tr("\nNew species: no photos of this taxon in your library yet");
             if (!row.inAnyTree)
-                tip += tr("\nNO TREE: this taxon isn't in any of your reference trees");
+                tip += tr("\nNo tree: this taxon isn't in any of your reference trees");
         }
         return tip;
     }
@@ -204,6 +204,37 @@ void InatDownloadModel::setCandidates(const QList<Candidate> &candidates)
 void InatDownloadModel::clear()
 {
     setCandidates({});
+}
+
+void InatDownloadModel::updatePresence(const QList<Candidate> &candidates)
+{
+    int r = 0, first = -1, last = -1;
+    for (const Candidate &c : candidates) {
+        for (const taxonomy::ObservationPhoto &photo : c.observation.photos) {
+            if (r >= m_rows.size() || m_rows.at(r).photoId != photo.id) {
+                setCandidates(candidates);   // not the same ones after all
+                return;
+            }
+            Row &row = m_rows[r];
+            const bool downloaded = c.alreadyDownloadedPhotoIds.contains(photo.id);
+            if (row.likelyDuplicate != c.likelyDuplicate || row.alreadyDownloaded != downloaded
+                || row.presenceChecked != c.presenceChecked || row.inLibrary != c.inLibrary
+                || row.inAnyTree != c.inAnyTree) {
+                row.likelyDuplicate = c.likelyDuplicate;
+                row.alreadyDownloaded = downloaded;
+                row.presenceChecked = c.presenceChecked;
+                row.inLibrary = c.inLibrary;
+                row.inAnyTree = c.inAnyTree;
+                first = first < 0 ? r : first;
+                last = r;
+            }
+            ++r;
+        }
+    }
+    if (r != m_rows.size())
+        setCandidates(candidates);
+    else if (first >= 0)
+        emit dataChanged(index(first), index(last));
 }
 
 void InatDownloadModel::onPhotoReady(const QString &url)

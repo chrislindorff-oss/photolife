@@ -44,7 +44,7 @@ public:
         NameRole,        // resolved taxon scientific name, may be empty if not cached locally
         PlaceGuessRole,  // iNat's own free-text place description, may be empty
         PresenceCheckedRole,   // true once LibraryPresence has annotated the candidates
-        InLibraryRole,         // taxon already has photos in the library (see LibraryPresence)
+        InLibraryRole,         // the taxon already has photos in the library (see LibraryPresence)
         InAnyTreeRole,         // taxon is a member of at least one reference tree
         PreviewUrlRole,        // the photo's preview on iNaturalist (what the grid shows)
         CommonNameRole,        // the taxon's common name, may be empty
@@ -61,6 +61,9 @@ public:
     // Replaces the whole list, flattened to one row per photo.
     void setCandidates(const QList<Candidate> &candidates);
     void clear();
+    // The same candidates, checked against the library again: the rows change
+    // in place, so a view keeps its selection and scroll position.
+    void updatePresence(const QList<Candidate> &candidates);
 
     int rowCountTotal() const { return int(m_rows.size()); }
 

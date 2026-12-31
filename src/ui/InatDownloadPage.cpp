@@ -4,7 +4,6 @@
 #include "inat/InatDownloadModel.h"
 #include "inat/InatImportService.h"
 #include "inat/InatObservationFetcher.h"
-#include "inat/LibraryPresence.h"
 #include "db/Database.h"
 #include "net/PhotoCache.h"
 #include "taxonomy/TaxonomyStore.h"
@@ -16,6 +15,7 @@
 #include "ui/RunStrip.h"
 #include "ui/TabHeader.h"
 #include "ui/Theme.h"
+#include "ui/ThemeTokens.h"
 
 #include <QComboBox>
 #include <QDesktopServices>
@@ -24,6 +24,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
@@ -31,6 +32,7 @@
 #include <QSignalBlocker>
 #include <QSortFilterProxyModel>
 #include <QStyledItemDelegate>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -40,6 +42,30 @@
 
 namespace pl {
 namespace {
+
+// How long the library must be quiet before the results are compared again:
+// many changes in a row make one comparison.
+constexpr int kSettleMs = 500;
+
+// "1 photo", "6 photos".
+QString counted(int n, const QString &one, const QString &many)
+{
+    return n == 1 ? one : many.arg(QLocale().toString(n));
+}
+
+// The label's species: an unidentified photo is neither.
+bool isNewSpecies(const QModelIndex &index)
+{
+    using M = inat::InatDownloadModel;
+    return index.data(M::PresenceCheckedRole).toBool() && index.data(M::TaxonInatIdRole).toLongLong() > 0
+           && !index.data(M::InLibraryRole).toBool();
+}
+bool isInNoTree(const QModelIndex &index)
+{
+    using M = inat::InatDownloadModel;
+    return index.data(M::PresenceCheckedRole).toBool() && index.data(M::TaxonInatIdRole).toLongLong() > 0
+           && !index.data(M::InAnyTreeRole).toBool();
+}
 
 // Draws the same border/caption look as CaptureDelegate, for the iNaturalist
 // download grid's InatDownloadModel rows. A separate class rather than reuse:
@@ -66,8 +92,10 @@ protected:
 public:
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
-        const QString caption = index.data(Qt::DisplayRole).toString();
-        const int lines = std::max(1, int(caption.count(QLatin1Char('\n'))) + 1);
+        // Room for name, common name and date on every one: the grid takes
+        // the first photo's size for all of them.
+        Q_UNUSED(index);
+        constexpr int lines = 3;
         return QSize(option.decorationSize.width() + 20,
                     option.decorationSize.height() + 20 + lines * 16);
     }
@@ -109,36 +137,44 @@ public:
         }
         const int imageBottom = imageRect.bottom();
 
-        // NEW (no photos of this taxon in the library) / NO TREE (taxon in no
-        // reference tree): pills across the top-left of the thumbnail.
-        if (index.data(inat::InatDownloadModel::PresenceCheckedRole).toBool()) {
-            QList<std::pair<QString, QColor>> badges;
-            if (!index.data(inat::InatDownloadModel::InLibraryRole).toBool())
-                badges.append({QStringLiteral("NEW"), theme.primaryAccent});
-            if (!index.data(inat::InatDownloadModel::InAnyTreeRole).toBool())
-                badges.append({QStringLiteral("NO TREE"), theme.warning});
-            if (!badges.isEmpty()) {
-                QFont font = painter->font();
-                font.setPointSizeF(7 * theme.fontScale);   // grows with the text size
-                font.setBold(true);
-                const QFontMetrics fm(font);
-                const int padH = 6, pillH = 16, gap = 4;
-                int x = imageRect.left() + 4;
-                const int y = imageRect.top() + 4;
-                painter->save();
-                painter->setRenderHint(QPainter::Antialiasing);
-                painter->setFont(font);
-                for (const auto &[text, color] : badges) {
-                    const QRect pill(x, y, fm.horizontalAdvance(text) + padH * 2, pillH);
-                    painter->setPen(Qt::NoPen);
-                    painter->setBrush(color);
-                    painter->drawRoundedRect(pill, pillH / 2.0, pillH / 2.0);
-                    painter->setPen(Qt::white);
-                    painter->drawText(pill, Qt::AlignCenter, text);
-                    x += pill.width() + gap;
+        // What's known about it, in words, over the top of the thumbnail (at
+        // full strength even when the photo is faded); a second line when
+        // they don't fit on one.
+        QList<std::pair<QString, QColor>> badges;
+        if (index.data(inat::InatDownloadModel::AlreadyDownloadedRole).toBool())
+            badges.append({InatDownloadPage::tr("In library"), theme.statusOk});
+        else if (index.data(inat::InatDownloadModel::LikelyDuplicateRole).toBool())
+            badges.append({InatDownloadPage::tr("May be in library"), theme.statusWarn});
+        if (isNewSpecies(index))
+            badges.append({InatDownloadPage::tr("New species"), theme.accent});
+        if (isInNoTree(index))
+            badges.append({InatDownloadPage::tr("No tree"), theme.textMuted});
+        if (!badges.isEmpty()) {
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing);
+            QFont font = painter->font();
+            font.setPointSizeF(8 * theme.fontScale);   // grows with the text size
+            font.setBold(true);
+            painter->setFont(font);
+            const QFontMetrics fm(font);
+            const int padH = 6, gap = 4, pillH = fm.height() + 3;
+            const int left = imageRect.left() + 4;
+            int x = left, y = imageRect.top() + 4;
+            for (const auto &[text, color] : badges) {
+                const int width = fm.horizontalAdvance(text) + padH * 2;
+                if (x > left && x + width > decoBox.right()) {
+                    x = left;
+                    y += pillH + gap;
                 }
-                painter->restore();
+                const QRect pill(x, y, width, pillH);
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(color);
+                painter->drawRoundedRect(pill, pillH / 2.0, pillH / 2.0);
+                painter->setPen(theme::readableOn(color));
+                painter->drawText(pill, Qt::AlignCenter, text);
+                x += width + gap;
             }
+            painter->restore();
         }
 
         const QString caption = index.data(Qt::DisplayRole).toString();
@@ -207,8 +243,8 @@ protected:
             return false;
         if (m_presence != AllPresence
             && idx.data(inat::InatDownloadModel::PresenceCheckedRole).toBool()) {
-            const bool isNew = !idx.data(inat::InatDownloadModel::InLibraryRole).toBool();
-            const bool noTree = !idx.data(inat::InatDownloadModel::InAnyTreeRole).toBool();
+            const bool isNew = isNewSpecies(idx);
+            const bool noTree = isInNoTree(idx);
             if ((m_presence == NewToLibrary && !isNew) || (m_presence == NotInAnyTree && !noTree)
                 || (m_presence == NewOrNotInTree && !isNew && !noTree))
                 return false;
@@ -224,8 +260,7 @@ private:
 InatDownloadPage::InatDownloadPage(Application &app, InatAccountBar &account, QWidget *parent)
     : InatTabPage(tr("Filter by species name…"), parent), m_app(app), m_account(account)
 {
-    m_fetcher = new inat::InatObservationFetcher(m_app.inat(),
-                                                 m_app.database().connectionName(), this);
+    m_fetcher = new inat::InatObservationFetcher(m_app.inat(), this);
     m_model = new inat::InatDownloadModel(m_app.photoCache(), m_app.taxonomyStore(), this);
     m_proxy = new InatFilterProxyModel(this);
     m_proxy->setSourceModel(m_model);
@@ -247,7 +282,7 @@ InatDownloadPage::InatDownloadPage(Application &app, InatAccountBar &account, QW
     m_scopeCombo->addItem(tr("All my observations"));
     m_scopeCombo->setToolTip(
         tr("\"All my observations\" isn't limited to the tree's species — use it with Show: "
-           "\"New to library\" / \"Not in any tree\" to find taxa you don't have yet. "
+           "\"New species\" / \"Not in any tree\" to find taxa you don't have yet. "
            "\"Tree's locality\" still applies to both."));
 
     auto *restrict = new QToolButton(this);
@@ -284,17 +319,17 @@ InatDownloadPage::InatDownloadPage(Application &app, InatAccountBar &account, QW
             [this](const QString &text) { m_proxy->setFilterFixedString(text); });
 
     m_hideFaded = header()->addToggle(tr("Hide faded"),
-                                      tr("Hide photos that look like something already in your library."), false);
+                                      tr("Hide the photos labelled In library or May be in library."), false);
     connect(m_hideFaded, &QAbstractButton::toggled, this, [this](bool on) { m_proxy->setHideFaded(on); });
 
     m_presenceCombo = new QComboBox(this);
     m_presenceCombo->addItem(tr("Show: all"), int(InatFilterProxyModel::AllPresence));
-    m_presenceCombo->addItem(tr("Show: new to library"), int(InatFilterProxyModel::NewToLibrary));
+    m_presenceCombo->addItem(tr("Show: new species"), int(InatFilterProxyModel::NewToLibrary));
     m_presenceCombo->addItem(tr("Show: not in any tree"), int(InatFilterProxyModel::NotInAnyTree));
-    m_presenceCombo->addItem(tr("Show: new or not in any tree"),
+    m_presenceCombo->addItem(tr("Show: new species or not in any tree"),
                              int(InatFilterProxyModel::NewOrNotInTree));
-    m_presenceCombo->setToolTip(tr("NEW: no photos of the taxon in your library, matched or named in a file "
-                                   "name. NO TREE: the taxon isn't in any reference tree."));
+    m_presenceCombo->setToolTip(tr("New species: no photos of the taxon in your library, matched or named in a "
+                                   "file name. No tree: the taxon isn't in any reference tree."));
     connect(m_presenceCombo, &QComboBox::currentIndexChanged, this, [this](int i) {
         m_proxy->setPresenceFilter(m_presenceCombo->itemData(i).toInt());
     });
@@ -307,6 +342,33 @@ InatDownloadPage::InatDownloadPage(Application &app, InatAccountBar &account, QW
         m_proxy->sort(0, Qt::SortOrder(m_sortCombo->itemData(i).toInt()));
     });
     header()->addWidget(m_sortCombo);
+
+    // ---- What's in the library already: the line above the photos.
+    m_presence = new QWidget(this);
+    m_presence->setObjectName(QStringLiteral("inatPresence"));
+    m_presenceTotals = new QLabel(m_presence);
+    m_presenceTotals->setObjectName(QStringLiteral("inatPresenceTotals"));
+    m_presenceTotals->setWordWrap(true);
+    m_presenceNews = new QLabel(m_presence);
+    m_presenceNews->setObjectName(QStringLiteral("inatPresenceNews"));
+    m_presenceNews->setWordWrap(true);
+    m_checkButton = new QPushButton(tr("Check Again"), m_presence);
+    m_checkButton->setObjectName(QStringLiteral("inatCheckAgain"));
+    m_checkButton->setToolTip(tr("Compares these results with your library and reference trees again. This happens by "
+                                 "itself when either changes. Doesn't contact iNaturalist."));
+    connect(m_checkButton, &QPushButton::clicked, this, [this] { checkAgainstLibrary(Check::Asked); });
+    auto *lines = new QVBoxLayout;
+    lines->setSpacing(2);
+    lines->addWidget(m_presenceTotals);
+    lines->addWidget(m_presenceNews);
+    auto *presenceRow = new QHBoxLayout(m_presence);
+    presenceRow->setContentsMargins(8, 4, 8, 4);
+    presenceRow->addLayout(lines, 1);
+    presenceRow->addWidget(m_checkButton, 0, Qt::AlignVCenter);
+    addNote(m_presence);
+    m_checkSoon = new QTimer(this);
+    m_checkSoon->setSingleShot(true);
+    connect(m_checkSoon, &QTimer::timeout, this, [this] { checkAgainstLibrary(Check::Automatic); });
 
     // ---- The photos.
     m_grid = new QListView(this);
@@ -344,12 +406,7 @@ InatDownloadPage::InatDownloadPage(Application &app, InatAccountBar &account, QW
     connect(m_largerButton, &QPushButton::clicked, this, &InatDownloadPage::viewLarger);
     m_openButton = button(tr("Open on iNaturalist"), tr("The observation's page, in your browser. (O)"));
     connect(m_openButton, &QPushButton::clicked, this, &InatDownloadPage::openOnInat);
-    m_checkButton = button(tr("Check Against Library"),
-                           tr("Check these results against your reference trees and library again (after "
-                              "adding a taxon to a tree, or Match Library, say). Done by itself after a "
-                              "search."));
-    connect(m_checkButton, &QPushButton::clicked, this, &InatDownloadPage::recheckAgainstLibrary);
-    m_panel->addActions({{m_downloadButton}, {m_selectAllButton, m_largerButton}, {m_openButton}, {m_checkButton}},
+    m_panel->addActions({{m_downloadButton}, {m_selectAllButton, m_largerButton}, {m_openButton}},
                         {{{QStringLiteral("D"), tr("download")}, {QStringLiteral("A"), tr("all")}},
                          {{tr("Space"), tr("larger")}, {QStringLiteral("O"), tr("iNaturalist")}},
                          {{QStringLiteral("/"), tr("filter")}, {QStringLiteral("P"), tr("panel")}}},
@@ -409,6 +466,7 @@ InatDownloadPage::InatDownloadPage(Application &app, InatAccountBar &account, QW
             &InatDownloadPage::onSearchFinished);
 
     updateLocalityEnabled();
+    updateSummary();
     updateCount();
     updateCard();
     updatePanel();
@@ -536,6 +594,10 @@ void InatDownloadPage::search()
     m_searched = true;
     m_candidates.clear();
     m_model->setCandidates({});
+    m_summaryKnown = false;
+    m_checkFailed = false;
+    m_lastChange.clear();
+    updateSummary();
     runStrip()->start(!places.isEmpty() ? tr("Searching…") : tr("Searching — results aren't restricted by location…"));
     updateCard();
     emit statusMessage(tr("Searching iNaturalist for %1's observations…").arg(username), 0);
@@ -564,20 +626,115 @@ void InatDownloadPage::onSearchFinished(bool ok, const QString &error,
     }
 
     m_candidates = candidates;
-    recheckAgainstLibrary();
+    checkAgainstLibrary(Check::AfterSearch);
     const int total = m_model->rowCountTotal();
-    runStrip()->finish(tr("Found %n photo(s).", nullptr, total));
-    emit statusMessage(tr("Found %n candidate photo(s).", nullptr, total), 6000);
+    runStrip()->finish(counted(total, tr("Found 1 photo."), tr("Found %1 photos.")));
+    emit statusMessage(counted(total, tr("Found 1 photo."), tr("Found %1 photos.")), 6000);
     updateCard();
 }
 
-void InatDownloadPage::recheckAgainstLibrary()
+void InatDownloadPage::checkAgainstLibrary(Check why)
 {
-    inat::LibraryPresence::annotate(m_app.database().connectionName(), m_candidates);
-    m_model->setCandidates(m_candidates);
+    m_checkSoon->stop();
+    if (m_candidates.isEmpty())
+        return;   // nothing to compare; a search under way compares its own
+    if (m_checksHeld && why != Check::AfterSearch)
+        return;   // when the download is done
+
+    m_checkFailed = !inat::LibraryPresence::annotate(m_app.database().connectionName(), m_candidates);
+    if (!m_checkFailed) {
+        const inat::PresenceSummary now = inat::summarise(m_candidates);
+        const inat::PresenceChanges c =
+            m_summaryKnown ? inat::changesBetween(m_summary, now) : inat::PresenceChanges();
+        QStringList news;
+        if (c.nowInLibrary)
+            news << counted(c.nowInLibrary, tr("1 photo is now in your library."),
+                            tr("%1 photos are now in your library."));
+        if (c.nowMaybe)
+            news << counted(c.nowMaybe, tr("1 more photo may be in your library."),
+                            tr("%1 more photos may be in your library."));
+        if (c.nowNotInLibrary)
+            news << counted(c.nowNotInLibrary, tr("1 photo is no longer in your library."),
+                            tr("%1 photos are no longer in your library."));
+        if (c.noLongerNew)
+            news << counted(c.noLongerNew, tr("1 species is no longer new to you."),
+                            tr("%1 species are no longer new to you."));
+        if (c.newAgain)
+            news << counted(c.newAgain, tr("1 species has no photos in your library any more."),
+                            tr("%1 species have no photos in your library any more."));
+        if (c.nowInTree)
+            news << counted(c.nowInTree, tr("1 species is now in a reference tree."),
+                            tr("%1 species are now in a reference tree."));
+        if (c.nowInNoTree)
+            news << counted(c.nowInNoTree, tr("1 species is no longer in any reference tree."),
+                            tr("%1 species are no longer in any reference tree."));
+        // A check nobody asked for, with nothing to report, leaves the last news up.
+        if (!news.isEmpty())
+            m_lastChange = news.join(QLatin1Char(' '));
+        else if (why == Check::Asked)
+            m_lastChange = tr("Nothing has changed.");
+        m_summary = now;
+        m_summaryKnown = true;
+        m_checkedAt = QDateTime::currentDateTime();
+    }
+
+    if (why == Check::AfterSearch)
+        m_model->setCandidates(m_candidates);
+    else
+        m_model->updatePresence(m_candidates);
+    updateSummary();
     updateCount();
     updateCard();
     updatePanel();
+}
+
+void InatDownloadPage::updateSummary()
+{
+    m_presence->setVisible(!m_candidates.isEmpty() && (m_summaryKnown || m_checkFailed));
+    m_presenceTotals->setVisible(m_summaryKnown);
+    if (m_summaryKnown) {
+        const auto part = [](qsizetype n, const QString &text) {
+            return QStringLiteral("<b>%1</b> %2").arg(QLocale().toString(n), text.toHtmlEscaped());
+        };
+        m_presenceTotals->setText(QStringList{part(m_summary.inLibrary.size(), tr("already in your library")),
+                                              part(m_summary.maybeInLibrary.size(), tr("may be in your library")),
+                                              part(m_summary.notInLibrary.size(), tr("not in your library"))}
+                                      .join(QStringLiteral(" \u00B7 ")));
+    }
+    const QString at =
+        m_checkedAt.isValid() ? QLocale().toString(m_checkedAt.time(), QLocale::ShortFormat) : QString();
+    if (m_checkFailed) {
+        m_presenceNews->setText(m_summaryKnown ? tr("Couldn't check against your library. The labels are from %1.").arg(at)
+                                               : tr("Couldn't check against your library, so the photos have no labels."));
+    }
+    else {
+        m_presenceNews->setText(tr("Checked at %1.").arg(at)
+                                + (m_lastChange.isEmpty() ? QString() : QLatin1Char(' ') + m_lastChange));
+    }
+}
+
+void InatDownloadPage::libraryChanged()
+{
+    // Not on show: showEvent() checks. Held: setChecksHeld() does.
+    if (!m_candidates.isEmpty() && isVisible() && !m_checksHeld)
+        m_checkSoon->start(kSettleMs);
+}
+
+void InatDownloadPage::setChecksHeld(bool held)
+{
+    m_checksHeld = held;
+    m_checkButton->setEnabled(!held);
+    if (held)
+        m_checkSoon->stop();
+    else if (isVisible())
+        checkAgainstLibrary(Check::Automatic);
+}
+
+void InatDownloadPage::showEvent(QShowEvent *event)
+{
+    InatTabPage::showEvent(event);
+    if (!m_candidates.isEmpty() && !m_checksHeld)
+        m_checkSoon->start(0);   // once it's drawn
 }
 
 void InatDownloadPage::updateCount()
@@ -588,25 +745,18 @@ void InatDownloadPage::updateCount()
         return;
     }
     // Counted per taxon, not per photo -- that's what the user acts on.
-    QSet<qint64> taxa, newTaxa, noTreeTaxa;
-    for (const inat::Candidate &c : std::as_const(m_candidates)) {
-        const qint64 id = c.observation.taxonInatId;
-        if (id <= 0 || c.observation.photos.isEmpty())
-            continue;
-        taxa.insert(id);
-        if (!c.inLibrary)
-            newTaxa.insert(id);
-        if (!c.inAnyTree)
-            noTreeTaxa.insert(id);
-    }
-    QStringList more{tr("%n taxa", nullptr, int(taxa.size())), tr("%n new", nullptr, int(newTaxa.size())),
-                     tr("%n in no tree", nullptr, int(noTreeTaxa.size()))};
+    QStringList more;
+    if (m_summaryKnown)
+        more << counted(int(m_summary.taxa.size()), tr("1 taxon"), tr("%1 taxa"))
+             << tr("%1 new species").arg(m_summary.newTaxa.size())
+             << tr("%1 in no tree").arg(m_summary.noTreeTaxa.size());
     if (const int hidden = total - m_proxy->rowCount(); hidden > 0)
-        more << tr("%n hidden", nullptr, hidden);
-    header()->setCount(tr("%n photo(s)", nullptr, total),
-                       QStringLiteral("\u00B7 ") + more.join(QStringLiteral(" \u00B7 ")));
-    header()->setToolTip(tr("NEW: no photos of the taxon in your library yet. NO TREE: the taxon isn't in "
-                            "any reference tree. Faded photos look like ones you already have."));
+        more << tr("%1 hidden").arg(hidden);
+    header()->setCount(counted(total, tr("1 photo"), tr("%1 photos")),
+                       more.isEmpty() ? QString()
+                                      : QStringLiteral("\u00B7 ") + more.join(QStringLiteral(" \u00B7 ")));
+    header()->setToolTip(tr("New species: no photos of the taxon in your library yet. No tree: the taxon isn't in "
+                            "any reference tree. Faded photos are ones you have, or may have."));
 }
 
 void InatDownloadPage::updateCard()
@@ -654,7 +804,6 @@ void InatDownloadPage::updatePanel()
     const QModelIndexList selected = m_grid->selectionModel()->selectedIndexes();
     m_downloadButton->setEnabled(m_downloadEnabled && !selected.isEmpty());
     m_selectAllButton->setEnabled(m_proxy->rowCount() > 0);
-    m_checkButton->setEnabled(!m_candidates.isEmpty());
     const QModelIndex idx = currentPhoto();
     m_largerButton->setEnabled(idx.isValid());
     m_openButton->setEnabled(idx.isValid());
@@ -674,7 +823,7 @@ void InatDownloadPage::updatePanel()
         m_panel->setHeader(tr("%n photos selected", nullptr, int(selected.size())),
                            PhotoPanel::muted(tr("%n species", nullptr, int(taxa.size()))),
                            faded ? QList<PhotoPanel::Badge>{{PhotoPanel::Tone::Warn,
-                                                             tr("%n may be in your library", nullptr, faded)}}
+                                                             tr("%1 in your library, or may be").arg(faded)}}
                                  : QList<PhotoPanel::Badge>{});
         m_panel->setRows({{tr("Location"), tr("%1 of %2 have one").arg(gps).arg(selected.size()), {}}});
         return;
@@ -686,15 +835,13 @@ void InatDownloadPage::updatePanel()
     const bool hasCommon = !common.isEmpty() && common != name;
     QList<PhotoPanel::Badge> badges;
     if (idx.data(M::AlreadyDownloadedRole).toBool())
-        badges.append({PhotoPanel::Tone::Muted, tr("In your library")});
+        badges.append({PhotoPanel::Tone::Ok, tr("In library")});
     else if (idx.data(M::LikelyDuplicateRole).toBool())
-        badges.append({PhotoPanel::Tone::Warn, tr("May be in your library")});
-    if (idx.data(M::PresenceCheckedRole).toBool()) {
-        if (!idx.data(M::InLibraryRole).toBool())
-            badges.append({PhotoPanel::Tone::Accent, tr("New species")});
-        if (!idx.data(M::InAnyTreeRole).toBool())
-            badges.append({PhotoPanel::Tone::Muted, tr("In no tree")});
-    }
+        badges.append({PhotoPanel::Tone::Warn, tr("May be in library")});
+    if (isNewSpecies(idx))
+        badges.append({PhotoPanel::Tone::Accent, tr("New species")});
+    if (isInNoTree(idx))
+        badges.append({PhotoPanel::Tone::Muted, tr("No tree")});
     m_panel->setHeader(hasCommon ? common : (name.isEmpty() ? tr("Unidentified") : name),
                        hasCommon ? QStringLiteral("<i>%1</i>").arg(name.toHtmlEscaped()) : QString(), badges);
     const QString on = idx.data(M::ObservedOnRole).toString();

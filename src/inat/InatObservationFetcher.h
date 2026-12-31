@@ -18,13 +18,14 @@ class INatClient;
 
 namespace pl::inat {
 
-// One of the user's iNaturalist observations, paired with whether it looks
-// like something already in the local library. Never hidden, only flagged --
-// see InatObservationFetcher's class comment for why.
+// One of the user's iNaturalist observations, with how it compares with the
+// library and the reference trees: all of that is filled in by
+// LibraryPresence::annotate(), and is false until then. Never hidden, only
+// flagged -- see LibraryPresence's class comment for why.
 struct Candidate
 {
     taxonomy::Observation observation;
-    bool likelyDuplicate = false;
+    bool likelyDuplicate = false;   // looks like a photo in the library
 
     // Photo ids (observation.photos[].id) among this observation's photos
     // that exactly match a capture.inat_photo_id already in the library --
@@ -34,7 +35,6 @@ struct Candidate
     // downloaded already while others aren't.
     QSet<qint64> alreadyDownloadedPhotoIds;
 
-    // Filled by LibraryPresence::annotate() (see LibraryPresence.h).
     bool presenceChecked = false;
     bool inAnyTree = false;
     bool inLibrary = false;
@@ -43,26 +43,21 @@ struct Candidate
 // Searches one iNaturalist user's observations for every taxon in a
 // reference tree project -- and, when the tree has a locality, confined to
 // that place too, so a species that also occurs elsewhere doesn't pull in
-// observations outside the tree's actual scope -- comparing each against
-// locally-catalogued captures
-// to flag (never silently exclude) likely duplicates: photos catalogued
-// before this feature existed have no stored link to an iNat observation, so
-// "already have this" can only ever be a same-taxon-and-close-date(-and-GPS)
-// heuristic here -- the user makes the final call in the review grid.
+// observations outside the tree's actual scope. It only fetches: comparing
+// them with the library is LibraryPresence's.
 //
 // One HTTP page per batch of taxa (batches of 30, the same conservative size
 // ReferencePhotoFetcher already uses for a taxon-id list, until a higher safe
 // limit for this endpoint is confirmed against the live API), paced by the
 // shared, rate-limited HttpClient underneath INatClient.
 //
-// Drive it from the thread that owns the INatClient / store connection.
+// Drive it from the thread that owns the INatClient.
 class InatObservationFetcher : public QObject
 {
     Q_OBJECT
 
 public:
-    InatObservationFetcher(net::INatClient &inat, QString connectionName,
-                           QObject *parent = nullptr);
+    explicit InatObservationFetcher(net::INatClient &inat, QObject *parent = nullptr);
 
     // `placeId` restricts the search to that iNaturalist place (0 = worldwide)
     // -- normally the active reference tree's own locality, so results match
@@ -87,15 +82,6 @@ signals:
     void finished(bool ok, const QString &error, QList<Candidate> candidates);
 
 private:
-    struct LocalRecord
-    {
-        qint64 taxonInatId = 0;
-        QDate date;
-        std::optional<double> latitude;
-        std::optional<double> longitude;
-    };
-
-    void loadLocalRecords();
     void fetchNextBatch();
     void fetchPage();
     void fetchAllPage();
@@ -103,12 +89,8 @@ private:
     bool checkCancelled();
     void fail(const QString &error);
     void succeed();
-    bool looksLikeDuplicate(const taxonomy::Observation &obs) const;
-    QSet<qint64> alreadyDownloadedPhotoIds(const taxonomy::Observation &obs) const;
 
     net::INatClient &m_inat;
-    QString m_connectionName;
-
     bool m_running = false;
     bool m_cancelled = false;
     QString m_userLogin;
@@ -121,12 +103,9 @@ private:
     qint64 m_idAbove = 0;          // startAll(): keyset cursor
     int m_allTotal = 0;            // startAll(): the API's total, from the first page
 
-    QList<LocalRecord> m_localRecords;
-    QSet<qint64> m_downloadedPhotoIds;   // capture.inat_photo_id already in the library
     QList<Candidate> m_candidates;
 
     static constexpr int kBatchSize = 30;
-    static constexpr double kDuplicateRadiusKm = 1.0;
 };
 
 } // namespace pl::inat
