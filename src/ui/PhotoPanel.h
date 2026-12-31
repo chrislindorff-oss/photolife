@@ -46,6 +46,8 @@ public:
     // A view's own part, below the details (and a heading over it, if given).
     // A section with a stretch takes the panel's spare height (a list).
     void addSection(QWidget *section, const QString &heading = {}, int stretch = 0);
+    // Above the rows, under the names and marks: what matters most about it.
+    void addLead(QWidget *lead);
     // About `chars` average characters wide; it follows the text size.
     void setWidthChars(int chars);
     // On the viewer's dark chrome: its text, muted text, marks and links in

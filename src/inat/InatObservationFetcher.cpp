@@ -58,7 +58,7 @@ void InatObservationFetcher::fetchAllPage()
                 return;
             }
             for (const taxonomy::Observation &obs : out.value.results) {
-                m_candidates.append({obs, false, {}});
+                m_candidates.append({obs, {}, {}});
                 m_idAbove = std::max(m_idAbove, obs.id);
             }
             emit progress(int(m_candidates.size()), m_allTotal, int(m_candidates.size()));
@@ -122,7 +122,7 @@ void InatObservationFetcher::fetchPage()
             }
 
             for (const taxonomy::Observation &obs : out.value.results)
-                m_candidates.append({obs, false, {}});
+                m_candidates.append({obs, {}, {}});
             m_batchFetchedCount += out.value.results.size();
             emit progress(m_batchIndex, m_batches.size(), m_candidates.size());
 

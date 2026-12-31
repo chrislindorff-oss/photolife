@@ -137,6 +137,7 @@ struct Observation
     QDateTime timeEntered;
     std::optional<double> latitude;
     std::optional<double> longitude;
+    bool locationObscured = false;    // the coordinates may be only rough: some 20 km off
     QString placeGuess;               // iNat's own free-text place description, may be empty
     QList<ObservationPhoto> photos;
     // How the community sees it (when the reply carried these).

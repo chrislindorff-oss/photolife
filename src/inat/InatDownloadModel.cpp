@@ -91,10 +91,12 @@ QVariant InatDownloadModel::data(const QModelIndex &index, int role) const
         if (row.alreadyDownloaded)
             tip += tr("\nIn library: this photo is in your library");
         else if (row.likelyDuplicate)
-            tip += tr("\nMay be in library: you have a photo of this taxon from about then and there");
+            tip += tr("\nMay be in library: select it to compare it with yours");
+        else if (row.presenceChecked)
+            tip += tr("\nNew image: not in your library");
         if (row.presenceChecked && row.taxonInatId > 0) {
             if (!row.inLibrary)
-                tip += tr("\nNew species: no photos of this taxon in your library yet");
+                tip += tr("\nYou have no photos of this species");
             if (!row.inAnyTree)
                 tip += tr("\nNo tree: this taxon isn't in any of your reference trees");
         }
@@ -179,7 +181,7 @@ void InatDownloadModel::setCandidates(const QList<Candidate> &candidates)
             row.observedOn = c.observation.observedOn;
             row.previewUrl = photo.previewUrl;
             row.downloadUrl = photo.downloadUrl;
-            row.likelyDuplicate = c.likelyDuplicate;
+            row.likelyDuplicate = c.maybeInLibrary(photo.id);
             row.alreadyDownloaded = c.alreadyDownloadedPhotoIds.contains(photo.id);
             row.latitude = c.observation.latitude;
             row.longitude = c.observation.longitude;
@@ -217,10 +219,10 @@ void InatDownloadModel::updatePresence(const QList<Candidate> &candidates)
             }
             Row &row = m_rows[r];
             const bool downloaded = c.alreadyDownloadedPhotoIds.contains(photo.id);
-            if (row.likelyDuplicate != c.likelyDuplicate || row.alreadyDownloaded != downloaded
+            if (row.likelyDuplicate != c.maybeInLibrary(photo.id) || row.alreadyDownloaded != downloaded
                 || row.presenceChecked != c.presenceChecked || row.inLibrary != c.inLibrary
                 || row.inAnyTree != c.inAnyTree) {
-                row.likelyDuplicate = c.likelyDuplicate;
+                row.likelyDuplicate = c.maybeInLibrary(photo.id);
                 row.alreadyDownloaded = downloaded;
                 row.presenceChecked = c.presenceChecked;
                 row.inLibrary = c.inLibrary;

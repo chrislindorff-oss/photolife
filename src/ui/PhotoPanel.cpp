@@ -218,6 +218,13 @@ void PhotoPanel::addSection(QWidget *section, const QString &title, int stretch)
     }
 }
 
+void PhotoPanel::addLead(QWidget *lead)
+{
+    auto *details = static_cast<QVBoxLayout *>(m_details->layout());
+    lead->setParent(m_details);
+    details->insertWidget(details->indexOf(m_rowsLayout), lead);
+}
+
 QString PhotoPanel::badgesText() const
 {
     QStringList out;

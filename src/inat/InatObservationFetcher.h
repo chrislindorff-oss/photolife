@@ -4,6 +4,8 @@
 #include "taxonomy/TaxonomyTypes.h"
 
 #include <QDate>
+#include <QDateTime>
+#include <QHash>
 #include <QList>
 #include <QMetaType>
 #include <QObject>
@@ -18,6 +20,30 @@ class INatClient;
 
 namespace pl::inat {
 
+// A library photo that may be one of an observation's photos, and why
+// (LibraryPresence::matchesFor()).
+struct LibraryMatch
+{
+    // Best first.
+    enum Kind {
+        Linked,        // linked to the observation already, but to no one photo of it
+        SameMinute,    // whatever it's named, and wherever
+        SameSighting,  // the same or a related species, close in time and place
+    };
+    int captureId = 0;
+    Kind kind = SameSighting;
+    QString name;        // its species, else the name in its file name; may be empty
+    QString fileName;    // without extension
+    QDate date;
+    QDateTime taken;     // invalid when only the day is known
+    QDateTime observed;  // the observation's time it was compared with, if it has one
+    QString reasons;     // "same minute, yours is named Diuris pardina, 40 m apart"
+    bool operator==(const LibraryMatch &o) const
+    {
+        return captureId == o.captureId && kind == o.kind && name == o.name && reasons == o.reasons;
+    }
+};
+
 // One of the user's iNaturalist observations, with how it compares with the
 // library and the reference trees: all of that is filled in by
 // LibraryPresence::annotate(), and is false until then. Never hidden, only
@@ -25,12 +51,15 @@ namespace pl::inat {
 struct Candidate
 {
     taxonomy::Observation observation;
-    bool likelyDuplicate = false;   // looks like a photo in the library
+    // Library photos each of its photos may be, by photo id, best first;
+    // none for a photo known to be in the library.
+    QHash<qint64, QList<LibraryMatch>> matches;
+    bool maybeInLibrary(qint64 photoId) const { return !matches.value(photoId).isEmpty(); }
 
     // Photo ids (observation.photos[].id) among this observation's photos
     // that exactly match a capture.inat_photo_id already in the library --
-    // i.e. this specific photo was downloaded before, not just "looks like"
-    // one that was. Per-photo rather than a single bool: a user can select
+    // i.e. this specific photo was downloaded before (or the user said it's
+    // the same photo), not just "looks like" one that was. Per-photo rather than a single bool: a user can select
     // individual photos from an observation, so some of its photos may be
     // downloaded already while others aren't.
     QSet<qint64> alreadyDownloadedPhotoIds;

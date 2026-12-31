@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QString>
 
+#include <functional>
 #include <utility>
 
 class QAbstractButton;
@@ -24,6 +25,7 @@ class Application;
 class InatAccountBar;
 class InatFilterProxyModel;
 class InatObservationPanel;
+class LibraryMatchView;
 class ReferencePhotoDialog;
 class ReferenceTreeCombo;
 class TaxonLimitRow;
@@ -48,6 +50,10 @@ class InatDownloadPage : public InatTabPage
 
 public:
     InatDownloadPage(Application &app, InatAccountBar &account, QWidget *parent = nullptr);
+
+    // Same Photo and Different change the catalogue; this says whether it may
+    // be changed (and may offer to start editing).
+    void setEditGuard(std::function<bool()> canEdit) { m_canEdit = std::move(canEdit); }
 
     // Repopulates the Tree combo from (project id, display name) pairs,
     // keeping the current choice where it still exists.
@@ -77,6 +83,8 @@ public:
 signals:
     void statusMessage(const QString &text, int timeoutMs);
     void downloadRequested(const QList<inat::ImportItem> &items);
+    // A library photo was linked to an iNaturalist one, or unlinked.
+    void linksChanged();
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -89,9 +97,19 @@ private:
     // Compares the results with the library and the trees, and says above the
     // photos what's there and what's changed. `asked`: by Check Again, so
     // "Nothing has changed" is worth saying.
-    enum class Check { AfterSearch, Automatic, Asked };
-    void checkAgainstLibrary(Check why);
+    // Answered: after Same Photo or Different, with `news` saying so.
+    enum class Check { AfterSearch, Automatic, Asked, Answered };
+    void checkAgainstLibrary(Check why, const QString &news = {});
     void updateSummary();
+    // The user's answers for the selected photos that may be in the library.
+    void samePhoto();
+    void differentPhotos();
+    void undoAnswers();
+    void answered(const QString &news);
+    bool canEdit() const { return !m_canEdit || m_canEdit(); }
+    // The search's observation with this photo, or null.
+    const inat::Candidate *candidateOf(qint64 photoId) const;
+    void compareLarger();
     void requestDownload();
     void selectAll();
     void updateCount();
@@ -148,6 +166,20 @@ private:
     QPushButton *m_largerButton = nullptr;
     QPushButton *m_openButton = nullptr;
     ReferencePhotoDialog *m_photoDialog = nullptr;
+
+    // What was answered since the search, for Undo, by photo id.
+    struct Answer
+    {
+        std::optional<inat::LibraryPresence::LinkBefore> same;
+        QList<int> different;
+    };
+    QHash<qint64, Answer> m_answers;
+    std::function<bool()> m_canEdit;
+    LibraryMatchView *m_match = nullptr;     // in the panel
+    qint64 m_matchPhoto = 0;                 // whose matches it shows
+    QPushButton *m_sameButton = nullptr;
+    QPushButton *m_differentButton = nullptr;
+    QPushButton *m_undoButton = nullptr;
 
     QPushButton *m_cardAccount = nullptr;
     QPushButton *m_cardSearch = nullptr;

@@ -216,6 +216,8 @@ void TestINatParse::observationWithNoCoordinatesLeavesLatLonUnset()
     QVERIFY(!o.latitude.has_value());
     QVERIFY(!o.longitude.has_value());
     QVERIFY(o.photos.isEmpty());
+    QVERIFY(!o.locationObscured);
+    QVERIFY(parseObservation(obj(R"({"id": 1, "taxon": {"id": 2}, "obscured": true})")).locationObscured);
 }
 
 void TestINatParse::observationParsesPlaceGuess()

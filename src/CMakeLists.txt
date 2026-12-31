@@ -180,6 +180,7 @@ qt_add_library(photolife_core STATIC
     ui/InatCheckIdsPage.h   ui/InatCheckIdsPage.cpp
     ui/InatComparePage.h    ui/InatComparePage.cpp
     ui/InatDownloadPage.h   ui/InatDownloadPage.cpp
+   ui/LibraryMatchView.cpp ui/LibraryMatchView.h
     ui/InatScopeWidgets.h   ui/InatScopeWidgets.cpp
     ui/InatToolsView.h      ui/InatToolsView.cpp
     ui/InatTokenGetter.h    ui/InatTokenGetter.cpp
@@ -402,6 +403,7 @@ qt_add_resources(photolife_core "photolife_migrations"
         "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/028_match_state.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/029_project_place.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/030_rejected_capture.sql"
+        "${CMAKE_SOURCE_DIR}/resources/migrations/sqlite/031_inat_photo_different.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/001_initial.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/002_taxonomy.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/003_matching.sql"
@@ -432,6 +434,7 @@ qt_add_resources(photolife_core "photolife_migrations"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/028_match_state.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/029_project_place.sql"
         "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/030_rejected_capture.sql"
+        "${CMAKE_SOURCE_DIR}/resources/migrations/postgres/031_inat_photo_different.sql"
 )
 
 qt_add_resources(photolife_core "photolife_help"

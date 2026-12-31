@@ -69,7 +69,8 @@ Candidate makeCandidate(qint64 obsId, qint64 taxonInatId, const QString &date, b
     photo.previewUrl = QStringLiteral("https://x/%1/small.jpg").arg(obsId);
     photo.downloadUrl = QStringLiteral("https://x/%1/original.jpg").arg(obsId);
     c.observation.photos.append(photo);
-    c.likelyDuplicate = dup;
+    if (dup)
+        c.matches.insert(photo.id, {LibraryMatch{}});
     return c;
 }
 } // namespace

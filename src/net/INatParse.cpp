@@ -219,6 +219,8 @@ pl::taxonomy::Observation parseObservation(const QJsonObject &obj)
         o.latitude = point.at(1).toDouble();
     }
 
+    o.locationObscured = obj.value(QStringLiteral("obscured")).toBool();
+
     const QJsonArray photos = obj.value(QStringLiteral("photos")).toArray();
     for (const QJsonValue &photoValue : photos) {
         const QJsonObject photoObj = photoValue.toObject();

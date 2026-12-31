@@ -6617,6 +6617,11 @@ void MainWindow::buildCentralWidget()
         addFolderAndMatch(folder, std::move(done));
     });
     connect(m_inatView->uploadPage(), &InatUploadPage::uploaded, this, [this] { reloadAfterMatching(); });
+    m_inatView->downloadPage()->setEditGuard([this] { return ensureCanEdit(); });
+    connect(m_inatView->downloadPage(), &InatDownloadPage::linksChanged, this, [this] {
+        m_inatView->presencePage()->reload();   // answered here, not to check there
+        reloadAfterMatching();
+    });
     connect(m_inatView->downloadPage(), &InatDownloadPage::statusMessage, this,
             [this](const QString &text, int timeoutMs) {
                 statusBar()->showMessage(text, timeoutMs);

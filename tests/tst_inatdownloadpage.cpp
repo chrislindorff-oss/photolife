@@ -10,13 +10,18 @@
 #include "net/HttpClient.h"
 #include "net/PhotoCache.h"
 #include "settings/Settings.h"
+#include "inat/InatImportService.h"
+#include "ui/ConfirmDialog.h"
 #include "ui/EmptyCard.h"
 #include "ui/InatDownloadPage.h"
 #include "ui/InatToolsView.h"
+#include "ui/LibraryMatchView.h"
 #include "ui/RunStrip.h"
 #include "ui/ThemeManager.h"
 
 #include <QAbstractButton>
+#include <QApplication>
+#include <QTimer>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDir>
@@ -87,6 +92,20 @@ private:
             ids.insert(i.data(M::PhotoIdRole).toLongLong());
         return ids;
     }
+    // The robin's library photo, named as the species: iNaturalist has both
+    // of observation 1's photos at that minute.
+    int addMaybe(const QString &when = QStringLiteral("2025-06-14T10:20:14"))
+    {
+        QSqlQuery q(QSqlDatabase::database(m_app->database().connectionName()));
+        static int number = 1233;   // names are unique within a folder
+        if (!q.exec(QStringLiteral("INSERT INTO capture (folder_id, base_name, captured_on) VALUES (1, 'DSC_%1', '%2')").arg(++number).arg(when)))
+            qWarning() << q.lastError().text();
+        const int id = q.lastInsertId().toInt();
+        exec(QStringLiteral("INSERT INTO capture_match (capture_id, taxon_id, method, confidence, status) "
+                            "SELECT %1, id, 'file', 0.9, 'confirmed' FROM taxon WHERE inat_id = 900").arg(id));
+        return id;
+    }
+
     QPushButton *button(const QString &text) const
     {
         for (QPushButton *b : m_page->findChildren<QPushButton *>())
@@ -212,7 +231,7 @@ private slots:
         search();
         QVERIFY(checkAgain()->isVisible());
         QCOMPARE(totals()->text(), QStringLiteral("<b>1</b> already in your library \u00B7 <b>0</b> may be in your "
-                                                  "library \u00B7 <b>3</b> not in your library"));
+                                                  "library \u00B7 <b>3</b> new images"));
         QVERIFY(news().startsWith(QLatin1String("Checked at ")));
         QVERIFY(!news().contains(QLatin1String("changed")));
         QVERIFY(photo(11).data(M::AlreadyDownloadedRole).toBool());
@@ -303,6 +322,109 @@ private slots:
         QCOMPARE(selected(), QSet<qint64>{21});
     }
 
+    void samePhotoLinksYours()
+    {
+        const int id = addMaybe();
+        search();
+        QTest::qWait(20);
+        QVERIFY(photo(11).data(M::LikelyDuplicateRole).toBool());
+        QVERIFY(photo(12).data(M::LikelyDuplicateRole).toBool());
+        select(11);
+        auto *match = m_page->findChild<LibraryMatchView *>();
+        QVERIFY(match->isVisible());
+        QCOMPARE(match->captureId(), id);
+        QVERIFY2(match->reasons().startsWith(QLatin1String("Same day")), qPrintable(match->reasons()));
+
+        // A catalogue that can't be changed: nothing happens.
+        m_page->setEditGuard([] { return false; });
+        button(QStringLiteral("Same Photo"))->click();
+        QVERIFY(!photo(11).data(M::AlreadyDownloadedRole).toBool());
+        m_page->setEditGuard({});
+
+        QSignalSpy links(m_page.get(), &InatDownloadPage::linksChanged);
+        button(QStringLiteral("Same Photo"))->click();
+        QCOMPARE(links.count(), 1);
+        QVERIFY(photo(11).data(M::AlreadyDownloadedRole).toBool());
+        QVERIFY(!photo(12).data(M::LikelyDuplicateRole).toBool());   // yours is the other one
+        QVERIFY(news().contains(QLatin1String("Marked as the same photo")));
+        QVERIFY(!match->isVisible());
+        QCOMPARE(selected(), QSet<qint64>{11});
+
+        button(QStringLiteral("Undo"))->click();
+        QCOMPARE(links.count(), 2);
+        QVERIFY(!photo(11).data(M::AlreadyDownloadedRole).toBool());
+        QVERIFY(match->isVisible());
+        QVERIFY(!button(QStringLiteral("Undo")));
+    }
+
+    void differentIsRemembered()
+    {
+        for (int i = 0; i < 20; ++i)   // more than are shown
+            addMaybe();
+        search();
+        QTest::qWait(20);
+        select(11);
+        select(12);
+        QVERIFY(!button(QStringLiteral("Same Photo")));   // one at a time
+        button(QStringLiteral("Different"))->click();
+        QVERIFY(!photo(11).data(M::LikelyDuplicateRole).toBool());
+        QVERIFY(!photo(12).data(M::LikelyDuplicateRole).toBool());
+        QVERIFY(news().contains(QLatin1String("2 photos marked as different")));
+        checkAgain()->click();
+        QVERIFY(!photo(11).data(M::LikelyDuplicateRole).toBool());
+        button(QStringLiteral("Undo"))->click();
+        QVERIFY(photo(11).data(M::LikelyDuplicateRole).toBool());
+        QVERIFY(photo(12).data(M::LikelyDuplicateRole).toBool());
+    }
+
+    void warnsBeforeDownloadingAgain()
+    {
+        addMaybe();
+        search();
+        QTest::qWait(20);
+        QSignalSpy asked(m_page.get(), &InatDownloadPage::downloadRequested);
+        const auto download = [&](const QString &press) {
+            QString text;
+            bool shown = false;
+            QTimer::singleShot(0, this, [&] {
+                if (auto *dialog = qobject_cast<ConfirmDialog *>(QApplication::activeModalWidget())) {
+                    shown = true;
+                    if (const QString out = qEnvironmentVariable("SHOT_OUT"); !out.isEmpty())
+                        dialog->grab().save(QDir(out).filePath(QStringLiteral("warning.png")));
+                    for (QLabel *l : dialog->findChildren<QLabel *>())
+                        text += l->text() + QLatin1Char(' ');
+                    for (QPushButton *b : dialog->findChildren<QPushButton *>())
+                        if (b->text() == press) {
+                            b->click();
+                            return;
+                        }
+                    dialog->reject();
+                }
+            });
+            button(QStringLiteral("Download Selected…"))->click();
+            QTest::qWait(1);
+            return shown ? text : QString();
+        };
+        select(21);
+        QCOMPARE(download({}), QString());   // new: no question
+        QCOMPARE(asked.count(), 1);
+
+        select(11);
+        select(12);
+        QVERIFY(download(QStringLiteral("Cancel")).contains(QLatin1String("2 of these 3 photos may already be in your library.")));
+        QCOMPARE(asked.count(), 1);
+        download(QStringLiteral("Leave Those Out"));
+        QCOMPARE(asked.count(), 2);
+        QCOMPARE(asked.last().first().value<QList<inat::ImportItem>>().size(), 1);
+        download(QStringLiteral("Download All 3"));
+        QCOMPARE(asked.last().first().value<QList<inat::ImportItem>>().size(), 3);
+
+        grid()->clearSelection();
+        select(11);
+        QVERIFY(download(QStringLiteral("Download Anyway")).contains(QLatin1String("This photo may already be")));
+        QCOMPARE(asked.last().first().value<QList<inat::ImportItem>>().size(), 1);
+    }
+
     // SHOT_OUT=<dir>: the tab, light and dark, and with large text.
     void picture()
     {
@@ -324,9 +446,14 @@ private slots:
             }
         }
         addDownloaded(1, 11);
-        exec(QStringLiteral("INSERT INTO capture (id, folder_id, base_name, captured_on) VALUES (500, 1, 'r', '2025-06-14')"));
-        exec(QStringLiteral("INSERT INTO capture_match (capture_id, taxon_id, method, confidence, status) "
-                            "SELECT 500, id, 'file', 0.9, 'pending' FROM taxon WHERE inat_id = 900"));
+        for (int i = 0; i < 3; ++i) {
+            const int id = addMaybe(QStringLiteral("2025-06-14T10:2%1:14").arg(i));
+            QImage image(1500, 1000, QImage::Format_RGB32);
+            image.fill(QColor(0x5b, 0x7a, 0x4a).lighter(100 + 20 * i));
+            const QString file = m_home.filePath(QStringLiteral("mine%1.jpg").arg(i));
+            image.save(file, "JPG");
+            exec(QStringLiteral("INSERT INTO rendition (capture_id, kind, path, ext) VALUES (%1, 'jpeg', '%2', 'jpg')").arg(id).arg(file));
+        }
         ThemeManager::instance().apply(*qApp, {});
         m_onSearch = [&] {
             m_page->grab().save(QDir(out).filePath(QStringLiteral("searching-%1.png").arg(m_searches)));
@@ -343,6 +470,15 @@ private slots:
             m_page->grab().save(QDir(out).filePath(name + QStringLiteral(".png")));
         };
         shoot(QStringLiteral("download-light"), ThemeMode::Light, false);
+        select(12);
+        QTimer::singleShot(900, this, [&] {
+            if (QWidget *w = QApplication::activeModalWidget()) {
+                w->grab().save(QDir(out).filePath(QStringLiteral("compare-large.png")));
+                w->close();
+            }
+        });
+        button(QStringLiteral("View Larger"))->click();
+        shoot(QStringLiteral("compare-light"), ThemeMode::Light, false);
         addDownloaded(2, 21);
         checkAgain()->click();
         shoot(QStringLiteral("download-dark"), ThemeMode::Dark, false);

@@ -1389,13 +1389,27 @@ aren't in your library yet.</p>
       order&hellip;) and everything beneath it: pick one with <b>Choose Taxon&hellip;</b>,
       or use the taxon selected in the Reference Trees panel with <b>Use Tree
       Selection</b>. <b>All Taxa</b> removes the limit.</li>
-  <li>Each photo says what you have already. <b>In library</b>: this very photo is in your
-      library. <b>May be in library</b>: you have a photo of the same species from within a
-      day of it, and within a kilometre where both have a location. Both are faded;
-      <b>Hide faded</b> takes them out, and <b>Select All</b> (<b>A</b>) skips them.</li>
-  <li><b>New species</b> means you have no photos of that species yet, and <b>No tree</b>
-      that it isn't in any reference tree; the <b>Show</b> list can show just those. The
-      panel shows the photo selected, its species, date and place.</li>
+  <li>Each photo says whether you have it. <b>New image &ndash; not in library</b>: nothing
+      in your library looks like it, though you may have other photos of the species.
+      <b>May be in library</b>: one of your photos looks like the same one. <b>In
+      library</b>: this very photo is in your library. The last two are faded; <b>Hide
+      faded</b> takes them out, and <b>Select All</b> (<b>A</b>) skips them.</li>
+  <li>A photo <b>may be in your library</b> when one of yours was taken in the same minute,
+      whatever it's named, or is of the same species from about the same time (within 12
+      hours, or a day either side when there's no time) and within a kilometre. A
+      subspecies or variety counts as its species, so a photo you have named only as the
+      species is still found, and so does an identification only to genus. Where
+      iNaturalist gives only a rough location, that's allowed for.</li>
+  <li>Select one that may be in your library to see it beside yours, with both names, dates
+      and times and why they may be the same; the arrows go through your other photos
+      that fit, and <b>Space</b> shows the two larger. <b>Same Photo</b> (<b>S</b>) links
+      yours to it, so it isn't offered again and <b>Upload</b> won't send it.
+      <b>Different</b> (<b>F</b>) makes it a new image, and is remembered; it works on
+      several selected photos too. <b>Undo</b> takes back an answer given since you
+      searched. None of these changes your files or their species.</li>
+  <li>The panel also says whether you have any photos of the species. The <b>Show</b> list
+      can show just the <b>species new to library</b>, or those in no tree, which are
+      marked <b>No tree</b>.</li>
   <li>The line above the photos counts how many are in your library, may be, or aren't,
       when that was last checked and what changed since. It's checked again by itself
       after a download, and when your library or reference trees change. <b>Check
@@ -1403,7 +1417,9 @@ aren't in your library yet.</p>
       search iNaturalist again.</li>
   <li><b>Download Selected&hellip;</b> (<b>D</b>) saves full-resolution originals, with EXIF
       author, GPS, date and taxon, into a new timestamped folder inside the folder you
-      choose. It then adds that folder to your library and matches just those photos.
+      choose. If any of the photos are or may be in your library already, it asks first
+      whether to leave those out. It then adds that folder to your library and matches
+      just those photos.
       The rest of PhotoLife is locked until it's done; <b>Cancel</b> stops after the
       current photo and still adds what was downloaded.</li>
   <li>Photos come from iNaturalist's storage on Amazon S3, which occasionally drops a

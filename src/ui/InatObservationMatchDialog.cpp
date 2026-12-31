@@ -372,8 +372,8 @@ void InatObservationMatchDialog::runSearch(int run, int page)
         rematch();
         return;
     }
-    // A day either side, the same window LibraryPresence::looksLikeDuplicate()
-    // uses to decide two records plausibly describe the same sighting.
+    // A day either side, as LibraryPresence::matchesFor() allows for records
+    // with no time.
     const QDate from = m_runs.at(run).first.addDays(-1);
     const QDate to = m_runs.at(run).second.addDays(1);
     QPointer<InatObservationMatchDialog> self(this);

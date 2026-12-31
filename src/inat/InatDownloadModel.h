@@ -77,7 +77,7 @@ private:
         QString previewUrl;
         QString downloadUrl;
         bool likelyDuplicate = false;
-        bool alreadyDownloaded = false;   // exact inat_photo_id match, not just a heuristic guess
+        bool alreadyDownloaded = false;   // exact inat_photo_id match, not just a guess
         std::optional<double> latitude;
         std::optional<double> longitude;
         QString taxonName;

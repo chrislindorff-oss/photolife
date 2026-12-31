@@ -171,6 +171,8 @@ const Spec kSpecs[] = {
      "SELECT CASE m.status WHEN 'on_inat' THEN 'on iNaturalist' WHEN 'not_on_inat' THEN 'not on iNaturalist' "
      "  ELSE 'maybe on iNaturalist' END || ' — ' || " PHOTO("c") " "
      "FROM main.capture_inat_status m JOIN main.capture c ON c.id = m.capture_id WHERE m.capture_id IN ({ADDED})"},
+    {"inat_photo_different", "inatDifferent",
+     QT_TRANSLATE_NOOP("pl::sync::ChangeSummary", "iNaturalist photos marked different from yours"), false},
     {"unsorted_folder", "unsortedFolders", QT_TRANSLATE_NOOP("pl::sync::ChangeSummary", "Unsorted folders"), false,
      "SELECT m.path || ' marked Unsorted' FROM main.unsorted_folder m WHERE m.path IN ({ADDED})", nullptr,
      "SELECT b.path || ' no longer Unsorted' FROM base.unsorted_folder b WHERE b.path IN ({REMOVED})"},
