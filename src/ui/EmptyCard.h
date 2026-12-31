@@ -9,6 +9,7 @@ class QAction;
 class QHBoxLayout;
 class QVBoxLayout;
 class QLabel;
+class QProgressBar;
 class QPushButton;
 
 namespace pl {
@@ -35,6 +36,9 @@ public:
     QPushButton *addButton(QAction *action);
     // The message, with only `buttons` (of those added) showing.
     void setMessage(const QString &title, const QString &text, const QList<QPushButton *> &buttons = {});
+    // A progress bar under the message, until the next setMessage(): what the
+    // list is waiting for is under way. `total` 0: busy, how much unknown.
+    void showProgress(int done, int total);
     // Not on show: its buttons hidden, so they don't size the window (a
     // stack counts every page).
     void clear() { setMessage({}, {}, {}); }
@@ -57,6 +61,7 @@ private:
     QWidget *m_frame = nullptr;
     QLabel *m_title = nullptr;
     QLabel *m_text = nullptr;
+    QProgressBar *m_progress = nullptr;
     QHBoxLayout *m_buttons = nullptr;
     QVBoxLayout *m_inner = nullptr;
     QHBoxLayout *m_row = nullptr;

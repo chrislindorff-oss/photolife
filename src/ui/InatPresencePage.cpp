@@ -228,6 +228,7 @@ void InatPresencePage::check()
     runStrip()->start(tr("Reading your observations from iNaturalist…"));
     m_check->start(login, m_rereadAll->isChecked());
     m_rereadAll->setChecked(false);
+    updateCard();   // reading them now
 }
 
 void InatPresencePage::reload()

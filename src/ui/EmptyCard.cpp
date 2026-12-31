@@ -4,6 +4,7 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -32,6 +33,9 @@ EmptyCard::EmptyCard(QWidget *parent) : QWidget(parent)
     // They wrap: never what makes the window wider.
     m_title->setMinimumWidth(1);
     m_text->setMinimumWidth(1);
+    m_progress = new QProgressBar(card);
+    m_progress->setTextVisible(false);
+    m_progress->hide();
     m_buttons = new QHBoxLayout;
     m_buttons->addStretch(1);
     m_buttons->addStretch(1);
@@ -42,6 +46,7 @@ EmptyCard::EmptyCard(QWidget *parent) : QWidget(parent)
     inner->setSpacing(10);
     inner->addWidget(m_title);
     inner->addWidget(m_text);
+    inner->addWidget(m_progress);
     inner->addLayout(m_buttons);
 
     auto *row = new QHBoxLayout;
@@ -98,8 +103,16 @@ void EmptyCard::setMessage(const QString &title, const QString &text, const QLis
     m_title->setText(title);
     m_text->setText(text);
     m_text->setVisible(!text.isEmpty());
+    m_progress->hide();
     m_listed = buttons;
     showButtons();
+}
+
+void EmptyCard::showProgress(int done, int total)
+{
+    m_progress->setRange(0, qMax(0, total));
+    m_progress->setValue(qBound(0, done, qMax(0, total)));
+    m_progress->show();
 }
 
 void EmptyCard::showButtons()

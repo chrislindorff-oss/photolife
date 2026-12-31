@@ -10,8 +10,10 @@
 #include "net/HttpClient.h"
 #include "net/PhotoCache.h"
 #include "settings/Settings.h"
+#include "ui/EmptyCard.h"
 #include "ui/InatDownloadPage.h"
 #include "ui/InatToolsView.h"
+#include "ui/RunStrip.h"
 #include "ui/ThemeManager.h"
 
 #include <QAbstractButton>
@@ -22,6 +24,7 @@
 #include <QLabel>
 #include <QListView>
 #include <QPainter>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSqlDatabase>
@@ -44,6 +47,8 @@ private:
     std::unique_ptr<InatAccountBar> m_account;
     std::unique_ptr<InatDownloadPage> m_page;
     int m_searches = 0;
+    int m_failWith = 0;   // an HTTP status instead of an answer
+    std::function<void()> m_onSearch;   // when a page of a search is asked for
 
     void exec(const QString &sql)
     {
@@ -82,17 +87,24 @@ private:
             ids.insert(i.data(M::PhotoIdRole).toLongLong());
         return ids;
     }
-    void search()
+    QPushButton *button(const QString &text) const
     {
-        const int before = m_searches;
+        for (QPushButton *b : m_page->findChildren<QPushButton *>())
+            if (b->text() == text && b->isVisible())
+                return b;
+        return nullptr;
+    }
+    void startSearch()
+    {
         for (QComboBox *c : m_page->findChildren<QComboBox *>())
             if (const int all = c->findText(QStringLiteral("All my observations")); all >= 0)
                 c->setCurrentIndex(all);
-        for (QPushButton *b : m_page->findChildren<QPushButton *>())
-            if (b->text() == QLatin1String("Search iNaturalist")) {
-                b->click();
-                break;
-            }
+        button(QStringLiteral("Search iNaturalist"))->click();
+    }
+    void search()
+    {
+        const int before = m_searches;
+        startSearch();
         QTRY_COMPARE(grid()->model()->rowCount(), 4);
         QVERIFY(m_searches > before);
     }
@@ -118,6 +130,10 @@ private slots:
             if (!req.url.path().endsWith(QLatin1String("/observations")))
                 return FakeTransport::httpStatus(404);
             ++m_searches;
+            if (m_onSearch)
+                m_onSearch();
+            if (m_failWith)
+                return FakeTransport::httpStatus(m_failWith);
             if (QUrlQuery(req.url).queryItemValue(QStringLiteral("id_above")).toLongLong() >= 3)
                 return FakeTransport::ok(R"({"total_results": 3, "results": []})");
             // (http:\/\/: moc takes // in a raw string for a comment.)
@@ -139,8 +155,53 @@ private slots:
     }
     void cleanup()
     {
+        m_onSearch = {};
+        m_failWith = 0;
         m_page.reset();
         m_account.reset();
+    }
+
+    void cardShowsTheSearch()
+    {
+        QStringList texts;
+        QList<int> values;
+        auto *bar = m_page->card()->findChild<QProgressBar *>();
+        QVERIFY(!bar->isVisible());
+        m_onSearch = [&] {
+            texts << m_page->card()->text();
+            values << (bar->isVisible() ? bar->value() : -1);
+            QCOMPARE(m_page->card()->title(), QStringLiteral("Getting your photos from iNaturalist…"));
+        };
+        startSearch();
+        QVERIFY(m_page->isCardShown());   // at once, not only when the first answer comes
+        QCOMPARE(m_page->card()->title(), QStringLiteral("Getting your photos from iNaturalist…"));
+        QVERIFY(bar->isVisible());
+        QCOMPARE(bar->maximum(), 0);      // busy: how many isn't known yet
+        QVERIFY(button(QStringLiteral("Stop")));
+        QVERIFY(!m_page->runStrip()->isVisible());   // said in one place
+        for (QLabel *l : m_page->findChildren<QLabel *>())
+            QVERIFY(!l->text().contains(QLatin1String("No photos")));
+        QTRY_VERIFY(!m_page->isCardShown());
+        QCOMPARE(values, (QList<int>{0, 3}));
+        QVERIFY2(texts.last().contains(QLatin1String("<b>3 of 3</b> observations read")), qPrintable(texts.last()));
+        QCOMPARE(m_page->runStrip()->text(), QStringLiteral("Found 4 photos."));
+    }
+
+    void stoppedAndFailedSearchesSaySo()
+    {
+        startSearch();
+        button(QStringLiteral("Stop"))->click();
+        QVERIFY(!button(QStringLiteral("Stopping…"))->isEnabled());
+        QTRY_COMPARE(m_page->card()->title(), QStringLiteral("Search stopped"));
+        QVERIFY(!m_page->card()->findChild<QProgressBar *>()->isVisible());
+
+        m_failWith = 404;
+        startSearch();
+        QTRY_COMPARE(m_page->card()->title(), QStringLiteral("The search didn't finish"));
+
+        m_failWith = 0;
+        search();   // and it can be done again
+        QVERIFY(!m_page->isCardShown());
     }
 
     void searchSaysWhatsInTheLibrary()
@@ -266,7 +327,12 @@ private slots:
         exec(QStringLiteral("INSERT INTO capture (id, folder_id, base_name, captured_on) VALUES (500, 1, 'r', '2025-06-14')"));
         exec(QStringLiteral("INSERT INTO capture_match (capture_id, taxon_id, method, confidence, status) "
                             "SELECT 500, id, 'file', 0.9, 'pending' FROM taxon WHERE inat_id = 900"));
+        ThemeManager::instance().apply(*qApp, {});
+        m_onSearch = [&] {
+            m_page->grab().save(QDir(out).filePath(QStringLiteral("searching-%1.png").arg(m_searches)));
+        };
         search();
+        m_onSearch = {};
         const auto shoot = [&](const QString &name, ThemeMode mode, bool large) {
             AppearancePrefs p;
             p.themeMode = mode;

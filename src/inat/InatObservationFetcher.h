@@ -57,6 +57,8 @@ class InatObservationFetcher : public QObject
     Q_OBJECT
 
 public:
+    static constexpr int kBatchSize = 30;   // taxa asked about at a time
+
     explicit InatObservationFetcher(net::INatClient &inat, QObject *parent = nullptr);
 
     // `placeId` restricts the search to that iNaturalist place (0 = worldwide)
@@ -105,7 +107,6 @@ private:
 
     QList<Candidate> m_candidates;
 
-    static constexpr int kBatchSize = 30;
 };
 
 } // namespace pl::inat

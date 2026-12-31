@@ -116,6 +116,15 @@ private:
     QString m_lastChange;                  // what the last check that had news said
     QTimer *m_checkSoon = nullptr;
     bool m_searched = false;
+    // The search under way, shown on the card; and why the last one ended
+    // early, when it did.
+    int m_searchDone = 0;
+    int m_searchTotal = 0;   // 0: not known yet
+    int m_searchFound = 0;
+    int m_searchSpecies = 0; // species being searched for; 0: all observations
+    bool m_searchStopping = false;
+    bool m_searchStopped = false;
+    QString m_searchError;
     bool m_downloadEnabled = true;
 
     ReferenceTreeCombo *m_treeCombo = nullptr;
@@ -143,6 +152,7 @@ private:
     QPushButton *m_cardAccount = nullptr;
     QPushButton *m_cardSearch = nullptr;
     QPushButton *m_cardClear = nullptr;
+    QPushButton *m_cardStop = nullptr;
 };
 
 } // namespace pl

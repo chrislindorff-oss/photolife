@@ -300,9 +300,8 @@ InatDownloadPage::InatDownloadPage(Application &app, InatAccountBar &account, QW
     m_searchButton->setDefault(true);
     m_searchButton->setToolTip(
         tr("A search covers every species in the tree one at a time; a prolific observer or a broad "
-           "tree can mean a lot of iNaturalist pages. Stop, at the bottom, if it's taking too long."));
+           "tree can mean a lot of iNaturalist pages. Stop it if it's taking too long."));
     connect(m_searchButton, &QPushButton::clicked, this, &InatDownloadPage::search);
-    connect(runStrip(), &RunStrip::stopRequested, this, [this] { m_fetcher->cancel(); });
 
     QHBoxLayout *row = addQueryRow();
     row->addWidget(new QLabel(tr("Tree:"), this));
@@ -425,6 +424,12 @@ InatDownloadPage::InatDownloadPage(Application &app, InatAccountBar &account, QW
     connect(m_cardAccount, &QPushButton::clicked, this, [this] { m_account.focusUsername(); });
     m_cardSearch = card()->addButton(tr("Search iNaturalist"));
     connect(m_cardSearch, &QPushButton::clicked, this, &InatDownloadPage::search);
+    m_cardStop = card()->addButton(tr("Stop"));
+    connect(m_cardStop, &QPushButton::clicked, this, [this] {
+        m_searchStopping = true;
+        m_fetcher->cancel();
+        updateCard();
+    });
     m_cardClear = card()->addButton(tr("Show All"));
     connect(m_cardClear, &QPushButton::clicked, this, [this] {
         m_filterEdit->clear();
@@ -452,15 +457,12 @@ InatDownloadPage::InatDownloadPage(Application &app, InatAccountBar &account, QW
 
     connect(m_fetcher, &inat::InatObservationFetcher::progress, this,
             [this](int done, int total, int found) {
-                const QString text =
-                    m_scopeCombo->currentIndex() == 1
-                        ? tr("Searching all your iNaturalist observations — %1 of %2 fetched").arg(found).arg(total)
-                        : tr("Searching iNaturalist — %1 of %2 taxa checked, %3 observation(s) found")
-                              .arg(done)
-                              .arg(total)
-                              .arg(found);
-                runStrip()->progress(m_scopeCombo->currentIndex() == 1 ? found : done, total, text);
-                emit statusMessage(text, 0);
+                m_searchDone = m_searchSpecies > 0
+                                   ? std::min(done * inat::InatObservationFetcher::kBatchSize, m_searchSpecies)
+                                   : found;
+                m_searchTotal = m_searchSpecies > 0 ? m_searchSpecies : total;
+                m_searchFound = found;
+                updateCard();
             });
     connect(m_fetcher, &inat::InatObservationFetcher::finished, this,
             &InatDownloadPage::onSearchFinished);
@@ -598,13 +600,18 @@ void InatDownloadPage::search()
     m_checkFailed = false;
     m_lastChange.clear();
     updateSummary();
-    runStrip()->start(!places.isEmpty() ? tr("Searching…") : tr("Searching — results aren't restricted by location…"));
-    updateCard();
+    m_searchDone = m_searchTotal = m_searchFound = 0;
+    m_searchSpecies = int(leafTaxonIds.size());
+    m_searchStopping = m_searchStopped = false;
+    m_searchError.clear();
+    runStrip()->finish();   // the last search's outcome; this one shows on the card
     emit statusMessage(tr("Searching iNaturalist for %1's observations…").arg(username), 0);
     if (allObservations)
         m_fetcher->startAll(username, places, m_taxonLimit->taxonId());
     else
         m_fetcher->start(username, leafTaxonIds, places);
+    updateCount();   // once it's running
+    updateCard();
 }
 
 void InatDownloadPage::onSearchFinished(bool ok, const QString &error,
@@ -615,12 +622,13 @@ void InatDownloadPage::onSearchFinished(bool ok, const QString &error,
     m_scopeCombo->setEnabled(true);
     if (!ok) {
         if (error == QLatin1String("cancelled")) {
-            runStrip()->finish(tr("Search stopped."));
+            m_searchStopped = true;
             emit statusMessage(tr("Search stopped."), 4000);
         } else {
-            runStrip()->finish(tr("Search failed: %1").arg(error));
+            m_searchError = error;
             emit statusMessage(tr("Searching iNaturalist failed: %1").arg(error), 10000);
         }
+        updateCount();
         updateCard();
         return;
     }
@@ -741,7 +749,7 @@ void InatDownloadPage::updateCount()
 {
     const int total = m_model->rowCountTotal();
     if (total == 0) {
-        header()->setCount(m_searched ? tr("No photos") : QString());
+        header()->setCount(m_searched && !m_fetcher->isRunning() ? tr("No photos") : QString());
         return;
     }
     // Counted per taxon, not per photo -- that's what the user acts on.
@@ -762,14 +770,29 @@ void InatDownloadPage::updateCount()
 void InatDownloadPage::updateCard()
 {
     m_cardSearch->setEnabled(!m_fetcher->isRunning());
-    if (m_account.username().isEmpty() && m_model->rowCountTotal() == 0) {
+    if (m_fetcher->isRunning()) {
+        const QLocale l;
+        QString text;
+        if (m_searchTotal <= 0)
+            text = tr("Asking iNaturalist about your observations.");
+        else if (m_searchSpecies > 0)
+            text = tr("<b>%1 of %2</b> species checked, %3 so far.")
+                       .arg(l.toString(m_searchDone), l.toString(m_searchTotal),
+                            counted(m_searchFound, tr("1 observation found"), tr("%1 observations found")));
+        else
+            text = tr("<b>%1 of %2</b> observations read.").arg(l.toString(m_searchDone), l.toString(m_searchTotal));
+        m_cardStop->setText(m_searchStopping ? tr("Stopping…") : tr("Stop"));
+        m_cardStop->setEnabled(!m_searchStopping);
+        showCard(tr("Getting your photos from iNaturalist…"),
+                 text + QStringLiteral("<br>") + tr("Your photos will show here when it's done, for you to choose which to download."),
+                 {m_cardStop});
+        card()->showProgress(m_searchDone, m_searchTotal);
+    }
+    else if (m_account.username().isEmpty() && m_model->rowCountTotal() == 0) {
         showCard(tr("Who are you on iNaturalist?"),
                  tr("Enter your iNaturalist username to find your observations that aren't in your "
                     "library yet."),
                  {m_cardAccount});
-    }
-    else if (m_fetcher->isRunning() && m_model->rowCountTotal() == 0) {
-        showCard(tr("Searching iNaturalist…"), tr("Your photos show here as they're found."));
     }
     else if (!m_searched) {
         showCard(tr("Find your observations"),
@@ -778,9 +801,16 @@ void InatDownloadPage::updateCard()
                  {m_cardSearch});
     }
     else if (m_model->rowCountTotal() == 0) {
-        showCard(tr("Nothing to download"),
-                 tr("Every photo is in your library already, or there are no observations that match. Try "
-                    "<b>All my observations</b>, or another tree."));
+        if (!m_searchError.isEmpty())
+            showCard(tr("The search didn't finish"),
+                     tr("iNaturalist couldn't be searched: %1").arg(m_searchError.toHtmlEscaped()), {m_cardSearch});
+        else if (m_searchStopped)
+            showCard(tr("Search stopped"), tr("Search again to see your photos on iNaturalist."), {m_cardSearch});
+        else
+            showCard(tr("No photos found"),
+                     tr("None of your observations on iNaturalist match this search. Try "
+                        "<b>All my observations</b>, or another tree."),
+                     {m_cardSearch});
     }
     else if (m_proxy->rowCount() == 0) {
         showCard(tr("Nothing shown"), tr("The filter, Show or Hide faded hides every photo."), {m_cardClear});
