@@ -70,7 +70,7 @@ InatSettingsPage::InatSettingsPage(Application &app, QWidget *parent)
     auto *matchingForm = new QFormLayout(matching);
     matchingForm->addRow(tr("Taken:"), windowRow);
     matchingForm->addRow(QString(), note(tr("How near in time an observation must be to the photos to be "
-                                            "offered first. Match with iNaturalist Observation starts here "
+                                            "matched with them. Match with iNaturalist Observation starts here "
                                             "and can change it each time."),
                                          matching));
     matchingForm->addRow(QString(), m_renameCommon);

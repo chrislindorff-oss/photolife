@@ -1,41 +1,133 @@
+// The Match Photos with iNaturalist Observations window: a row for each
+// photo, the pair chosen large below, and what's copied.
+
 #include <QtTest>
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QListWidget>
+#include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QToolButton>
 #include <QTemporaryDir>
+#include <QTimeEdit>
 #include <QTimeZone>
+#include <QToolButton>
+#include <QTreeWidget>
 
 #include "FakeTransport.h"
+#include "TestHome.h"
 #include "net/HttpClient.h"
 #include "net/INatClient.h"
 #include "net/PhotoCache.h"
 #include "thumb/ThumbnailCache.h"
 #include "ui/InatObservationMatchDialog.h"
+#include "ui/MatchRowDelegate.h"
+#include "ui/ThemeManager.h"
 
 using namespace pl;
 using namespace pl::net;
 
 namespace {
 
-taxonomy::Observation obs(qint64 id, qint64 taxon, const QString &date)
+using Dialog = InatObservationMatchDialog;
+using Photo = Dialog::Selection::Photo;
+using State = Dialog::State;
+
+QDateTime at(int hour, int minute, int second = 0, int day = 14)
 {
-    taxonomy::Observation o;
-    o.id = id;
-    o.taxonInatId = taxon;
-    o.observedOn = date;
+    return QDateTime(QDate(2025, 6, day), QTime(hour, minute, second), QTimeZone::utc());
+}
+
+Photo photo(int id, const QDateTime &taken, qint64 taxon = 0)
+{
+    Photo p;
+    p.captureId = id;
+    p.taken = taken;
+    p.taxonInatId = taxon;
+    p.label = QStringLiteral("DSC_%1.JPG").arg(1000 + id);
+    p.baseName = QStringLiteral("DSC_%1").arg(1000 + id);
+    p.path = QStringLiteral("/nowhere/") + p.label;
+    return p;
+}
+
+QJsonObject obs(int id, const QString &time, int taxon, const QString &name, const QString &common, bool placed = false)
+{
+    QJsonObject o{{QStringLiteral("id"), id}, {QStringLiteral("observed_on"), time.left(10)},
+                  {QStringLiteral("photos"), QJsonArray()},
+                  {QStringLiteral("taxon"), QJsonObject{{QStringLiteral("id"), taxon}, {QStringLiteral("name"), name},
+                                                        {QStringLiteral("preferred_common_name"), common},
+                                                        {QStringLiteral("rank"), QStringLiteral("species")}}}};
+    if (time.size() > 10)
+        o.insert(QStringLiteral("time_observed_at"), time + QStringLiteral("+10:00"));
+    if (placed)
+        o.insert(QStringLiteral("geojson"), QJsonObject{{QStringLiteral("type"), QStringLiteral("Point")},
+                                                        {QStringLiteral("coordinates"), QJsonArray{144.9, -37.8}}});
     return o;
 }
 
-QList<qint64> ids(const QList<taxonomy::Observation> &list)
+// An outing: a robin and a rosella, two wrens seconds apart, a late heron.
+QJsonArray outing()
 {
-    QList<qint64> out;
-    for (const taxonomy::Observation &o : list)
-        out << o.id;
-    return out;
+    return {obs(1, QStringLiteral("2025-06-14T10:20:00"), 900, QStringLiteral("Petroica boodang"), QStringLiteral("Scarlet Robin"), true),
+            obs(2, QStringLiteral("2025-06-14T10:45:00"), 901, QStringLiteral("Platycercus elegans"), QStringLiteral("Crimson Rosella")),
+            obs(3, QStringLiteral("2025-06-14T11:02:10"), 902, QStringLiteral("Malurus cyaneus"), QStringLiteral("Superb Fairywren")),
+            obs(4, QStringLiteral("2025-06-14T11:02:50"), 903, QStringLiteral("Sericornis frontalis"), QStringLiteral("White-browed Scrubwren")),
+            obs(5, QStringLiteral("2025-06-14T15:00:00"), 904, QStringLiteral("Egretta novaehollandiae"), QStringLiteral("White-faced Heron"))};
+}
+
+struct Fixture
+{
+    explicit Fixture(const QJsonArray &results)
+    {
+        auto transport = std::make_unique<FakeTransport>();
+        const QByteArray body = QJsonDocument(QJsonObject{{QStringLiteral("total_results"), results.size()},
+                                                          {QStringLiteral("results"), results}}).toJson();
+        transport->responder = [body](const Transport::Request &, int) { return FakeTransport::ok(body); };
+        fake = transport.get();
+        http = std::make_unique<HttpClient>(std::move(transport), nullptr);
+        http->setMinRequestIntervalMs(0);
+        inat = std::make_unique<INatClient>(*http);
+        inat->setBaseUrl(QStringLiteral("https://api.test/v1"));
+        photos = std::make_unique<PhotoCache>(dir.path(), QByteArrayLiteral("test"));
+    }
+    std::unique_ptr<Dialog> open(const QList<Photo> &shown, int window = 0, bool review = false)
+    {
+        Dialog::Selection sel;
+        sel.shown = shown;
+        sel.window = window;
+        sel.fromReview = review;
+        sel.from = QDate(2025, 6, 14);
+        sel.to = QDate(2025, 6, 14);
+        return std::make_unique<Dialog>(*inat, *photos, QStringLiteral("someone"), sel);
+    }
+    QTemporaryDir dir;
+    FakeTransport *fake = nullptr;
+    std::unique_ptr<HttpClient> http;
+    std::unique_ptr<INatClient> inat;
+    std::unique_ptr<PhotoCache> photos;
+};
+
+// Robin (clear), rosella (6 min), a wren that could be either, one with none near.
+QList<Photo> outingPhotos()
+{
+    return {photo(1, at(10, 20, 14)), photo(2, at(10, 39, 2)), photo(3, at(11, 2, 30)), photo(4, at(13, 30))};
+}
+
+MatchCell cell(Dialog &d, int row, int column)
+{
+    return d.findChild<QTreeWidget *>(QStringLiteral("matchRows"))
+        ->topLevelItem(row)->data(column, MatchRowDelegate::CellRole).value<MatchCell>();
+}
+
+QString label(Dialog &d, const char *name)
+{
+    return d.findChild<QLabel *>(QLatin1String(name))->text();
 }
 
 } // namespace
@@ -45,450 +137,291 @@ class TestInatObservationMatch : public QObject
     Q_OBJECT
 
 private slots:
-    void rankPutsTheirSpeciesFirstThenNearestDate();
-    void speciesTextUsesWhatThereIs();
-    void dialogSearchesEverySpeciesAndOffersWhatTheObservationHas();
-    void windowNarrowsByTime();
-    void dialogWindowsSwitchWithoutSearchingAgain();
-    void pairsEachPhotoWithItsNearestObservation();
-    void datesSearchedInRuns();
-    void dialogPairsAutomaticallyAndByHand();
-};
+    void initTestCase() { testhome::use(); }
 
-void TestInatObservationMatch::rankPutsTheirSpeciesFirstThenNearestDate()
-{
-    const QList<taxonomy::Observation> list = {obs(1, 10, QStringLiteral("2025-01-09")),
-                                               obs(2, 20, QStringLiteral("2025-01-10")),
-                                               obs(3, 10, QStringLiteral("2025-01-10")),
-                                               obs(4, 30, QString()),
-                                               obs(5, 30, QStringLiteral("2025-01-10"))};
-    const QDate centre(2025, 1, 10);
-    // Species 10 first (nearest first), then the rest by date, newest id first.
-    QCOMPARE(ids(InatObservationMatchDialog::rankCandidates(list, 10, centre)),
-             (QList<qint64>{3, 1, 5, 2, 4}));
-    // No species to prefer: by date alone.
-    QCOMPARE(ids(InatObservationMatchDialog::rankCandidates(list, 0, centre)),
-             (QList<qint64>{5, 3, 2, 1, 4}));
-}
+    void aRowForEachPair()
+    {
+        Fixture f(outing());
+        const auto dialog = f.open(outingPhotos());
+        auto *tree = dialog->findChild<QTreeWidget *>(QStringLiteral("matchRows"));
+        QTRY_COMPARE(dialog->pairedCount(), 2);
+        QCOMPARE(tree->topLevelItemCount(), 4);
+        QVERIFY(!f.fake->received.at(0).url.toString().contains(QStringLiteral("taxon_id")));   // every species
 
-void TestInatObservationMatch::speciesTextUsesWhatThereIs()
-{
-    taxonomy::Observation o;
-    o.taxonName = QStringLiteral("Petroica boodang");
-    o.taxonCommonName = QStringLiteral("Scarlet Robin");
-    o.taxonRank = QStringLiteral("species");
-    QCOMPARE(InatObservationMatchDialog::speciesText(o),
-             QStringLiteral("Scarlet Robin (Petroica boodang) · species"));
-    o.taxonCommonName.clear();
-    o.taxonRank.clear();
-    QCOMPARE(InatObservationMatchDialog::speciesText(o), QStringLiteral("Petroica boodang"));
-}
+        // The two times alike, and how far apart they are.
+        QCOMPARE(cell(*dialog, 0, 0).time, QStringLiteral("10:20:14"));
+        QCOMPARE(cell(*dialog, 0, 2).time, QStringLiteral("10:20:00"));
+        QCOMPARE(cell(*dialog, 0, 0).date, cell(*dialog, 0, 2).date);
+        QCOMPARE(cell(*dialog, 0, 1).time, QStringLiteral("same minute"));
+        QCOMPARE(cell(*dialog, 0, 1).tone, QStringLiteral("ok"));
+        QCOMPARE(cell(*dialog, 1, 1).time, QStringLiteral("6 min later"));
+        QCOMPARE(cell(*dialog, 1, 2).detail, QStringLiteral("Crimson Rosella"));
+        // Two as near: not guessed.
+        QCOMPARE(dialog->state(2), State::Choose);
+        QCOMPARE(cell(*dialog, 2, 1).chip, QStringLiteral("Choose"));
+        QCOMPARE(dialog->state(3), State::NoMatch);
+        QCOMPARE(label(*dialog, "matchSummary"), QStringLiteral("4 photo(s) \u00B7 2 matched \u00B7 1 to check \u00B7 1 with no match"));
 
-void TestInatObservationMatch::dialogSearchesEverySpeciesAndOffersWhatTheObservationHas()
-{
-    auto transport = std::make_unique<FakeTransport>();
-    transport->responder = [](const Transport::Request &, int) {
-        return FakeTransport::ok(QByteArrayLiteral(
-            R"({"total_results": 2, "results": [
-                {"id": 7, "observed_on": "2025-01-10",
-                 "taxon": {"id": 900, "name": "Petroica boodang", "preferred_common_name": "Scarlet Robin", "rank": "species"},
-                 "geojson": {"type": "Point", "coordinates": [144.9631, -37.8136]}, "photos": []},
-                {"id": 8, "observed_on": "2025-01-10", "photos": []}
-            ]})"));
-    };
-    FakeTransport *fake = transport.get();
-    HttpClient http(std::move(transport), nullptr);
-    http.setMinRequestIntervalMs(0);
-    INatClient inat(http);
-    inat.setBaseUrl(QStringLiteral("https://api.test/v1"));
-    QTemporaryDir cacheDir;
-    PhotoCache photos(cacheDir.path(), QByteArrayLiteral("test"));
+        // The chosen pair, large.
+        QCOMPARE(label(*dialog, "matchPhotoTime"), QStringLiteral("10:20:14"));
+        QCOMPARE(label(*dialog, "matchObservationTime"), QStringLiteral("10:20:00"));
+        QCOMPARE(label(*dialog, "matchGap"), QStringLiteral("same minute"));
+        QCOMPARE(dialog->findChild<QListWidget *>(QStringLiteral("matchNearby"))->count(), 5);
 
-    InatObservationMatchDialog::Selection sel;
-    sel.photos = 2;
-    sel.from = QDate(2025, 1, 10);
-    sel.to = QDate(2025, 1, 12);
-    sel.photoName = QStringLiteral("Petroica multicolor");
-    sel.sampleBaseName = QStringLiteral("Petroica multicolor - Anakie 10-1-2025 (1)");
-    sel.sampleNameText = QStringLiteral("Petroica multicolor");
-    sel.sampleExtension = QStringLiteral("JPG");
-    sel.preferCommonName = false;
-    // The photos being matched, shown beside the observations. Neither has
-    // a date of its own: the selection's days count for both.
-    QTemporaryDir thumbDir;
-    thumb::ThumbnailCache thumbs(thumbDir.filePath(QStringLiteral("thumbs")));
-    for (const QColor &colour : {QColor(Qt::darkGreen), QColor(Qt::darkRed)}) {
-        const QString path = thumbDir.filePath(colour.name().mid(1) + QStringLiteral(".jpg"));
-        QImage image(600, 400, QImage::Format_RGB32);
-        image.fill(colour);
-        QVERIFY(image.save(path, "JPG"));
-        sel.shown.append({path, QString(), QFileInfo(path).fileName()});
+        // Listing some of them.
+        dialog->findChild<QToolButton *>(QStringLiteral("matchShowCheck"))->click();
+        QVERIFY(tree->topLevelItem(0)->isHidden() && !tree->topLevelItem(2)->isHidden());
+        QCOMPARE(tree->currentItem(), tree->topLevelItem(2));
     }
-    sel.shown[1].latitude = -37.8;   // the second has a place already
-    sel.shown[1].longitude = 144.9;
-    InatObservationMatchDialog dialog(inat, photos, QStringLiteral("someone"), sel, nullptr, &thumbs);
-    dialog.show();
-    QLabel *ownCaption = nullptr;
-    for (QLabel *label : dialog.findChildren<QLabel *>())
-        if (label->text().startsWith(QStringLiteral("1 of 2")))
-            ownCaption = label;
-    QVERIFY(ownCaption);
-    QToolButton *next = nullptr;
-    for (QToolButton *b : dialog.findChildren<QToolButton *>())
-        if (b->arrowType() == Qt::RightArrow)
-            next = b;
-    QVERIFY(next && next->isVisible());
-    next->click();
-    QVERIFY(ownCaption->text().startsWith(QStringLiteral("2 of 2: 800000.jpg")));
-    next->click();
-    QVERIFY(ownCaption->text().startsWith(QStringLiteral("1 of 2")));
 
-    auto *list = dialog.findChild<QListWidget *>(QStringLiteral("matchObservations"));
-    auto *photoList = dialog.findChild<QListWidget *>(QStringLiteral("matchPhotos"));
-    QVERIFY(list && photoList);
-    QTRY_COMPARE(list->count(), 2);
-    QCOMPARE(photoList->count(), 2);
-    // The name it's filed under, to set against iNat's.
-    bool shown = false;
-    for (QLabel *label : dialog.findChildren<QLabel *>())
-        shown = shown || label->text().contains(QStringLiteral("Filed as “Petroica multicolor”"));
-    QVERIFY(shown);
-    const QString url = fake->received.at(0).url.toString();
-    QVERIFY(!url.contains(QStringLiteral("taxon_id")));
-    QVERIFY(url.contains(QStringLiteral("d1=2025-01-09")));
-    QVERIFY(url.contains(QStringLiteral("d2=2025-01-13")));
+    void byHandWithTheKeyboard()
+    {
+        Fixture f(outing());
+        const auto dialog = f.open(outingPhotos());
+        dialog->show();
+        auto *tree = dialog->findChild<QTreeWidget *>(QStringLiteral("matchRows"));
+        QTRY_COMPARE(dialog->pairedCount(), 2);
+        // The wren: Right to the other observation, Enter takes it and goes on.
+        tree->setCurrentItem(tree->topLevelItem(2));
+        dialog->findChild<QListWidget *>(QStringLiteral("matchNearby"))->setCurrentRow(2);
+        QCOMPARE(label(*dialog, "matchObservationTime"), QStringLiteral("11:02:10"));
+        QTest::keyClick(tree, Qt::Key_Right);
+        QCOMPARE(label(*dialog, "matchObservationTime"), QStringLiteral("11:02:50"));
+        QTest::keyClick(tree, Qt::Key_Return);
+        QVERIFY(dialog->isVisible());   // not Apply
+        QCOMPARE(dialog->pairs().at(2)->id, 4);
+        QCOMPARE(dialog->state(2), State::Matched);
+        QCOMPARE(tree->currentItem(), tree->topLevelItem(3));   // the next that needs deciding
+        // No match, by hand: not asked about again.
+        QTest::keyClick(tree, Qt::Key_Delete);
+        QVERIFY(!dialog->pairs().at(3));
+        QCOMPARE(cell(*dialog, 3, 2).detail, QStringLiteral("no match"));
 
-    // Two observations that day and no time, species or place to tell them
-    // apart: neither photo is paired, and there's nothing to apply.
-    QCOMPARE(dialog.pairedCount(), 0);
-    QVERIFY(!dialog.applyCoordinates());
-    QVERIFY(!dialog.applySpecies());
-    QVERIFY(!dialog.rememberObservation());
+        // Space unticks and ticks.
+        tree->setCurrentItem(tree->topLevelItem(0));
+        QTest::keyClick(tree, Qt::Key_Space);
+        QVERIFY(!dialog->pairs().at(0));
+        QVERIFY(dialog->findChild<QLabel *>(QStringLiteral("afterNothing"))->text().contains(QStringLiteral("isn't ticked")));
+        QTest::keyClick(tree, Qt::Key_Space);
+        QCOMPARE(dialog->pairs().at(0)->id, 1);
 
-    // Both, by hand, with the robin: species, coordinates and the link
-    // ticked; the place the second has kept.
-    for (int r = 0; r < list->count(); ++r)
-        if (list->item(r)->toolTip().contains(QStringLiteral("Scarlet Robin")))
-            list->setCurrentRow(r);
-    photoList->selectAll();
-    dialog.pairSelectedWithCurrent();
-    QCOMPARE(dialog.pairedCount(), 2);
-    QCOMPARE(dialog.pairs().at(0)->id, 7);
-    QCOMPARE(dialog.pairs().at(1)->id, 7);
-    QVERIFY(dialog.applySpecies());
-    QVERIFY(dialog.applyCoordinates());
-    QVERIFY(dialog.rememberObservation());
-    QVERIFY(!dialog.replaceExistingCoordinates());
-    QCheckBox *replace = nullptr;
-    QCheckBox *coordinates = nullptr;
-    for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
-        if (box->text().startsWith(QStringLiteral("Also replace")))
-            replace = box;
-        if (box->text().startsWith(QStringLiteral("Coordinates")))
-            coordinates = box;
+        // Several at once.
+        tree->clearSelection();
+        tree->setCurrentItem(tree->topLevelItem(0));
+        tree->topLevelItem(1)->setSelected(true);
+        QCOMPARE(dialog->findChild<QPushButton *>(QStringLiteral("matchUse"))->text(), QStringLiteral("Use for 2 Photos"));
+        dialog->findChild<QPushButton *>(QStringLiteral("matchUse"))->click();
+        QCOMPARE(dialog->pairs().at(1)->id, 1);
+
+        // And all as they were.
+        dialog->matchAutomatically();
+        QCOMPARE(dialog->pairs().at(1)->id, 2);
+        QCOMPARE(dialog->state(2), State::Choose);
     }
-    QVERIFY(replace && coordinates);
-    QCOMPARE(replace->text(), QStringLiteral("Also replace those already on 1 photo(s)"));
 
-    // Renaming: off until asked, then with the name chosen.
-    QVERIFY(!dialog.renameFiles());
-    QCheckBox *rename = nullptr;
-    for (QCheckBox *box : dialog.findChildren<QCheckBox *>())
-        if (box->text().startsWith(QStringLiteral("Also rename")))
-            rename = box;
-    QVERIFY(rename && rename->isEnabled());
-    rename->setChecked(true);
-    QVERIFY(dialog.renameFiles());
-    QVERIFY(!dialog.renameWithCommonName());   // as preferred
-    const taxonomy::Observation robin = *dialog.pairs().at(0);
-    QCOMPARE(dialog.renameName(robin), QStringLiteral("Petroica boodang"));
-    QRadioButton *common = nullptr;
-    for (QRadioButton *b : dialog.findChildren<QRadioButton *>())
-        if (b->text().startsWith(QStringLiteral("Common")))
-            common = b;
-    QVERIFY(common && common->isEnabled());
-    common->setChecked(true);
-    QCOMPARE(dialog.renameName(robin), QStringLiteral("Scarlet Robin"));
-    bool example = false;
-    for (QLabel *label : dialog.findChildren<QLabel *>())
-        example = example || label->text().endsWith(QStringLiteral("→ Scarlet Robin - Anakie 10-1-2025 (1).JPG"));
-    QVERIFY(example);
-    if (qEnvironmentVariableIsSet("SHOT_OUT")) {
-        dialog.show();
-        QTest::qWait(300);
-        dialog.grab().save(qEnvironmentVariable("SHOT_OUT"));
+    void doubtfulOnesWait()
+    {
+        Fixture f(outing());
+        // The robin's photo is already another species; the heron's is 90 minutes off.
+        const QList<Photo> photos = {photo(1, at(10, 20, 14), 555), photo(2, at(13, 30))};
+        const auto dialog = f.open(photos, 1);
+        QTRY_COMPARE(dialog->state(0), State::Check);
+        QCOMPARE(cell(*dialog, 0, 1).detail, QStringLiteral("different species"));
+        QCOMPARE(dialog->state(1), State::Check);
+        QCOMPARE(dialog->pairedCount(), 0);
+        QVERIFY(!dialog->pairs().at(0));
+        auto *apply = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+        QVERIFY(!apply->isEnabled());
+        // Ticked: seen, and accepted.
+        auto *tree = dialog->findChild<QTreeWidget *>(QStringLiteral("matchRows"));
+        tree->topLevelItem(0)->setCheckState(0, Qt::Checked);
+        QCOMPARE(dialog->state(0), State::Matched);
+        QCOMPARE(dialog->pairs().at(0)->id, 1);
+        QCOMPARE(apply->text(), QStringLiteral("Apply to 1 Photo(s)"));
+        QVERIFY(apply->isEnabled());
+        // In Review the name is what's in question.
+        const auto review = f.open(photos, 0, true);
+        QTRY_COMPARE(review->state(0), State::Matched);
     }
-    // Not without the species.
-    for (QCheckBox *box : dialog.findChildren<QCheckBox *>())
-        if (box->text().startsWith(QStringLiteral("Species")))
-            box->setChecked(false);
-    QVERIFY(!dialog.renameFiles());
-    QVERIFY(!rename->isEnabled());
-    replace->setChecked(true);
-    QVERIFY(dialog.replaceExistingCoordinates());
-    coordinates->setChecked(false);
-    QVERIFY(!dialog.applyCoordinates());
-    QVERIFY(!dialog.replaceExistingCoordinates());
-}
 
-namespace {
+    void windowAndClockWithoutSearchingAgain()
+    {
+        Fixture f(outing());
+        // The camera an hour behind.
+        QList<Photo> photos = {photo(1, at(9, 20, 14)), photo(2, at(9, 45, 2)), photo(3, at(10, 2, 10)), photo(4, at(14, 0, 20))};
+        const auto dialog = f.open(photos);
+        dialog->show();
+        QTRY_VERIFY(dialog->suggestedOffset().has_value());
+        QCOMPARE(*dialog->suggestedOffset(), 3600);
+        QVERIFY(dialog->findChild<QWidget *>(QStringLiteral("matchClockSuggestion"))->isVisible());
+        auto *box = dialog->findChild<QComboBox *>(QStringLiteral("matchWindow"));
+        QCOMPARE(box->itemText(0), QStringLiteral("10 minutes (0)"));
+        // One by hand stays, whatever else changes.
+        auto *tree = dialog->findChild<QTreeWidget *>(QStringLiteral("matchRows"));
+        tree->setCurrentItem(tree->topLevelItem(1));
+        dialog->findChild<QListWidget *>(QStringLiteral("matchNearby"))->setCurrentRow(4);
+        dialog->useShownForSelected();
+        dialog->findChild<QPushButton *>(QStringLiteral("matchAllowClock"))->click();
+        QCOMPARE(dialog->clockOffset(), 3600);
+        QCOMPARE(dialog->pairs().at(0)->id, 1);
+        QCOMPARE(dialog->pairs().at(1)->id, 5);
+        QCOMPARE(dialog->pairs().at(2)->id, 3);   // to the very second
+        QCOMPARE(cell(*dialog, 0, 0).time, QStringLiteral("10:20:14"));
+        QVERIFY(cell(*dialog, 0, 0).detail.startsWith(QStringLiteral("camera 09:20:14")));
+        QVERIFY(!dialog->findChild<QWidget *>(QStringLiteral("matchClockSuggestion"))->isVisible());
+        QCOMPARE(dialog->photos().at(0).taken, at(9, 20, 14));   // the photo's own time isn't touched
+        QVERIFY(dialog->findChild<QTimeEdit *>(QStringLiteral("matchClockBy"))->isVisible());
+        // And back.
+        dialog->findChild<QComboBox *>(QStringLiteral("matchClock"))->setCurrentIndex(0);
+        QCOMPARE(dialog->clockOffset(), 0);
+        QCOMPARE(dialog->state(0), State::NoMatch);
+        box->setCurrentIndex(1);
+        QCOMPARE(dialog->window(), Dialog::Window::Hours);
+        QCOMPARE(dialog->pairs().at(1)->id, 5);
+        QCOMPARE(f.fake->received.size(), 1);
+        // Allowed for across midnight: the days it brings in are looked at too.
+        dialog->setClockOffset(12 * 3600);
+        QTRY_COMPARE(f.fake->received.size(), 2);
+        QTRY_VERIFY(!dialog->findChild<QLabel *>(QStringLiteral("matchMessage"))->text().startsWith(QStringLiteral("Searching")));
+    }
 
-QDateTime at(int day, int hour, int minute)
-{
-    return QDateTime(QDate(2020, 6, day), QTime(hour, minute), QTimeZone::utc());
-}
+    void whatIsCopied()
+    {
+        Fixture f(outing());
+        Photo robin = photo(1, at(10, 20, 14));
+        robin.latitude = -37.5;   // it has a place already
+        robin.longitude = 144.5;
+        const auto dialog = f.open({robin, photo(2, at(10, 20, 40)), photo(3, at(10, 45, 9))});
+        dialog->show();
+        QTRY_COMPARE(dialog->pairedCount(), 3);
+        QVERIFY(dialog->applySpecies() && dialog->applyCoordinates() && dialog->rememberObservation());
+        QVERIFY(!dialog->renameFiles() && !dialog->replaceExistingCoordinates());
+        QCOMPARE(label(*dialog, "copySpeciesNote"), QStringLiteral("sets 3"));
+        QCOMPARE(label(*dialog, "copyLocationNote"), QStringLiteral("adds it to 1; 1 already have one; 1 have none there"));
+        QCOMPARE(label(*dialog, "matchApplySummary"),
+                 QStringLiteral("Apply sets the species of 3, gives a location to 1, links 3."));
+        QVERIFY(label(*dialog, "afterSpecies").contains(QStringLiteral("<b>Scarlet Robin</b>")));
+        QVERIFY(label(*dialog, "afterLocation").contains(QStringLiteral("kept")));
+        QVERIFY(label(*dialog, "afterLink").contains(QStringLiteral("observation 1")));
 
-taxonomy::Observation timed(qint64 id, const QDateTime &when)
-{
-    taxonomy::Observation o = obs(id, 1, when.date().toString(Qt::ISODate));
-    o.timeObserved = when;
-    return o;
-}
+        auto *replace = dialog->findChild<QRadioButton *>(QStringLiteral("copyReplace"));
+        QVERIFY(replace->isVisible());
+        replace->setChecked(true);
+        QVERIFY(dialog->replaceExistingCoordinates());
+        QVERIFY(label(*dialog, "afterLocation").contains(QStringLiteral("-37.80000, 144.90000")));
 
-} // namespace
+        auto *rename = dialog->findChild<QCheckBox *>(QStringLiteral("copyFileName"));
+        auto *common = dialog->findChild<QRadioButton *>(QStringLiteral("copyCommonName"));
+        QVERIFY(!common->isVisible());
+        rename->click();
+        QVERIFY(dialog->renameFiles() && common->isVisible() && dialog->renameWithCommonName());
+        QVERIFY(label(*dialog, "afterFile").contains(QStringLiteral("Scarlet Robin")));
+        dialog->findChild<QRadioButton *>(QStringLiteral("copyScientificName"))->setChecked(true);
+        QCOMPARE(dialog->renameName(*dialog->pairs().at(0)), QStringLiteral("Petroica boodang"));
 
-void TestInatObservationMatch::windowNarrowsByTime()
-{
-    using D = InatObservationMatchDialog;
-    const QList<taxonomy::Observation> all = {
-        timed(1, at(14, 10, 25)),                       // 5 minutes after the photo
-        timed(2, at(14, 11, 30)),                       // 70 minutes after
-        timed(3, at(14, 16, 0)),                        // that afternoon
-        timed(4, at(15, 9, 0)),                         // the next day
-        obs(5, 1, QStringLiteral("2020-06-14")),        // the day, but no time
-    };
-    const QList<QDateTime> photos = {at(14, 10, 20)};
-    int noTime = 0;
-    QCOMPARE(ids(D::withinWindow(all, photos, {}, D::Minutes, &noTime)), (QList<qint64>{1}));
-    QCOMPARE(noTime, 1);
-    QCOMPARE(ids(D::withinWindow(all, photos, {}, D::Hours)), (QList<qint64>{1, 2}));
-    QCOMPARE(ids(D::withinWindow(all, photos, {}, D::Days)), (QList<qint64>{1, 2, 3, 4, 5}));
-    // A photo with only a date matches on it, whatever the window.
-    QCOMPARE(ids(D::withinWindow(all, {}, {QDate(2020, 6, 15)}, D::Minutes)), (QList<qint64>{4}));
-    // Nearest in time first.
-    QCOMPARE(ids(D::rankCandidates(D::withinWindow(all, photos, {}, D::Days), 0, QDate(2020, 6, 14), photos)),
-             (QList<qint64>{1, 2, 3, 5, 4}));
-}
+        // Turned off by hand, it stays off; and no renaming without the species.
+        auto *species = dialog->findChild<QCheckBox *>(QStringLiteral("copySpecies"));
+        species->click();
+        QVERIFY(!dialog->applySpecies() && !dialog->renameFiles() && !rename->isEnabled());
+        dialog->matchAutomatically();
+        QVERIFY(!dialog->applySpecies());
+    }
 
-void TestInatObservationMatch::dialogWindowsSwitchWithoutSearchingAgain()
-{
-    auto transport = std::make_unique<FakeTransport>();
-    transport->responder = [](const Transport::Request &, int) {
-        return FakeTransport::ok(QByteArrayLiteral(
-            R"({"total_results": 3, "results": [
-                {"id": 1, "observed_on": "2020-06-14", "time_observed_at": "2020-06-14T10:25:00+10:00", "photos": []},
-                {"id": 2, "observed_on": "2020-06-14", "time_observed_at": "2020-06-14T11:30:00+10:00", "photos": []},
-                {"id": 3, "observed_on": "2020-06-14", "photos": []}
-            ]})"));
-    };
-    FakeTransport *fake = transport.get();
-    HttpClient http(std::move(transport), nullptr);
-    http.setMinRequestIntervalMs(0);
-    INatClient inat(http);
-    inat.setBaseUrl(QStringLiteral("https://api.test/v1"));
-    QTemporaryDir cacheDir;
-    PhotoCache photos(cacheDir.path(), QByteArrayLiteral("test"));
+    void oneAloneAndWithoutATime()
+    {
+        Fixture f(outing());
+        const auto one = f.open({photo(1, at(10, 20, 14))});
+        one->show();
+        QTRY_COMPARE(one->pairedCount(), 1);
+        QVERIFY(!one->findChild<QTreeWidget *>(QStringLiteral("matchRows"))->isVisible());
+        QVERIFY(!one->findChild<QToolButton *>(QStringLiteral("matchShowAll"))->isVisible());
+        one->unmatchSelected();
+        QCOMPARE(one->pairedCount(), 0);
+        one->useShownForSelected();
+        QCOMPARE(one->pairedCount(), 1);
 
-    InatObservationMatchDialog::Selection sel;
-    sel.photos = 1;
-    sel.from = sel.to = QDate(2020, 6, 14);
-    sel.times = {at(14, 10, 20)};
-    InatObservationMatchDialog dialog(inat, photos, QStringLiteral("someone"), sel);
-    auto *list = dialog.findChild<QListWidget *>(QStringLiteral("matchObservations"));
-    QTRY_COMPARE(list->count(), 1);   // within 10 minutes, by default
-    QCOMPARE(dialog.window(), InatObservationMatchDialog::Minutes);
-    QStringList labels;
-    QList<QRadioButton *> windows;
-    for (QRadioButton *b : dialog.findChildren<QRadioButton *>()) {
-        if (b->text().contains(QLatin1Char('('))
-            && (b->text().contains(QStringLiteral("minutes")) || b->text().contains(QStringLiteral("hours"))
-                || b->text().contains(QStringLiteral("day")))) {
-            labels << b->text();
-            windows << b;
+        // Only a date: no time made up, and no choice of window or clock.
+        Photo dated = photo(2, QDateTime());
+        dated.date = QDate(2025, 6, 14);
+        const auto noTime = f.open({dated});
+        QTRY_COMPARE(noTime->state(0), State::Choose);
+        QVERIFY(!noTime->windowChosen());
+        QVERIFY(!noTime->findChild<QComboBox *>(QStringLiteral("matchClock"))->isEnabled());
+        QCOMPARE(label(*noTime, "matchPhotoTime"), QStringLiteral("no time"));
+    }
+
+    void searchedInRunsOfDays()
+    {
+        Fixture f(outing());
+        Photo march = photo(1, QDateTime(QDate(2025, 3, 1), QTime(10, 0), QTimeZone::utc()));
+        const auto dialog = f.open({photo(2, at(10, 20)), march});
+        QTRY_COMPARE(f.fake->received.size(), 2);
+        QVERIFY(f.fake->received.at(0).url.toString().contains(QStringLiteral("d1=2025-02-28")));
+        QVERIFY(f.fake->received.at(0).url.toString().contains(QStringLiteral("d2=2025-03-02")));
+        QVERIFY(f.fake->received.at(1).url.toString().contains(QStringLiteral("d1=2025-06-13")));
+        QCOMPARE(dialog->photos().at(0).captureId, 1);   // in time order
+    }
+
+    // SHOT_OUT=<dir>: the window, light and dark.
+    void picture()
+    {
+        const QString out = qEnvironmentVariable("SHOT_OUT");
+        if (out.isEmpty())
+            QSKIP("SHOT_OUT not set");
+        const auto draw = [](const QString &path, const QColor &sky, const QColor &bird) {
+            QImage image(1200, 800, QImage::Format_RGB32);
+            image.fill(sky);
+            QPainter p(&image);
+            p.setPen(Qt::NoPen);
+            p.setBrush(bird);
+            p.drawEllipse(QPoint(600, 420), 240, 160);
+            p.drawEllipse(QPoint(840, 300), 90, 90);
+            p.end();
+            image.save(path, "JPG");
+        };
+        Fixture f(outing());
+        thumb::ThumbnailCache thumbs(f.dir.filePath(QStringLiteral("thumbs")));
+        const auto shoot = [&](const QString &name, QList<Photo> photos, QSize size, int row) {
+            int i = 0;
+            for (Photo &p : photos) {
+                p.path = f.dir.filePath(p.label);
+                draw(p.path, QColor::fromHsv((i * 67 + 90) % 360, 70, 190), QColor::fromHsv((i * 67) % 360, 190, 170));
+                ++i;
+            }
+            photos[0].latitude = -37.79;
+            photos[0].longitude = 144.91;
+            Dialog::Selection sel;
+            sel.shown = photos;
+            sel.window = 1;
+            sel.from = sel.to = QDate(2025, 6, 14);
+            Dialog dialog(*f.inat, *f.photos, QStringLiteral("someone"), sel, nullptr, &thumbs);
+            dialog.resize(size);
+            dialog.show();
+            QTest::qWait(700);
+            auto *tree = dialog.findChild<QTreeWidget *>(QStringLiteral("matchRows"));
+            tree->setCurrentItem(tree->topLevelItem(row));
+            QTest::qWait(300);
+            dialog.grab().save(out + QLatin1Char('/') + name + QStringLiteral(".png"));
+        };
+        QList<Photo> mixed = outingPhotos();
+        mixed << photo(5, at(17, 20)) << photo(6, at(10, 21, 3), 555);
+        const QList<Photo> behind = {photo(1, at(9, 20, 14)), photo(2, at(9, 45, 2)), photo(3, at(10, 2, 10)), photo(4, at(14, 0, 20))};
+        for (const ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark}) {
+            AppearancePrefs p;
+            p.themeMode = mode;
+            ThemeManager::instance().apply(*qApp, p);
+            const QString suffix = mode == ThemeMode::Dark ? QStringLiteral("-dark") : QStringLiteral("-light");
+            shoot(QStringLiteral("mixed") + suffix, mixed, QSize(1240, 820), 1);
+            shoot(QStringLiteral("small") + suffix, mixed, QSize(1000, 640), 0);
+            shoot(QStringLiteral("clock") + suffix, behind, QSize(1240, 820), 0);
         }
+        AppearancePrefs p;
+        p.fontScale = 1.25;
+        ThemeManager::instance().apply(*qApp, p);
+        shoot(QStringLiteral("large-text"), mixed, QSize(1240, 820), 0);
+        shoot(QStringLiteral("one"), {photo(1, at(10, 20, 14))}, QSize(1240, 820), 0);
     }
-    QCOMPARE(labels, (QStringList{QStringLiteral("10 minutes (1)"), QStringLiteral("2 hours (2)"),
-                                  QStringLiteral("A day either side (3)")}));
-    windows.at(2)->setChecked(true);
-    QCOMPARE(list->count(), 3);
-    QCOMPARE(dialog.window(), InatObservationMatchDialog::Days);
-    windows.at(1)->setChecked(true);
-    QCOMPARE(list->count(), 2);
-    QCOMPARE(fake->received.size(), 1);   // filtered here, not searched again
-    // The name choice's buttons are a group of their own.
-    for (QRadioButton *b : dialog.findChildren<QRadioButton *>())
-        if (b->text().startsWith(QStringLiteral("Common")) || b->text().startsWith(QStringLiteral("Scientific")))
-            b->setChecked(true);
-    QVERIFY(windows.at(1)->isChecked());
-}
-
-namespace {
-
-using Photo = InatObservationMatchDialog::Selection::Photo;
-
-Photo photoAt(const QDateTime &taken, qint64 taxon = 0)
-{
-    Photo p;
-    p.taken = taken;
-    p.taxonInatId = taxon;
-    return p;
-}
-
-taxonomy::Observation timedOf(qint64 id, qint64 taxon, const QDateTime &when, double lat = 0, double lon = 0)
-{
-    taxonomy::Observation o = timed(id, when);
-    o.taxonInatId = taxon;
-    if (lat != 0) {
-        o.latitude = lat;
-        o.longitude = lon;
-    }
-    return o;
-}
-
-QDateTime secs(int hour, int minute, int second)
-{
-    return QDateTime(QDate(2020, 6, 14), QTime(hour, minute, second), QTimeZone::utc());
-}
-
-} // namespace
-
-void TestInatObservationMatch::pairsEachPhotoWithItsNearestObservation()
-{
-    using D = InatObservationMatchDialog;
-    const QList<taxonomy::Observation> obs = {
-        timedOf(1, 100, secs(10, 21, 0)),
-        timedOf(2, 200, secs(10, 40, 0), -37.000, 144.000),
-        timedOf(3, 300, secs(10, 40, 30), -37.100, 144.000),   // 11 km south of 2
-    };
-    // Nearest in time.
-    QCOMPARE(D::pairPhotos({photoAt(secs(10, 20, 0)), photoAt(secs(10, 39, 0))}, obs.mid(0, 2), D::Minutes),
-             (QList<qint64>{1, 2}));
-    // Observations seconds apart can't be told apart by time alone.
-    QCOMPARE(D::pairPhotos({photoAt(secs(10, 39, 0))}, obs, D::Minutes), QList<qint64>{0});
-    // Two within a minute of each other: no telling...
-    const Photo between = photoAt(secs(10, 40, 15));
-    QCOMPARE(D::pairPhotos({between}, obs, D::Minutes), QList<qint64>{0});
-    // ...unless the photo's species says...
-    QCOMPARE(D::pairPhotos({photoAt(secs(10, 40, 15), 300)}, obs, D::Minutes), QList<qint64>{3});
-    // ...or its place: it was taken by 3.
-    Photo placed = between;
-    placed.latitude = -37.099;
-    placed.longitude = 144.0;
-    QCOMPARE(D::pairPhotos({placed}, obs, D::Minutes), QList<qint64>{3});
-    // Its own species beats a nearer time, within the window.
-    QCOMPARE(D::pairPhotos({photoAt(secs(10, 30, 0), 100)}, obs, D::Minutes), QList<qint64>{1});
-    // Nothing near enough: the window decides.
-    const QList<taxonomy::Observation> one = {timedOf(1, 100, secs(10, 21, 0))};
-    QCOMPARE(D::pairPhotos({photoAt(secs(10, 45, 0))}, one, D::Minutes), QList<qint64>{0});
-    QCOMPARE(D::pairPhotos({photoAt(secs(10, 45, 0))}, one, D::Hours), QList<qint64>{1});
-    // A photo with only its date: the one observation that day, but not one of two.
-    Photo dated;
-    dated.date = QDate(2020, 6, 14);
-    QCOMPARE(D::pairPhotos({dated}, one, D::Minutes), QList<qint64>{1});
-    QCOMPARE(D::pairPhotos({dated}, obs, D::Minutes), QList<qint64>{0});
-}
-
-void TestInatObservationMatch::datesSearchedInRuns()
-{
-    using D = InatObservationMatchDialog;
-    const auto runs = D::dateRuns({QDate(2025, 3, 4), QDate(2025, 3, 1), QDate(2025, 9, 10), QDate(2025, 3, 2),
-                                   QDate(2025, 3, 1), QDate()});
-    QCOMPARE(runs.size(), 2);
-    QCOMPARE(runs.at(0).first, QDate(2025, 3, 1));
-    QCOMPARE(runs.at(0).second, QDate(2025, 3, 4));
-    QCOMPARE(runs.at(1).first, QDate(2025, 9, 10));
-    QCOMPARE(runs.at(1).second, QDate(2025, 9, 10));
-}
-
-void TestInatObservationMatch::dialogPairsAutomaticallyAndByHand()
-{
-    // Both runs of days get the same answer: each observation once.
-    auto transport = std::make_unique<FakeTransport>();
-    transport->responder = [](const Transport::Request &, int) {
-        return FakeTransport::ok(QByteArrayLiteral(
-            R"({"total_results": 2, "results": [
-                {"id": 1, "observed_on": "2025-03-01", "time_observed_at": "2025-03-01T10:02:00+10:00",
-                 "taxon": {"id": 900, "name": "Petroica boodang", "preferred_common_name": "Scarlet Robin"},
-                 "geojson": {"type": "Point", "coordinates": [144.9, -37.8]}, "photos": []},
-                {"id": 2, "observed_on": "2025-09-10", "time_observed_at": "2025-09-10T08:00:00+10:00",
-                 "taxon": {"id": 901, "name": "Petroica rosea", "preferred_common_name": "Rose Robin"},
-                 "photos": []}
-            ]})"));
-    };
-    FakeTransport *fake = transport.get();
-    HttpClient http(std::move(transport), nullptr);
-    http.setMinRequestIntervalMs(0);
-    INatClient inat(http);
-    inat.setBaseUrl(QStringLiteral("https://api.test/v1"));
-    QTemporaryDir cacheDir;
-    PhotoCache photos(cacheDir.path(), QByteArrayLiteral("test"));
-
-    InatObservationMatchDialog::Selection sel;
-    sel.photos = 2;
-    sel.from = QDate(2025, 3, 1);
-    sel.to = QDate(2025, 9, 10);
-    Photo march = photoAt(QDateTime(QDate(2025, 3, 1), QTime(10, 0), QTimeZone::utc()));
-    march.captureId = 11;
-    march.label = QStringLiteral("march.jpg");
-    Photo september = photoAt(QDateTime(QDate(2025, 9, 10), QTime(8, 3), QTimeZone::utc()));
-    september.captureId = 12;
-    september.label = QStringLiteral("september.jpg");
-    sel.shown = {september, march};   // put in time order
-    InatObservationMatchDialog dialog(inat, photos, QStringLiteral("someone"), sel);
-    auto *list = dialog.findChild<QListWidget *>(QStringLiteral("matchObservations"));
-    auto *photoList = dialog.findChild<QListWidget *>(QStringLiteral("matchPhotos"));
-    QTRY_COMPARE(list->count(), 2);
-
-    // Two small searches, not one from March to September.
-    QCOMPARE(fake->received.size(), 2);
-    QVERIFY(fake->received.at(0).url.toString().contains(QStringLiteral("d1=2025-02-28")));
-    QVERIFY(fake->received.at(0).url.toString().contains(QStringLiteral("d2=2025-03-02")));
-    QVERIFY(fake->received.at(1).url.toString().contains(QStringLiteral("d1=2025-09-09")));
-    QVERIFY(fake->received.at(1).url.toString().contains(QStringLiteral("d2=2025-09-11")));
-
-    // Each paired with its own, automatically.
-    QCOMPARE(dialog.photos().at(0).captureId, 11);
-    QCOMPARE(dialog.pairs().at(0)->id, 1);
-    QCOMPARE(dialog.pairs().at(1)->id, 2);
-    QVERIFY(dialog.applySpecies());       // neither had a species
-    QVERIFY(dialog.applyCoordinates());   // March's observation has a place
-    QVERIFY(dialog.rememberObservation());
-    QVERIFY(photoList->item(1)->text().contains(QStringLiteral("Rose Robin")));
-    QVERIFY(list->item(0)->text().contains(QStringLiteral("1 photo(s)")));
-
-    // By hand: March's photo with September's observation.
-    photoList->clearSelection();
-    photoList->item(0)->setSelected(true);
-    list->setCurrentRow(1);
-    QCOMPARE(list->item(1)->toolTip().contains(QStringLiteral("Rose Robin")), true);
-    dialog.pairSelectedWithCurrent();
-    QCOMPARE(dialog.pairs().at(0)->id, 2);
-    QVERIFY(list->item(1)->text().contains(QStringLiteral("2 photo(s)")));
-    // Only September's observation now, so no coordinates to give.
-    QVERIFY(!dialog.applyCoordinates());
-
-    // A wider window keeps the hand's pair, and searches no more.
-    QRadioButton *hours = nullptr;
-    for (QRadioButton *b : dialog.findChildren<QRadioButton *>())
-        if (b->text().startsWith(QStringLiteral("2 hours")))
-            hours = b;
-    QVERIFY(hours);
-    hours->setChecked(true);
-    QCOMPARE(dialog.pairs().at(0)->id, 2);
-    QCOMPARE(fake->received.size(), 2);
-
-    // Unpaired by hand.
-    photoList->clearSelection();
-    photoList->item(1)->setSelected(true);
-    dialog.unpairSelected();
-    QVERIFY(!dialog.pairs().at(1).has_value());
-    QCOMPARE(dialog.pairedCount(), 1);
-
-    // And all back as they were.
-    dialog.pairAutomatically();
-    QCOMPARE(dialog.pairs().at(0)->id, 1);
-    QCOMPARE(dialog.pairs().at(1)->id, 2);
-}
+};
 
 QTEST_MAIN(TestInatObservationMatch)
 #include "tst_inatobservationmatch.moc"

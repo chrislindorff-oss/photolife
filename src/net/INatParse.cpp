@@ -177,13 +177,16 @@ pl::taxonomy::Observation parseObservation(const QJsonObject &obj)
         // "2015-09-09T13:17:45+00:00", "2026-10-18 12:53:00": the date and
         // time as written, any zone ignored.
         static const QRegularExpression entered(
-            QStringLiteral(R"(^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}:\d{2}(?::\d{2})?))"));
+            QStringLiteral(R"(^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}:\d{2}(?::\d{2})?)(?:\s*([AaPp])[Mm])?)"));
         const QRegularExpressionMatch m = entered.match(obj.value(QStringLiteral("observed_on_string")).toString().trimmed());
         if (m.hasMatch()) {
             const QDate d = QDate::fromString(m.captured(1), Qt::ISODate);
             QTime t = QTime::fromString(m.captured(2), QStringLiteral("H:mm:ss"));
             if (!t.isValid())
                 t = QTime::fromString(m.captured(2), QStringLiteral("H:mm"));
+            // "1:53 PM"
+            if (t.isValid() && !m.captured(3).isEmpty() && t.hour() <= 12)
+                t.setHMS(t.hour() % 12 + (m.captured(3).toLower() == QLatin1String("p") ? 12 : 0), t.minute(), t.second());
             if (d.isValid() && t.isValid())
                 o.timeEntered = QDateTime(d, t, QTimeZone::utc());   // "UTC": no zone rules
         }

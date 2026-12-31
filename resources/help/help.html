@@ -844,13 +844,9 @@ iNaturalist</a>). Then:</p>
       photos, of one observation or many) &mdash; when a name won't match, perhaps
       because iNaturalist has since renamed the species, find your own iNaturalist
       observation of each photo and take its species and/or coordinates, as in the
-      library. It looks first at observations made within <b>10 minutes</b> of each
-      photo (iNaturalist usually takes an observation's time from its photo), read from
-      the photos' own EXIF time; <b>Taken within</b> widens it to 2 hours or a day either
-      side, and each choice shows how many it would find. Photos with no time are matched
-      by their date. The dialog shows the name the photo is filed under beside iNaturalist's;
+      library. The window shows the name the photo is filed under beside iNaturalist's;
       taking the species confirms the photo and, as Confirm does, teaches PhotoLife
-      that name for it. Each photo is paired with its own observation, as in the library
+      that name for it. Everything else in it works as in the library
       (below).</li>
 </ul>
 <p>Most of these have keyboard shortcuts &mdash; see <a href="#shortcuts">Keyboard
@@ -1703,29 +1699,51 @@ your photos. PhotoLife writes files only when you ask it to:</p>
   <li><b>Export Photo Collection</b> writes <i>copies</i> into the folder you
       choose.</li>
   <li><b>Attempt to Match with iNat Observation to Fetch Data</b> (right-click photos &mdash;
-      a whole outing at once, of any number of species and places) lists your own
-      iNaturalist observations from around the photos' dates &mdash; any species, so it works
-      for unmatched photos too &mdash; and pairs <b>each photo with its own observation</b>:
-      the one nearest it in time, within <b>Taken within</b> (10 minutes, 2 hours or a day
-      either side). A photo's own species, then the nearer place when both have GPS, decides
-      between observations made at nearly the same moment; when nothing does, the photo is
-      left for you. Your photos are on the left, each with a coloured band matching its
-      observation's in the middle, and the two are side by side on the right to compare.
-      To change a pair, select photos (Ctrl- or Shift-click), then double-click their
-      observation or press Enter; <b>Unpair</b> (or Delete) leaves a photo out, and
-      <b>Pair Automatically Again</b> forgets your changes. Then tick what to take, each photo
-      from its own observation, and press <b>Apply</b> once. The species is set as a
-      confirmed match. Coordinates are written as <b>Set Location on Map</b> writes them
-      (below), and photos that already have coordinates keep them unless you tick
-      <b>Also replace</b>. <b>Remember the observation</b> links each photo to it, so
-      Upload Observations won't send it again (a photo uploaded from PhotoLife keeps the
-      link its upload made). With the species you can also tick <b>Also
-      rename the photo files</b> and choose its common or scientific name: the name part
-      of each file name is replaced and the rest kept (<i>Wasp Gall 1 - Sailors Tk
-      14-6-2020 (1).JPG</i> becomes <i>Apiomorpha - Sailors Tk 14-6-2020 (1).JPG</i>), with
-      the RAW, JPEG and .xmp sidecar renamed together; a name already taken gets the next
-      number, and nothing is overwritten. Photos kept online only aren't renamed. It
-      needs your username in the iNaturalist view.</li>
+      a whole outing at once, of any number of species and places) finds your own
+      iNaturalist observation of each photo &mdash; any species, so it works for unmatched
+      photos too &mdash; and copies from it what you choose. Each row is <b>one photo and its
+      observation</b>, their dates and times written alike, with how far apart they are
+      between them (<i>same minute</i>, <i>1 h 6 min later</i>); the row chosen is shown large
+      below.
+      <ul>
+        <li><b>How they're matched.</b> Each photo goes with the observation nearest it in
+          time, within <b>Look within</b> (10 minutes, 2 hours or a day either side; each says
+          how many of your observations it takes in). A photo's own species, then the nearer
+          place when both have GPS, decides between observations made at nearly the same
+          moment. iNaturalist sometimes moves a time into another time zone: the time <i>as
+          entered</i> is used when that's the nearer, and the window says so. Photos with no
+          time are matched by their date.</li>
+        <li><b>Clear matches are ticked</b>, and only ticked ones are copied. One marked
+          <b>Check</b> says why it's in doubt (far apart, date only, a different species from
+          the photo's, or another observation nearly as near) and waits for you;
+          <b>Choose</b> means several are as near as each other. The buttons above the list
+          show just those to check, those with no match, or those matched.</li>
+        <li><b>To decide</b>, compare the two pictures and times. <b>Yes, a Match</b> (Enter)
+          takes the observation shown and goes on to the next that needs you; <b>No Match</b>
+          (Delete) leaves the photo out. <b>Your observations around then</b> has the others to
+          choose from: click one (or press Left and Right) to see it against the photo, and
+          double-click to use it. Space ticks or unticks a row; Ctrl- or Shift-click selects
+          several photos to do at once. Right-click for <b>Match All Automatically Again</b>,
+          which forgets your changes.</li>
+        <li><b>If the camera's clock was wrong</b> (an hour out after daylight saving, say),
+          and most of the photos look out by the same amount, the window says so:
+          <b>Allow for It</b> matches them again with that allowed for, or set
+          <b>Camera clock</b> yourself. It's for matching only: the photos' own dates and
+          times aren't changed.</li>
+        <li><b>Copy to your photos</b> has a switch for each thing, saying how many photos it
+          changes, and <b>This photo, after Apply</b> shows what the chosen photo has now and
+          what it will have. <b>Species</b> is set as a confirmed match. <b>Location</b> is
+          written as <b>Set Location on Map</b> writes it (below), and photos that already have
+          one keep it unless you choose <b>Replace</b>. <b>File name</b> puts the species'
+          common or scientific name in place of the name part of each file name and keeps the
+          rest (<i>Wasp Gall 1 - Sailors Tk 14-6-2020 (1).JPG</i> becomes <i>Apiomorpha -
+          Sailors Tk 14-6-2020 (1).JPG</i>), with the RAW, JPEG and .xmp sidecar renamed
+          together; a name already taken gets the next number, and nothing is overwritten.
+          Photos kept online only aren't renamed. <b>Link to iNaturalist</b> remembers the
+          observation, so Upload Observations won't send the photo again (a photo uploaded from
+          PhotoLife keeps the link its upload made).</li>
+      </ul>
+      Nothing is changed until you press <b>Apply</b>. It needs your username in the iNaturalist view.</li>
   <li><b>Rename Files on Drive&hellip;</b> (right-click photos in the library) renames the
       photos' files, and their folder if you ask (see <a href="#rename">Renaming photos on your
       drive</a>).</li>

@@ -880,6 +880,16 @@ void Settings::setCompareGeometry(const QByteArray &geometry)
     m_settings.setValue(QStringLiteral("ui/compareGeometry"), geometry);
 }
 
+QByteArray Settings::inatMatchGeometry() const
+{
+    return m_settings.value(QStringLiteral("ui/inatMatchGeometry")).toByteArray();
+}
+
+void Settings::setInatMatchGeometry(const QByteArray &geometry)
+{
+    m_settings.setValue(QStringLiteral("ui/inatMatchGeometry"), geometry);
+}
+
 QString Settings::lastView() const
 {
     static const QStringList known = {QStringLiteral("tree"), QStringLiteral("library"), QStringLiteral("review"),

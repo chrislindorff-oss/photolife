@@ -29,6 +29,10 @@ class PhotoCache : public QObject
 public:
     // Downloaded images are scaled so their longest edge is at most this.
     static constexpr int kMaxEdge = 320;
+    // `url`, to be kept at up to `edge` pixels instead: pass what this gives
+    // to photo() (and expect it from ready()). A copy of its own, so the
+    // same photo's thumbnail isn't changed.
+    static QString atEdge(const QString &url, int edge);
 
     PhotoCache(QString cacheDir, QByteArray userAgent, QObject *parent = nullptr);
     ~PhotoCache() override;

@@ -56,6 +56,7 @@ qt_add_library(photolife_core STATIC
     inat/InatPresence.h     inat/InatPresence.cpp
     inat/PresenceCheck.h    inat/PresenceCheck.cpp
     inat/DuplicateFinder.h  inat/DuplicateFinder.cpp
+    inat/ObservationMatcher.h  inat/ObservationMatcher.cpp
     inat/InatDuplicateCheck.h  inat/InatDuplicateCheck.cpp
     inat/ObservationGrouper.h  inat/ObservationGrouper.cpp
     inat/ObservationUploader.h  inat/ObservationUploader.cpp
@@ -169,6 +170,9 @@ qt_add_library(photolife_core STATIC
     ui/HelpWindow.h         ui/HelpWindow.cpp
     ui/ImageViewer.h        ui/ImageViewer.cpp
     ui/InatObservationMatchDialog.h ui/InatObservationMatchDialog.cpp
+    ui/MatchRowDelegate.h ui/MatchRowDelegate.cpp
+    ui/MatchPairPanel.h ui/MatchPairPanel.cpp
+    ui/MatchCopyPanel.h ui/MatchCopyPanel.cpp
     ui/InatUploadPage.h ui/InatUploadPage.cpp
     ui/PhotoOfTheDayDialog.h ui/PhotoOfTheDayDialog.cpp
     ui/UploadDuplicateDialog.h ui/UploadDuplicateDialog.cpp

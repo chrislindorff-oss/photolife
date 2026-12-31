@@ -26,6 +26,22 @@ PhotoCache::PhotoCache(QString cacheDir, QByteArray userAgent, QObject *parent)
 
 PhotoCache::~PhotoCache() = default;
 
+namespace {
+const QString kEdgeMark = QStringLiteral("#edge=");   // a fragment: never sent to the server
+
+int maxEdgeOf(const QString &url)
+{
+    const int at = url.lastIndexOf(kEdgeMark);
+    const int edge = at < 0 ? 0 : url.mid(at + kEdgeMark.size()).toInt();
+    return edge > 0 ? edge : PhotoCache::kMaxEdge;
+}
+} // namespace
+
+QString PhotoCache::atEdge(const QString &url, int edge)
+{
+    return url.isEmpty() ? QString() : url + kEdgeMark + QString::number(edge);
+}
+
 QString PhotoCache::diskPath(const QString &url) const
 {
     const QString hash = QString::fromLatin1(
@@ -187,7 +203,9 @@ void PhotoCache::fetchVariant(const QString &url, QStringList variants, LargeDon
 
 void PhotoCache::startDownload(const QString &url)
 {
-    QNetworkRequest req{QUrl(url)};
+    QUrl address(url);
+    address.setFragment(QString());
+    QNetworkRequest req(address);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
     if (!m_userAgent.isEmpty())
@@ -231,8 +249,9 @@ void PhotoCache::onFinished(const QString &url, QNetworkReply *reply)
     if (image.isNull()) {
         m_failed.insert(url, {QDateTime::currentMSecsSinceEpoch(), permanent});
     } else {
-        if (image.width() > kMaxEdge || image.height() > kMaxEdge)
-            image = image.scaled(kMaxEdge, kMaxEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        const int edge = maxEdgeOf(url);
+        if (image.width() > edge || image.height() > edge)
+            image = image.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
         const QString disk = diskPath(url);
         QDir().mkpath(QFileInfo(disk).absolutePath());
         image.save(disk, "JPG", 85);

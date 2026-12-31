@@ -21,6 +21,7 @@ private slots:
     void retryAsksAgainForAFailedUrl();
     void diskUsageCountsOnlyUrlsPresentOnDisk();
     void largerVariantsAskForTheBiggestFirst();
+    void aLargerCopyIsKeptApart();
 
 private:
     static QString diskPathFor(const QString &cacheDir, const QString &url)
@@ -112,6 +113,26 @@ void TestPhotoCache::diskUsageCountsOnlyUrlsPresentOnDisk()
     const PhotoCache::DiskUsage usage = cache.diskUsage({cachedUrl, missingUrl, QString()});
     QCOMPARE(usage.count, 1);
     QCOMPARE(usage.bytes, QFileInfo(path).size());
+}
+
+void TestPhotoCache::aLargerCopyIsKeptApart()
+{
+    QTemporaryDir dir;
+    const QString source = dir.filePath(QStringLiteral("source.png"));
+    QImage image(1000, 500, QImage::Format_RGB32);
+    image.fill(Qt::darkGreen);
+    QVERIFY(image.save(source));
+    const QString url = QUrl::fromLocalFile(source).toString();
+    const QString large = PhotoCache::atEdge(url, 800);
+    QVERIFY(large != url);
+    QVERIFY(PhotoCache::atEdge(QString(), 800).isEmpty());
+    PhotoCache cache(dir.filePath(QStringLiteral("cache")), QByteArrayLiteral("test"));
+    QSignalSpy ready(&cache, &PhotoCache::ready);
+    cache.photo(url);
+    cache.photo(large);
+    QTRY_COMPARE(ready.size(), 2);
+    QCOMPARE(cache.photo(url).width(), 320);
+    QCOMPARE(cache.photo(large).width(), 800);
 }
 
 void TestPhotoCache::largerVariantsAskForTheBiggestFirst()

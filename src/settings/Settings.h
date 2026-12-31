@@ -274,6 +274,9 @@ public:
     void setViewerFilmstripShown(bool shown);
     QByteArray compareGeometry() const;
     void setCompareGeometry(const QByteArray &geometry);
+    // The Match Photos with iNaturalist Observations window's size.
+    QByteArray inatMatchGeometry() const;
+    void setInatMatchGeometry(const QByteArray &geometry);
 
     bool showMapLocality() const;
     void setShowMapLocality(bool show);

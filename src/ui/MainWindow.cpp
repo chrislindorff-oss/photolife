@@ -32,6 +32,7 @@
 #include "match/MatchReviewer.h"
 #include "match/MatchService.h"
 #include "net/INatClient.h"
+#include "net/INatParse.h"
 #include "net/PhotoCache.h"
 #include "net/TileCache.h"
 #include "net/UpdateChecker.h"
@@ -5381,22 +5382,17 @@ void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, boo
     m_app.inat().setAccessToken(m_app.settings().inatApiToken());
 
     InatObservationMatchDialog::Selection selection;
-    QSet<qint64> taxa;
     for (const InatMatchTarget &t : targets) {
         if (t.date.isValid()) {
             selection.from = selection.from.isValid() ? std::min(selection.from, t.date) : t.date;
             selection.to = selection.to.isValid() ? std::max(selection.to, t.date) : t.date;
         }
-        selection.withGps += t.hasGps ? 1 : 0;
-        taxa.insert(t.taxonInatId);
     }
     if (targets.isEmpty() || !selection.from.isValid())
         return;
-    selection.photos = int(targets.size());
     selection.photoName = photoName;
+    selection.fromReview = learnAlias;
     selection.preferCommonName = m_app.settings().inatRenameWithCommonName();
-    selection.anyNeedsSpecies = taxa.contains(0) || taxa.size() > 1;
-    selection.currentTaxonInatId = taxa.size() == 1 ? *taxa.cbegin() : 0;
     selection.window = m_app.settings().inatMatchWindow();
     {
         // Each photo: when it was taken (to the second where its EXIF says),
@@ -5407,6 +5403,9 @@ void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, boo
                                      "FROM capture WHERE id = ?"));
         QSqlQuery hash(db);
         hash.prepare(QStringLiteral("SELECT content_hash FROM rendition WHERE path = ?"));
+        QSqlQuery species(db);
+        species.prepare(QStringLiteral("SELECT name, common_name, ancestry FROM taxon WHERE inat_id = ?"));
+        QHash<qint64, std::pair<QString, QList<qint64>>> known;   // each species asked about once
         QApplication::setOverrideCursor(Qt::WaitCursor);
         for (const InatMatchTarget &t : targets) {
             InatObservationMatchDialog::Selection::Photo photo;
@@ -5430,25 +5429,33 @@ void MainWindow::matchTargetsWithInat(const QList<InatMatchTarget> &targets, boo
                 photo.nameText = about.value(4).toString();
             }
             photo.taken = photoTakenAt(t.path, capturedOn);
-            if (photo.taken.isValid())
-                selection.times << photo.taken;
-            else if (t.date.isValid())
-                selection.untimedDates << t.date;
+            if (t.taxonInatId > 0) {
+                auto it = known.find(t.taxonInatId);
+                if (it == known.end()) {
+                    it = known.insert(t.taxonInatId, {});
+                    species.addBindValue(t.taxonInatId);
+                    if (species.exec() && species.next()) {
+                        const QString common = species.value(1).toString();
+                        *it = {common.isEmpty() ? species.value(0).toString() : common,
+                               net::inat::ancestryIds(species.value(2).toString())};
+                    }
+                }
+                photo.speciesName = it->first;
+                photo.taxonAncestorIds = it->second;
+            }
             selection.shown << photo;
         }
         QApplication::restoreOverrideCursor();
-        if (!selection.shown.isEmpty()) {
-            selection.sampleBaseName = selection.shown.first().baseName;
-            selection.sampleNameText = selection.shown.first().nameText;
-            selection.sampleExtension = QFileInfo(targets.first().path).suffix();
-        }
     }
 
     InatObservationMatchDialog dialog(m_app.inat(), m_app.photoCache(), username, selection, this,
                                       &m_app.thumbnails());
+    if (const QByteArray geometry = m_app.settings().inatMatchGeometry(); !geometry.isEmpty())
+        dialog.restoreGeometry(geometry);
     const int accepted = dialog.exec();
-    if (!selection.times.isEmpty())   // the window chosen, when there was a choice
-        m_app.settings().setInatMatchWindow(dialog.window());
+    m_app.settings().setInatMatchGeometry(dialog.saveGeometry());
+    if (dialog.windowChosen())
+        m_app.settings().setInatMatchWindow(int(dialog.window()));
     if (accepted != QDialog::Accepted)
         return;
 
