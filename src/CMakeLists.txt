@@ -48,6 +48,7 @@ qt_add_library(photolife_core STATIC
     inat/IdentificationCheck.h inat/IdentificationCheck.cpp
     inat/ExifWriter.h        inat/ExifWriter.cpp
     inat/InatDownloadModel.h inat/InatDownloadModel.cpp
+    inat/DownloadPlan.h    inat/DownloadPlan.cpp
     inat/InatImportService.h inat/InatImportService.cpp
     inat/InatObservationFetcher.h inat/InatObservationFetcher.cpp
     inat/LibraryPresence.h inat/LibraryPresence.cpp
@@ -180,6 +181,7 @@ qt_add_library(photolife_core STATIC
     ui/InatCheckIdsPage.h   ui/InatCheckIdsPage.cpp
     ui/InatComparePage.h    ui/InatComparePage.cpp
     ui/InatDownloadPage.h   ui/InatDownloadPage.cpp
+    ui/InatDownloadDialog.h ui/InatDownloadDialog.cpp
    ui/LibraryMatchView.cpp ui/LibraryMatchView.h
     ui/InatScopeWidgets.h   ui/InatScopeWidgets.cpp
     ui/InatToolsView.h      ui/InatToolsView.cpp

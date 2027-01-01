@@ -1175,6 +1175,11 @@ void InatDownloadPage::requestDownload()
         leaveOut = some && choice == 0;
     }
 
+    QHash<qint64, const taxonomy::Observation *> observations;   // by photo
+    for (const inat::Candidate &c : std::as_const(m_candidates))
+        for (const taxonomy::ObservationPhoto &p : c.observation.photos)
+            observations.insert(p.id, &c.observation);
+    QHash<qint64, std::pair<QString, QString>> speciesNames;
     QList<inat::ImportItem> items;
     for (const QModelIndex &idx : selected) {
         if (leaveOut && idx.data(inat::InatDownloadModel::LikelyDuplicateRole).toBool())
@@ -1190,6 +1195,31 @@ void InatDownloadPage::requestDownload()
         }
         item.taxonName = idx.data(inat::InatDownloadModel::NameRole).toString();
         item.placeGuess = idx.data(inat::InatDownloadModel::PlaceGuessRole).toString();
+        item.commonName = idx.data(inat::InatDownloadModel::CommonNameRole).toString();
+        item.taxonInatId = idx.data(inat::InatDownloadModel::TaxonInatIdRole).toLongLong();
+        item.previewUrl = idx.data(inat::InatDownloadModel::PreviewUrlRole).toString();
+        if (const taxonomy::Observation *o = observations.value(item.photoId)) {
+            // As it was entered first: iNaturalist can have shifted the other.
+            for (const QDateTime &t : {o->timeEntered, o->timeObserved}) {
+                if (t.isValid() && t.date() == QDate::fromString(item.observedOn.left(10), Qt::ISODate)) {
+                    item.observedAt = t;
+                    break;
+                }
+            }
+            const QString species = item.taxonName.section(QLatin1Char(' '), 0, 1);
+            if (species != item.taxonName && o->taxonRank != QLatin1String("hybrid")
+                && o->taxonRank != QLatin1String("species")) {
+                item.speciesName = species;
+                for (qint64 id : o->taxonAncestorIds) {
+                    if (!speciesNames.contains(id)) {
+                        const auto t = m_app.taxonomyStore().taxonPhoto(id);
+                        speciesNames.insert(id, {t.name, t.commonName});
+                    }
+                    if (const auto &known = speciesNames[id]; known.first == species)
+                        item.speciesCommonName = known.second;
+                }
+            }
+        }
         items.append(item);
     }
     emit downloadRequested(items);

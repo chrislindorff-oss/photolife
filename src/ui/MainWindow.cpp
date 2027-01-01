@@ -90,6 +90,7 @@
 #include "ui/GpxGeotagDialog.h"
 #include "ui/InatObservationMatchDialog.h"
 #include "ui/InatComparePage.h"
+#include "ui/InatDownloadDialog.h"
 #include "ui/InatDownloadPage.h"
 #include "ui/InatCheckIdsPage.h"
 #include "ui/InatToolsView.h"
@@ -526,6 +527,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
                 const QString group = std::exchange(m_groupMatchName, QString());
                 const bool download = std::exchange(m_matchingDownload, false);
                 if (download) {
+                    const int named = s.ok() && !s.cancelled ? nameDownloadedPhotos() : 0;
                     finishInatPipeline(
                         !s.ok()       ? tr("Matching the downloaded photos failed: %1").arg(s.error)
                         : s.cancelled ? tr("Matching cancelled — the downloaded photos are in the "
@@ -534,7 +536,10 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
                                            "automatic, %3 to review.")
                                             .arg(s.captures)
                                             .arg(s.autoApplied)
-                                            .arg(s.pending));
+                                            .arg(std::max(0, int(s.pending) - named))
+                                            + (named == 0   ? QString()
+                                               : named == 1 ? tr(" 1 took its species from iNaturalist.")
+                                                            : tr(" %1 took their species from iNaturalist.").arg(named)));
                     return;
                 }
                 if (!s.ok()) {
@@ -8187,24 +8192,22 @@ void MainWindow::downloadSelectedInatPhotos(const QList<inat::ImportItem> &items
     if (m_inatImportService->isRunning() || items.isEmpty())
         return;
 
-    const QString destParent = QFileDialog::getExistingDirectory(
-        this, tr("Choose a Folder for Downloaded Photos"), QDir::homePath(),
-        QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
-    if (destParent.isEmpty())
+    // Trying again those that didn't arrive: into the same folder.
+    const bool again = std::all_of(items.cbegin(), items.cend(), [this](const inat::ImportItem &i) {
+        return m_inatRetryPhotos.contains(i.photoId);
+    });
+    InatDownloadDialog dialog(items, m_app.settings(), &m_app.photoCache(),
+                              again && QDir(m_inatRetryFolder).exists() ? m_inatRetryFolder : QString(), this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const QString destFolder = dialog.folder();
+    if (!InatDownloadDialog::isInLibrary(destFolder, m_app.settings().watchedRoots())
+        && !agreedOutsideServerFolder(destFolder))
         return;
 
-    // A dedicated, timestamped subfolder, so this run's downloads are clearly
-    // grouped and never collide with anything already at the chosen location.
-    const QString destFolder = QDir(destParent).filePath(
-        QStringLiteral("iNaturalist-%1")
-            .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
-    if (!QDir().mkpath(destFolder)) {
-        m_app.notices().error(tr("Couldn't make the folder %1.").arg(QDir::toNativeSeparators(destFolder)));
-        return;
-    }
-
+    // The folders are made as the first photo for each arrives.
     m_inatPendingDestFolder = destFolder;
-    m_inatPendingItems = items;
+    m_inatPendingItems = dialog.items();
     m_inatView->downloadPage()->setDownloadEnabled(false);
     m_inatView->downloadPage()->setChecksHeld(true);   // until finishInatPipeline()
     statusBar()->showMessage(tr("Downloading %n photo(s)…", nullptr, items.size()));
@@ -8216,7 +8219,7 @@ void MainWindow::downloadSelectedInatPhotos(const QList<inat::ImportItem> &items
     m_inatPipelineCancelled = false;
     beginTaskProgress(tr("Downloading from iNaturalist"), [this] { cancelInatPipeline(); });
     updateTaskProgress(tr("Downloading photo 1 of %1…").arg(items.size()), 0, int(items.size()));
-    m_inatImportService->start(items, destFolder);
+    m_inatImportService->start(m_inatPendingItems);
 }
 
 void MainWindow::onInatImportFinished(bool ok, const QString &error, QList<inat::SavedFile> saved)
@@ -8235,6 +8238,8 @@ void MainWindow::onInatImportFinished(bool ok, const QString &error, QList<inat:
             notDownloaded.insert(item.photoId);
     }
     m_inatView->downloadPage()->selectPhotos(notDownloaded);
+    m_inatRetryPhotos = notDownloaded;
+    m_inatRetryFolder = m_inatPendingDestFolder;
 
     const QList<inat::FailedDownload> failures = m_inatImportService->failures();
     if (!cancelled && !notDownloaded.isEmpty()) {
@@ -8279,7 +8284,7 @@ void MainWindow::onInatImportFinished(bool ok, const QString &error, QList<inat:
     // scan it so its files become real capture rows.
     QStringList roots = m_app.settings().watchedRoots();
     const QString clean = QDir::cleanPath(m_inatPendingDestFolder);
-    if (!roots.contains(clean)) {
+    if (!InatDownloadDialog::isInLibrary(clean, roots)) {
         roots.append(clean);
         m_app.settings().setWatchedRoots(roots);
         updateActionAvailability();
@@ -8293,6 +8298,7 @@ void MainWindow::onInatImportFinished(bool ok, const QString &error, QList<inat:
     // off mid-download already, which would miss the final files.
     const QString connectionName = m_app.database().connectionName();
     const int count = int(saved.size());
+    m_inatSaved = saved;
     requestScan([this, connectionName, saved, count] {
         inat::InatImportService::stampProvenance(connectionName, saved);
 
@@ -8324,6 +8330,41 @@ void MainWindow::onInatImportFinished(bool ok, const QString &error, QList<inat:
         m_matchingDownload = true;
         m_app.matchService().startForCaptures(captureIds);
     });
+}
+
+int MainWindow::nameDownloadedPhotos()
+{
+    const QString connection = m_app.database().connectionName();
+    const QHash<qint64, QList<qint64>> unnamed =
+        inat::InatImportService::withoutSpecies(connection, m_inatSaved, m_inatPendingItems);
+    int named = 0;
+    for (auto it = unnamed.cbegin(); it != unnamed.cend(); ++it) {
+        const qint64 taxon = it.key();
+        const QList<qint64> captures = it.value();
+        // Nothing learned from the names: they don't say the species.
+        const auto apply = [connection, taxon, captures] {
+            match::MatchReviewer reviewer(connection);
+            int done = 0;
+            for (qint64 id : captures)
+                done += reviewer.confirm(id, taxon, false) ? 1 : 0;
+            return done;
+        };
+        if (m_app.taxonomyStore().taxonLocalId(taxon)) {
+            named += apply();
+            continue;
+        }
+        QString name;
+        for (const inat::ImportItem &i : std::as_const(m_inatPendingItems))
+            if (i.taxonInatId == taxon)
+                name = i.taxonName;
+        withTaxonKnown(taxon, name, tr("Download from iNaturalist"), [this, apply] {
+            if (apply() > 0)
+                reloadAfterMatching();
+        });
+    }
+    if (named > 0)
+        reloadAfterMatching();
+    return named;
 }
 
 void MainWindow::cancelInatPipeline()
@@ -8530,28 +8571,8 @@ void MainWindow::addWatchedFolder()
     addFolderAndMatch(dir, {});
 }
 
-void MainWindow::addFolderToLibrary(const QString &dir, std::function<void()> afterScan)
+bool MainWindow::agreedOutsideServerFolder(const QString &clean)
 {
-    if (!ensureCanEdit())
-        return;
-    QStringList roots = m_app.settings().watchedRoots();
-    const QString clean = QDir::cleanPath(dir);
-#ifdef Q_OS_WIN
-    constexpr Qt::CaseSensitivity kCase = Qt::CaseInsensitive;
-#else
-    constexpr Qt::CaseSensitivity kCase = Qt::CaseSensitive;
-#endif
-    const bool inLibrary = std::any_of(roots.cbegin(), roots.cend(), [&](const QString &root) {
-        const QString r = QDir::cleanPath(root);
-        return clean.compare(r, kCase) == 0 || clean.startsWith(r + QLatin1Char('/'), kCase);
-    });
-    // Already inside a library folder: a rescan picks its photos up, filed
-    // in their place in the folder tree (scanning it alone wouldn't).
-    if (inLibrary) {
-        requestScan(std::move(afterScan));
-        return;
-    }
-
     // A server catalogue's photos must be in its shared library folder, or
     // collaborators can't open them.
     if (m_app.settings().syncEnabled()) {
@@ -8567,9 +8588,27 @@ void MainWindow::addFolderToLibrary(const QString &dir, std::function<void()> af
             c.accept = tr("Add Anyway");
             c.risky = true;
             if (!ConfirmDialog::ask(this, c))
-                return;
+                return false;
         }
     }
+    return true;
+}
+
+void MainWindow::addFolderToLibrary(const QString &dir, std::function<void()> afterScan)
+{
+    if (!ensureCanEdit())
+        return;
+    QStringList roots = m_app.settings().watchedRoots();
+    const QString clean = QDir::cleanPath(dir);
+    // Already inside a library folder: a rescan picks its photos up, filed
+    // in their place in the folder tree (scanning it alone wouldn't).
+    if (InatDownloadDialog::isInLibrary(clean, roots)) {
+        requestScan(std::move(afterScan));
+        return;
+    }
+
+    if (!agreedOutsideServerFolder(clean))
+        return;
     roots.append(clean);
     m_app.settings().setWatchedRoots(roots);
     updateActionAvailability();

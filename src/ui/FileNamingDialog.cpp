@@ -139,8 +139,8 @@ FileNamingDialog::FileNamingDialog(pl::Database &db, int projectId, const FileNa
 }
 
 FileNamingDialog::FileNamingDialog(const QList<Sample> &samples, const FileNamePattern &pattern,
-                                   const QString &authorName, const QString &hintText, QWidget *parent)
-    : QDialog(parent), m_samples(samples)
+                                   const QString &authorName, const QString &hintText, QWidget *parent, For use)
+    : QDialog(parent), m_samples(samples), m_for(use)
 {
     setWindowTitle(tr("File Naming"));
     setModal(true);
@@ -155,6 +155,7 @@ FileNamingDialog::FileNamingDialog(const QList<Sample> &samples, const FileNameP
     for (const Preset &preset : presets())
         m_presets->addItem(tr(preset.label));
     connect(m_presets, &QComboBox::activated, this, &FileNamingDialog::applyPreset);
+    m_presets->setVisible(m_for == For::Library);   // downloads have their own list, where this is opened
 
     m_chosen = new QListWidget(this);
     m_chosen->setObjectName(QStringLiteral("namingParts"));
@@ -208,6 +209,8 @@ FileNamingDialog::FileNamingDialog(const QList<Sample> &samples, const FileNameP
                                   QStringLiteral("d MMM yyyy")}) {
         m_dateFormat->addItem(example.toString(format), format);
     }
+    if (m_for == For::Download)
+        m_dateFormat->addItem(example.toString(QStringLiteral("ddMMyyyy")), QStringLiteral("ddMMyyyy"));
 
     m_spacesToSeparator = new QCheckBox(
         tr("Replace spaces inside parts with the separator (\"Caladenia carnea\" → "
@@ -382,7 +385,8 @@ void FileNamingDialog::fillAddMenu()
     QSet<int> used;
     for (int row = 0; row < m_chosen->count(); ++row)
         used.insert(m_chosen->item(row)->data(kTokenRole).toInt());
-    for (NameToken token : FileNamePattern::availableTokens()) {
+    for (NameToken token : m_for == For::Download ? FileNamePattern::downloadTokens()
+                                                  : FileNamePattern::availableTokens()) {
         if (token != NameToken::Text && used.contains(int(token)))
             continue;   // custom text can go in more than once; the rest once
         QAction *action = m_addMenu->addAction(token == NameToken::Text ? tr("Custom Text…")
@@ -493,6 +497,10 @@ void FileNamingDialog::updatePreview()
         const QString original = sample.suffix.isEmpty()
                                      ? sample.fields.originalStem
                                      : sample.fields.originalStem + QLatin1Char('.') + sample.suffix;
+        if (m_for == For::Download) {
+            lines << QStringLiteral("<b>%1</b>").arg(name.toHtmlEscaped());
+            continue;
+        }
         lines << QStringLiteral("%1 &nbsp;→&nbsp; <b>%2</b>")
                      .arg(original.toHtmlEscaped(), name.toHtmlEscaped());
     }
@@ -501,9 +509,12 @@ void FileNamingDialog::updatePreview()
     QStringList warnings;
     if (!p.uses(NameToken::Sequence) && !p.uses(NameToken::OriginalName)
         && !p.uses(NameToken::TimeTaken)) {
-        warnings << tr("Photos that end up with the same name (e.g. the same species on the "
-                       "same day) are told apart with \" (2)\", \" (3)\"… Add a sequence "
-                       "number or the time taken for tidier names.");
+        warnings << (m_for == For::Download
+                         ? tr("Photos that end up with the same name (e.g. from one observation) are told apart "
+                              "with \" - 2\", \" - 3\"… Add a sequence number for tidier names.")
+                         : tr("Photos that end up with the same name (e.g. the same species on the "
+                              "same day) are told apart with \" (2)\", \" (3)\"… Add a sequence "
+                              "number or the time taken for tidier names."));
     }
     if (p.uses(NameToken::Author) && authorName().isEmpty())
         warnings << tr("The Author part is empty — type a name above.");

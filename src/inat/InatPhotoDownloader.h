@@ -44,6 +44,9 @@ public:
     // Abort a transfer after this long with no data (default 60 s).
     void setTransferTimeoutMs(int ms) { m_transferTimeoutMs = ms; }
 
+    // Saves to `destPath`, making its folder; a file already there is left
+    // alone, and `done` gets kFileExists.
+    static constexpr const char *kFileExists = "file exists";
     void download(const QUrl &url, const QString &destPath,
                  std::function<void(bool ok, const QString &error)> done);
 

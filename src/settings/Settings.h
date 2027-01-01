@@ -3,6 +3,7 @@
 #include "collection/ContactSheetWriter.h"
 #include "collection/FileNamePattern.h"
 #include "db/CatalogueDescriptor.h"
+#include "inat/DownloadPlan.h"
 #include "libsync/DriveConfig.h"
 #include "libsync/S3Config.h"
 #include "settings/Appearance.h"
@@ -332,6 +333,10 @@ public:
     // kept apart from the export's.
     collection::FileNamePattern libraryRenamePattern() const;
     void setLibraryRenamePattern(const collection::FileNamePattern &pattern);
+
+    // Download from iNaturalist: the folder and names last chosen.
+    inat::DownloadChoices inatDownloadChoices() const;
+    void setInatDownloadChoices(const inat::DownloadChoices &choices);
 
     // The Reference Photos "Export Contact Sheet (PDF)…" dialog's last
     // choices (all but the title and subtitle, which follow the tree), and

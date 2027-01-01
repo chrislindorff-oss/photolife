@@ -40,10 +40,13 @@ public:
 
     FileNamingDialog(pl::Database &db, int projectId, const collection::FileNamePattern &pattern,
                      const QString &authorName, QWidget *parent = nullptr);
+    // Library photos, or ones being downloaded from iNaturalist: which parts
+    // are offered, and whether the preview has a name before.
+    enum class For { Library, Download };
     // For naming other photos than an export's (renaming library files):
     // `samples` are previewed, `hint` says what the names are for.
     FileNamingDialog(const QList<Sample> &samples, const collection::FileNamePattern &pattern,
-                     const QString &authorName, const QString &hint, QWidget *parent = nullptr);
+                     const QString &authorName, const QString &hint, QWidget *parent = nullptr, For use = For::Library);
 
     collection::FileNamePattern pattern() const;
     QString authorName() const;
@@ -66,6 +69,7 @@ private:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
     QList<Sample> m_samples;
+    For m_for = For::Library;
 
     QComboBox *m_presets;
     QListWidget *m_chosen;   // the parts as chips, in order

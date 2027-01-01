@@ -2,10 +2,11 @@
 
 #include "inat/ExifWriter.h"
 
+#include <QDateTime>
 #include <QList>
 #include <QMetaType>
 #include <QObject>
-#include <QSet>
+#include <QHash>
 #include <QString>
 
 #include <functional>
@@ -27,6 +28,13 @@ struct ImportItem
     std::optional<double> longitude;
     QString taxonName;
     QString placeGuess;                 // iNat's own free-text place description, may be empty
+    QDateTime observedAt;               // the clock time it was seen, held as UTC; invalid when only the day is known
+    qint64 taxonInatId = 0;
+    QString commonName;                 // may be empty
+    QString speciesName;                // a subspecies' or variety's own species
+    QString speciesCommonName;
+    QString previewUrl;                 // small, for showing
+    QString destPath;                   // where to save it (DownloadPlan)
 };
 
 // One photo actually written to disk, and the iNat ids it came from -- what
@@ -46,7 +54,9 @@ struct FailedDownload
     QString error;
 };
 
-// Downloads a chosen set of iNat photos into `destFolder` one at a time,
+// Downloads a chosen set of iNat photos one at a time, each to its destPath
+// (making its folder) -- or, if a file has turned up there since it was
+// planned, to the next free name beside it: nothing is ever written over --
 // writing EXIF into each via ExifWriter. A photo that still fails after the
 // downloader's retries is skipped and recorded in failures(); the run only
 // gives up (ok = false) after kMaxConsecutiveFailures in a row, which means
@@ -80,7 +90,7 @@ public:
 
     static constexpr int kMaxConsecutiveFailures = 3;
 
-    void start(const QList<ImportItem> &items, const QString &destFolder);
+    void start(const QList<ImportItem> &items);
     // The photos skipped by the last (or current) run.
     QList<FailedDownload> failures() const { return m_failures; }
     bool isRunning() const { return m_running; }
@@ -100,12 +110,18 @@ public:
     // number of capture rows stamped.
     static int stampProvenance(const QString &connectionName, const QList<SavedFile> &saved);
 
+    // The captures of `saved` that ended up without a species (their name
+    // didn't say, or nothing matched it), by the taxon iNaturalist has for them.
+    static QHash<qint64, QList<qint64>> withoutSpecies(const QString &connectionName, const QList<SavedFile> &saved,
+                                                       const QList<ImportItem> &items);
+
 signals:
     void progress(int done, int total);
     void finished(bool ok, const QString &error, QList<SavedFile> saved);
 
 private:
     void importNext();
+    void importTo(const ImportItem &item, const QString &destPath);
 
     InatPhotoDownloader &m_downloader;
     QString m_authorName;
@@ -113,13 +129,11 @@ private:
 
     bool m_running = false;
     bool m_cancelled = false;
-    QString m_destFolder;
     QList<ImportItem> m_items;
     int m_index = 0;
     QList<SavedFile> m_saved;
     QList<FailedDownload> m_failures;
     int m_consecutiveFailures = 0;
-    QSet<QString> m_usedFileNames;   // disambiguates same-observation photos this run
 };
 
 } // namespace pl::inat

@@ -1,61 +1,32 @@
 #include "inat/InatImportService.h"
 
+#include "inat/DownloadPlan.h"
 #include "inat/InatPhotoDownloader.h"
-#include "util/PathSanitize.h"
 
-#include <QDate>
-#include <QDir>
+#include <QFileInfo>
 #include <QLoggingCategory>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QUrl>
 
 namespace pl::inat {
-namespace {
-
-using pl::util::sanitizeFilenameComponent;
-
-// "SpeciesName - Place - DDMMYYYY", each part sanitized and omitted when the
-// item has no data for it (place_guess and the observed-on date are both
-// sometimes empty). Falls back to the old inat-<observation>-<photo> scheme
-// when nothing else is available, so a fully unidentified/dateless/placeless
-// photo still gets a stable, unique name.
-QString baseFileName(const ImportItem &item)
-{
-    QStringList parts;
-    if (const QString species = sanitizeFilenameComponent(item.taxonName); !species.isEmpty())
-        parts << species;
-    if (const QString place = sanitizeFilenameComponent(item.placeGuess); !place.isEmpty())
-        parts << place;
-    if (const QDate date = QDate::fromString(item.observedOn, Qt::ISODate); date.isValid())
-        parts << date.toString(QStringLiteral("ddMMyyyy"));
-
-    if (parts.isEmpty())
-        return QStringLiteral("inat-%1-%2").arg(item.observationId).arg(item.photoId);
-    return parts.join(QStringLiteral(" - "));
-}
-
-} // namespace
-
 InatImportService::InatImportService(InatPhotoDownloader &downloader, QString authorName,
                                      QObject *parent)
     : QObject(parent), m_downloader(downloader), m_authorName(std::move(authorName))
 {
 }
 
-void InatImportService::start(const QList<ImportItem> &items, const QString &destFolder)
+void InatImportService::start(const QList<ImportItem> &items)
 {
     if (m_running)
         return;
     m_running = true;
     m_cancelled = false;
-    m_destFolder = destFolder;
     m_items = items;
     m_index = 0;
     m_saved.clear();
     m_failures.clear();
     m_consecutiveFailures = 0;
-    m_usedFileNames.clear();
 
     emit progress(0, m_items.size());
     importNext();
@@ -75,17 +46,17 @@ void InatImportService::importNext()
     }
 
     const ImportItem item = m_items.at(m_index);
-    const QString base = baseFileName(item);
-    QString fileName = base + QStringLiteral(".jpg");
-    // Several photos from the same observation, sharing the same species,
-    // place, and date, would otherwise all resolve to the same base name.
-    for (int n = 2; m_usedFileNames.contains(fileName); ++n)
-        fileName = QStringLiteral("%1 - %2.jpg").arg(base).arg(n);
-    m_usedFileNames.insert(fileName);
-    const QString destPath = QDir(m_destFolder).filePath(fileName);
+    importTo(item, QFileInfo::exists(item.destPath) ? DownloadPlan::nextFree(item.destPath) : item.destPath);
+}
 
+void InatImportService::importTo(const ImportItem &item, const QString &destPath)
+{
     m_downloader.download(
         QUrl(item.downloadUrl), destPath, [this, item, destPath](bool ok, const QString &error) {
+            if (!ok && error == QLatin1String(InatPhotoDownloader::kFileExists)) {
+                importTo(item, DownloadPlan::nextFree(destPath));   // it turned up meanwhile
+                return;
+            }
             if (!ok) {
                 m_failures.append({item, error});
                 ++m_index;
@@ -102,7 +73,9 @@ void InatImportService::importNext()
 
             ExifFields fields;
             fields.author = m_authorName;
-            fields.dateTimeOriginal = item.observedOn;
+            fields.dateTimeOriginal = item.observedAt.isValid()
+                                          ? item.observedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
+                                          : item.observedOn;
             fields.latitude = item.latitude;
             fields.longitude = item.longitude;
             fields.taxonName = item.taxonName;
@@ -156,6 +129,30 @@ QList<qint64> InatImportService::captureIdsFor(const QString &connectionName,
         }
     }
     return ids;
+}
+
+QHash<qint64, QList<qint64>> InatImportService::withoutSpecies(const QString &connectionName,
+                                                               const QList<SavedFile> &saved,
+                                                               const QList<ImportItem> &items)
+{
+    QHash<qint64, qint64> taxonOf;   // by photo
+    for (const ImportItem &i : items)
+        if (i.taxonInatId > 0)
+            taxonOf.insert(i.photoId, i.taxonInatId);
+    QHash<qint64, QList<qint64>> out;
+    QSqlQuery q(QSqlDatabase::database(connectionName, false));
+    q.prepare(QStringLiteral(
+        "SELECT r.capture_id FROM rendition r WHERE r.path = ? AND NOT EXISTS ("
+        "  SELECT 1 FROM capture_match m WHERE m.capture_id = r.capture_id AND m.status IN ('auto', 'confirmed'))"));
+    for (const SavedFile &s : saved) {
+        const qint64 taxon = taxonOf.value(s.photoId);
+        if (taxon <= 0)
+            continue;
+        q.bindValue(0, s.path);
+        if (q.exec() && q.next())
+            out[taxon].append(q.value(0).toLongLong());
+    }
+    return out;
 }
 
 } // namespace pl::inat

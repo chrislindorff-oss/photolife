@@ -13,7 +13,7 @@ namespace pl::inat {
 struct ExifFields
 {
     QString author;                     // -> Artist / Copyright
-    QString dateTimeOriginal;           // "YYYY-MM-DD" (from the observation's observed_on)
+    QString dateTimeOriginal;           // "YYYY-MM-DD", or with " HH:MM:SS" when the time is known
     std::optional<double> latitude;
     std::optional<double> longitude;
     QString taxonName;                  // -> UserComment

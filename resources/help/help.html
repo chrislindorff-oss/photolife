@@ -1415,17 +1415,31 @@ aren't in your library yet.</p>
       after a download, and when your library or reference trees change. <b>Check
       Again</b> does it straight away. It only looks at your own library, so it doesn't
       search iNaturalist again.</li>
-  <li><b>Download Selected&hellip;</b> (<b>D</b>) saves full-resolution originals, with EXIF
-      author, GPS, date and taxon, into a new timestamped folder inside the folder you
-      choose. If any of the photos are or may be in your library already, it asks first
-      whether to leave those out. It then adds that folder to your library and matches
-      just those photos.
+  <li><b>Download Selected&hellip;</b> (<b>D</b>) saves full-resolution originals, with their
+      location, date, time and species written into them. If any of the photos are or may be
+      in your library already, it asks first whether to leave those out. Then a window asks
+      where to put them and what to call them, starting from what you chose last time:
+      <ul>
+        <li><b>Where:</b> in a folder you already have, or a new one you name. <b>A folder
+            for each species</b> sorts them into species folders inside it, using one that's
+            there already whether it has the common or the scientific name. The line below
+            says whether the folder is in your library or will be added to it, with any
+            other photos in it.</li>
+        <li><b>What to call them:</b> pick a ready-made name, or <b>Build your
+            own&hellip;</b> from parts: common and scientific name, date, time, place,
+            observation number, a sequence number or your own words. Every photo's name is
+            listed before you download.</li>
+        <li>Nothing already in the folder is ever replaced: if a name is taken, the new photo
+            is numbered (&ldquo;&nbsp;-&nbsp;2&rdquo;).</li>
+      </ul>
+      PhotoLife then matches just those photos to their species. One whose file name doesn't
+      say its species takes it from iNaturalist.
       The rest of PhotoLife is locked until it's done; <b>Cancel</b> stops after the
       current photo and still adds what was downloaded.</li>
   <li>Photos come from iNaturalist's storage on Amazon S3, which occasionally drops a
       connection even on a good network, so each photo is retried a few times before
       being skipped. Any that still fail are listed at the end and left selected, so
-      <b>Download Selected&hellip;</b> again retries just those.</li>
+      <b>Download Selected&hellip;</b> again retries just those, in the same folder.</li>
 </ul>
 <p><b>Compare</b> (Compare Species) sets an iNaturalist observer's taxa against your reference
 trees and photo library &mdash; for example, to find species you've recorded on

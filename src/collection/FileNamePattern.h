@@ -22,6 +22,10 @@ enum class NameToken {
     OriginalName,   // the library file's own name, without its extension
     Sequence,       // 001, 002, ... among photos that would otherwise share a name
     Text,           // fixed text typed by the user (NamePart::text)
+    // Downloads from iNaturalist only (downloadTokens()):
+    CommonAndScientific,   // "Scarlet Robin (Petroica boodang)"
+    Place,                 // iNaturalist's own words for where it was
+    ObservationNumber,
 };
 
 struct NamePart
@@ -38,6 +42,7 @@ struct NameFields
     QString scientificName;
     QString commonName;
     QDateTime captured;   // invalid when the photo has no date
+    bool hasTime = true;  // false: `captured` is only a day, and Time taken is left out
     QString town;
     QString state;
     QString country;
@@ -45,6 +50,8 @@ struct NameFields
     QString author;
     QString originalStem;
     int sequence = 0;     // 0 = leave the Sequence part out
+    QString place;
+    qint64 observationId = 0;
 };
 
 // A user-defined naming protocol for the files ExportEngine writes: an
@@ -83,6 +90,8 @@ struct FileNamePattern
 
     // Every token a user can pick, in the order the naming dialog lists them.
     static QList<NameToken> availableTokens();
+    // The same for photos downloaded from iNaturalist.
+    static QList<NameToken> downloadTokens();
     static QString tokenLabel(NameToken token);
 };
 

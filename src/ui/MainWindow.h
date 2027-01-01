@@ -265,6 +265,13 @@ private:
     // Starts the pipeline below for the photos the iNaturalist view's
     // Download My Observations page asked for.
     void downloadSelectedInatPhotos(const QList<inat::ImportItem> &items);
+    // False: it's outside a server catalogue's shared folder, and the user
+    // would rather not.
+    bool agreedOutsideServerFolder(const QString &folder);
+    // Downloaded photos whose file name gave them no species get the one
+    // iNaturalist has. Returns how many did straight away (the rest, once
+    // their taxon has been fetched).
+    int nameDownloadedPhotos();
     void onInatImportFinished(bool ok, const QString &error, QList<inat::SavedFile> saved);
     // The locked-down download pipeline (download -> add to library -> match
     // just those photos), shown in one modal progress window. Cancel stops
@@ -876,6 +883,9 @@ private:
     bool m_inatPipelineActive = false;
     bool m_inatPipelineCancelled = false;
     QList<inat::ImportItem> m_inatPendingItems;   // the running download's selection
+    QList<inat::SavedFile> m_inatSaved;   // what the last one saved
+    QSet<qint64> m_inatRetryPhotos;      // those that didn't arrive last time...
+    QString m_inatRetryFolder;           // ...and the folder they were for
     QString m_inatPendingDestFolder;   // set while an import's post-scan steps are still pending
     bool m_rescanQueued = false;       // see requestScan()
     bool m_lastScanCompleted = false;  // the last scan finished without error or Stop

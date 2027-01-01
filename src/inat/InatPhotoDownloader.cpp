@@ -95,7 +95,14 @@ void InatPhotoDownloader::attempt(const QUrl &url, const QString &destPath, int 
             return;
         }
         QFile file(destPath);
-        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            done(false, QFileInfo::exists(destPath) ? QString::fromLatin1(kFileExists)
+                                                    : QStringLiteral("could not write %1").arg(destPath));
+            return;
+        }
+        if (file.write(bytes) != bytes.size() || !file.flush()) {
+            file.close();
+            file.remove();   // the part of it written just now
             done(false, QStringLiteral("could not write %1").arg(destPath));
             return;
         }

@@ -7,9 +7,11 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QUrl>
 
 #include "db/Database.h"
+#include "inat/DownloadPlan.h"
 #include "inat/InatImportService.h"
 #include "inat/InatPhotoDownloader.h"
 
@@ -90,6 +92,10 @@ private slots:
     void fallsBackToObservationIdWhenNoNamingDataAvailable();
     void disambiguatesFilenameCollisionsWithinARun();
     void cancelStopsAfterTheCurrentPhotoAndKeepsWhatCompleted();
+    void neverWritesOverAFile();
+    void writesTheTimeWhenKnown();
+    void makesFoldersOnlyForPhotosThatArrive();
+    void findsPhotosLeftWithoutASpecies();
 
 private:
     std::unique_ptr<QTemporaryDir> m_sourceDir;
@@ -97,6 +103,18 @@ private:
     QString m_sourceFile;
 
     ImportItem makeItem(qint64 obsId, qint64 photoId) const;
+    // With where each goes in m_destDir, under the first ready-made name.
+    QList<ImportItem> planned(QList<ImportItem> items, bool speciesFolders = false) const
+    {
+        DownloadPlan::Folders folders;
+        DownloadPlan::Options options;
+        options.folder = m_destDir->path();
+        options.speciesFolders = speciesFolders;
+        const auto files = DownloadPlan::plan(items, options, folders);
+        for (int i = 0; i < items.size(); ++i)
+            items[i].destPath = files.at(i).path(options.folder);
+        return items;
+    }
 };
 
 void TestInatImportService::init()
@@ -147,7 +165,7 @@ void TestInatImportService::downloadsWritesExifAndStampsProvenance()
     });
 
     QSignalSpy spy(&service, &InatImportService::finished);
-    service.start({makeItem(1, 2)}, m_destDir->path());
+    service.start(planned({makeItem(1, 2)}));
     QVERIFY(spy.wait(5000));
 
     QCOMPARE(spy.at(0).at(0).toBool(), true);
@@ -213,7 +231,7 @@ void TestInatImportService::downloadFailureSkipsThePhotoAndContinues()
             .toString();
 
     QSignalSpy spy(&service, &InatImportService::finished);
-    service.start({makeItem(1, 2), missing, makeItem(5, 6)}, m_destDir->path());
+    service.start(planned({makeItem(1, 2), missing, makeItem(5, 6)}));
     QVERIFY(spy.wait(5000));
 
     QCOMPARE(spy.at(0).at(0).toBool(), true);
@@ -243,7 +261,7 @@ void TestInatImportService::consecutiveFailuresStopTheRun()
     items << makeItem(1, 2);   // never reached
 
     QSignalSpy spy(&service, &InatImportService::finished);
-    service.start(items, m_destDir->path());
+    service.start(planned(items));
     QVERIFY(spy.wait(5000));
 
     QCOMPARE(spy.at(0).at(0).toBool(), false);
@@ -347,7 +365,7 @@ void TestInatImportService::unsetExifWriterStillSavesTheFile()
     // No setExifWriter() call -- must not crash, and the file must still land.
 
     QSignalSpy spy(&service, &InatImportService::finished);
-    service.start({makeItem(3, 4)}, m_destDir->path());
+    service.start(planned({makeItem(3, 4)}));
     QVERIFY(spy.wait(5000));
 
     QCOMPARE(spy.at(0).at(0).toBool(), true);
@@ -367,7 +385,7 @@ void TestInatImportService::fallsBackToObservationIdWhenNoNamingDataAvailable()
     item.observedOn.clear();
 
     QSignalSpy spy(&service, &InatImportService::finished);
-    service.start({item}, m_destDir->path());
+    service.start(planned({item}));
     QVERIFY(spy.wait(5000));
 
     QCOMPARE(spy.at(0).at(0).toBool(), true);
@@ -383,7 +401,7 @@ void TestInatImportService::disambiguatesFilenameCollisionsWithinARun()
     // Two photos from the same observation share species, place, and date --
     // the same base filename -- and must not silently overwrite each other.
     QSignalSpy spy(&service, &InatImportService::finished);
-    service.start({makeItem(1, 2), makeItem(1, 3)}, m_destDir->path());
+    service.start(planned({makeItem(1, 2), makeItem(1, 3)}));
     QVERIFY(spy.wait(5000));
 
     QCOMPARE(spy.at(0).at(0).toBool(), true);
@@ -406,7 +424,7 @@ void TestInatImportService::cancelStopsAfterTheCurrentPhotoAndKeepsWhatCompleted
     });
 
     QSignalSpy spy(&service, &InatImportService::finished);
-    service.start({makeItem(1, 2), makeItem(3, 4), makeItem(5, 6)}, m_destDir->path());
+    service.start(planned({makeItem(1, 2), makeItem(3, 4), makeItem(5, 6)}));
     QVERIFY(spy.wait(5000));
 
     QCOMPARE(spy.at(0).at(0).toBool(), false);
@@ -416,6 +434,105 @@ void TestInatImportService::cancelStopsAfterTheCurrentPhotoAndKeepsWhatCompleted
     QCOMPARE(saved.first().photoId, qint64(2));
     QVERIFY(QFile::exists(saved.first().path));
     QVERIFY(!service.isRunning());
+}
+
+void TestInatImportService::neverWritesOverAFile()
+{
+    InatPhotoDownloader downloader(QByteArrayLiteral("test/1"));
+    InatImportService service(downloader, QString());
+    service.setExifWriter([](const QString &, const ExifFields &, QString *) { return true; });
+    const QList<ImportItem> items = planned({makeItem(1, 2), makeItem(3, 4)});
+    const QDir dir(m_destDir->path());
+    // One turns up after the names were worked out, the other as the first
+    // photo lands.
+    const auto mine = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::WriteOnly) && f.write("mine") == 4;
+    };
+    QVERIFY(mine(items.at(0).destPath));
+    connect(&service, &InatImportService::progress, &service, [&](int done, int) {
+        if (done == 1)
+            QVERIFY(mine(dir.filePath(QStringLiteral("Diuris sp900 - Melbourne, VIC - 10012025 - 3.jpg"))));
+    });
+    QSignalSpy spy(&service, &InatImportService::finished);
+    service.start(items);
+    QVERIFY(spy.wait(5000));
+    const auto saved = spy.at(0).at(2).value<QList<SavedFile>>();
+    QCOMPARE(saved.size(), 2);
+    for (const QString &path : {items.at(0).destPath, dir.filePath(QStringLiteral("Diuris sp900 - Melbourne, VIC - 10012025 - 3.jpg"))}) {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArrayLiteral("mine"));
+    }
+    for (const SavedFile &s : saved) {
+        QFile f(s.path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArrayLiteral("fake-jpeg-bytes"));
+    }
+
+    // The downloader itself refuses, too.
+    QString why;
+    downloader.download(QUrl::fromLocalFile(m_sourceFile), items.at(0).destPath,
+                        [&](bool ok, const QString &error) { why = ok ? QStringLiteral("saved") : error; });
+    QTRY_COMPARE(why, QString::fromLatin1(InatPhotoDownloader::kFileExists));
+}
+
+void TestInatImportService::writesTheTimeWhenKnown()
+{
+    InatPhotoDownloader downloader(QByteArrayLiteral("test/1"));
+    InatImportService service(downloader, QString());
+    QStringList dates;
+    service.setExifWriter([&](const QString &, const ExifFields &f, QString *) {
+        dates << f.dateTimeOriginal;
+        return true;
+    });
+    ImportItem timed = makeItem(1, 2);
+    timed.observedAt = QDateTime(QDate(2025, 1, 10), QTime(9, 20, 14), QTimeZone::utc());
+    QSignalSpy spy(&service, &InatImportService::finished);
+    service.start(planned({timed, makeItem(3, 4)}));
+    QVERIFY(spy.wait(5000));
+    QCOMPARE(dates, (QStringList{QStringLiteral("2025-01-10 09:20:14"), QStringLiteral("2025-01-10")}));
+}
+
+void TestInatImportService::makesFoldersOnlyForPhotosThatArrive()
+{
+    InatPhotoDownloader downloader(QByteArrayLiteral("test/1"));
+    downloader.setRetryPolicy(1, 0);
+    InatImportService service(downloader, QString());
+    ImportItem lost = makeItem(3, 4);
+    lost.taxonName = QStringLiteral("Petroica rosea");
+    lost.downloadUrl = QStringLiteral("file:///no/such/photo.jpg");
+    QSignalSpy spy(&service, &InatImportService::finished);
+    service.start(planned({makeItem(1, 2), lost}, true));
+    QVERIFY(spy.wait(5000));
+    QCOMPARE(QDir(m_destDir->path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList{QStringLiteral("Diuris sp900")});
+}
+
+void TestInatImportService::findsPhotosLeftWithoutASpecies()
+{
+    Database db;
+    QVERIFY(db.open(QStringLiteral(":memory:")));
+    QSqlQuery q(QSqlDatabase::database(db.connectionName()));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO taxon (id, inat_id, name, rank) VALUES (1, 900, 'Diuris alba', 'species')")));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO folder (id, path, name, depth) VALUES (1, '/x', 'x', 0)")));
+    QList<SavedFile> saved;
+    QList<ImportItem> items;
+    // Matched, waiting in Review, nothing found, and one iNaturalist has no name for.
+    const char *status[] = {"auto", "pending", nullptr, nullptr};
+    for (int i = 1; i <= 4; ++i) {
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO capture (id, folder_id, base_name) VALUES (%1, 1, 'p%1')").arg(i)));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO rendition (capture_id, kind, path, ext) VALUES (%1, 'jpeg', '/x/p%1.jpg', 'jpg')").arg(i)));
+        if (status[i - 1])
+            QVERIFY(q.exec(QStringLiteral("INSERT INTO capture_match (capture_id, taxon_id, method, confidence, status) "
+                                          "VALUES (%1, 1, 'file', 0.5, '%2')").arg(i).arg(QLatin1String(status[i - 1]))));
+        saved.append({QStringLiteral("/x/p%1.jpg").arg(i), i, 10 + i});
+        ImportItem item = makeItem(i, 10 + i);
+        item.taxonInatId = i == 4 ? 0 : 900;
+        items << item;
+    }
+    const auto left = InatImportService::withoutSpecies(db.connectionName(), saved, items);
+    QCOMPARE(left.size(), 1);
+    QCOMPARE(left.value(900), (QList<qint64>{2, 3}));
 }
 
 QTEST_MAIN(TestInatImportService)

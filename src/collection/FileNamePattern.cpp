@@ -30,6 +30,10 @@ constexpr TokenInfo kTokens[] = {
     {NameToken::OriginalName, "originalName", QT_TRANSLATE_NOOP("FileNamePattern", "Original filename")},
     {NameToken::Sequence, "sequence", QT_TRANSLATE_NOOP("FileNamePattern", "Sequence number")},
     {NameToken::Text, "text", QT_TRANSLATE_NOOP("FileNamePattern", "Custom text")},
+    {NameToken::CommonAndScientific, "commonScientific",
+     QT_TRANSLATE_NOOP("FileNamePattern", "Common name (Scientific name)")},
+    {NameToken::Place, "place", QT_TRANSLATE_NOOP("FileNamePattern", "Place")},
+    {NameToken::ObservationNumber, "observation", QT_TRANSLATE_NOOP("FileNamePattern", "Observation number")},
 };
 
 const TokenInfo *infoFor(NameToken token)
@@ -58,7 +62,7 @@ QString rawValue(const NamePart &part, const FileNamePattern &pattern, const Nam
     case NameToken::DateTaken:
         return f.captured.isValid() ? f.captured.toString(pattern.dateFormat) : QString();
     case NameToken::TimeTaken:
-        return f.captured.isValid() ? f.captured.toString(QStringLiteral("HHmmss")) : QString();
+        return f.captured.isValid() && f.hasTime ? f.captured.toString(QStringLiteral("HHmmss")) : QString();
     case NameToken::Year:
         return f.captured.isValid() ? QString::number(f.captured.date().year()) : QString();
     case NameToken::Town: return f.town;
@@ -71,6 +75,13 @@ QString rawValue(const NamePart &part, const FileNamePattern &pattern, const Nam
         return f.sequence > 0 ? QStringLiteral("%1").arg(f.sequence, 3, 10, QLatin1Char('0'))
                               : QString();
     case NameToken::Text: return part.text;
+    case NameToken::CommonAndScientific:
+        if (f.commonName.isEmpty() || f.commonName == f.scientificName)
+            return f.scientificName;
+        return f.scientificName.isEmpty() ? f.commonName
+                                          : QStringLiteral("%1 (%2)").arg(f.commonName, f.scientificName);
+    case NameToken::Place: return f.place;
+    case NameToken::ObservationNumber: return f.observationId > 0 ? QString::number(f.observationId) : QString();
     }
     return {};
 }
@@ -173,8 +184,18 @@ QList<NameToken> FileNamePattern::availableTokens()
 {
     QList<NameToken> tokens;
     for (const TokenInfo &info : kTokens)
-        tokens << info.token;
+        if (info.token != NameToken::CommonAndScientific && info.token != NameToken::Place
+            && info.token != NameToken::ObservationNumber)
+            tokens << info.token;
     return tokens;
+}
+
+QList<NameToken> FileNamePattern::downloadTokens()
+{
+    return {NameToken::ScientificName, NameToken::CommonName, NameToken::CommonAndScientific,
+            NameToken::DateTaken,      NameToken::TimeTaken,  NameToken::Year,
+            NameToken::Place,          NameToken::ObservationNumber,
+            NameToken::Author,         NameToken::Sequence,   NameToken::Text};
 }
 
 QString FileNamePattern::tokenLabel(NameToken token)

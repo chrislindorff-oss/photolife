@@ -89,11 +89,12 @@ bool writeExif(const QString &path, const ExifFields &fields, QString *error)
             exif["Exif.Image.Copyright"] = fields.author.toStdString();
         }
         if (!fields.dateTimeOriginal.isEmpty()) {
-            // EXIF dates are "YYYY:MM:DD HH:MM:SS"; observed_on is date-only,
-            // so a neutral midday time is used rather than inventing one.
+            // EXIF dates are "YYYY:MM:DD HH:MM:SS"; with only the day known,
+            // a neutral midday time is used rather than inventing one.
             QString exifDate = fields.dateTimeOriginal;
             exifDate.replace(QLatin1Char('-'), QLatin1Char(':'));
-            exifDate += QStringLiteral(" 12:00:00");
+            if (!exifDate.contains(QLatin1Char(' ')))
+                exifDate += QStringLiteral(" 12:00:00");
             exif["Exif.Photo.DateTimeOriginal"] = exifDate.toStdString();
             exif["Exif.Image.DateTime"] = exifDate.toStdString();
         }

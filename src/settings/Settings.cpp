@@ -1020,6 +1020,18 @@ void Settings::setLibraryRenamePattern(const collection::FileNamePattern &patter
                         QJsonDocument(pattern.toJson()).toJson(QJsonDocument::Compact));
 }
 
+inat::DownloadChoices Settings::inatDownloadChoices() const
+{
+    const QByteArray json = m_settings.value(QStringLiteral("inat/downloadChoices")).toByteArray();
+    return inat::DownloadChoices::fromJson(QJsonDocument::fromJson(json).object());
+}
+
+void Settings::setInatDownloadChoices(const inat::DownloadChoices &choices)
+{
+    m_settings.setValue(QStringLiteral("inat/downloadChoices"),
+                        QJsonDocument(choices.toJson()).toJson(QJsonDocument::Compact));
+}
+
 QString Settings::exportAuthorName() const
 {
     return m_settings.value(QLatin1String(kExportAuthorName)).toString();

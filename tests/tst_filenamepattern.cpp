@@ -48,6 +48,7 @@ private slots:
     void splitsLocality_data();
     void splitsLocality();
     void parsesCapturedOn();
+    void partsForDownloads();
 };
 
 void TestFileNamePattern::rendersPartsInOrder()
@@ -197,6 +198,25 @@ void TestFileNamePattern::parsesCapturedOn()
              QDateTime(QDate(2020, 1, 9), QTime(14, 5, 30)));
     QCOMPARE(parseCapturedOn(QStringLiteral("2020-01-09")).date(), QDate(2020, 1, 9));
     QVERIFY(!parseCapturedOn(QString()).isValid());
+}
+
+void TestFileNamePattern::partsForDownloads()
+{
+    NameFields f = sampleFields();
+    f.place = QStringLiteral("Anglesea Heath, VIC");
+    f.observationId = 4321;
+    FileNamePattern p = patternOf({NameToken::CommonAndScientific, NameToken::Place, NameToken::DateTaken,
+                                   NameToken::TimeTaken, NameToken::ObservationNumber});
+    p.dateFormat = QStringLiteral("ddMMyyyy");
+    QCOMPARE(p.render(f), QStringLiteral("Pink Fingers (Caladenia carnea)_Anglesea Heath, VIC_09012020_140530_4321"));
+    f.hasTime = false;   // only the day is known
+    f.commonName.clear();
+    QCOMPARE(p.render(f), QStringLiteral("Caladenia carnea_Anglesea Heath, VIC_09012020_4321"));
+    QCOMPARE(FileNamePattern::fromJson(p.toJson()), p);
+    // Export and Rename Files offer what they did.
+    for (NameToken t : {NameToken::CommonAndScientific, NameToken::Place, NameToken::ObservationNumber})
+        QVERIFY(!FileNamePattern::availableTokens().contains(t));
+    QVERIFY(!FileNamePattern::downloadTokens().contains(NameToken::OriginalName));
 }
 
 QTEST_GUILESS_MAIN(TestFileNamePattern)
