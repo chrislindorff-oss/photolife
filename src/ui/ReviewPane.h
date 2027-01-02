@@ -4,6 +4,7 @@
 #include "match/CandidateFinder.h"
 #include "match/MatchReviewer.h"
 #include "taxonomy/TaxonomyTypes.h"
+#include "ui/ReviewDecisionBar.h"
 
 #include <QModelIndex>
 #include <QPixmap>
@@ -14,18 +15,15 @@
 #include <functional>
 
 class QAction;
+class QBoxLayout;
 class QButtonGroup;
 class QHBoxLayout;
 class QProgressBar;
-class QCheckBox;
 class QKeyEvent;
 class QLabel;
 class QLineEdit;
-class QListWidget;
-class QListWidgetItem;
 class QPushButton;
 class QResizeEvent;
-class QScrollArea;
 class QStackedWidget;
 class QTimer;
 class QToolButton;
@@ -54,21 +52,23 @@ class ReviewQueueFilterProxy;
 namespace pl {
 
 class IdentifyPanel;
-class KeyChips;
+class ReviewRunStrip;
 struct KeySection;
 class ImageViewer;
-class PhotoPanel;
 
-// The reconciliation screen, in three columns: the pending-match queue; the
-// selected photo over the iNaturalist reference for the chosen taxon; and a
-// photo panel with its details, the engine's guess, ranked alternatives, a
-// taxon search box, Confirm / Reject / Genus only / Not a taxon / Skip, and
-// what can be done with the whole folder.
+// The reconciliation screen: the pending-match queue at the left; beside it
+// your photo next to the iNaturalist reference for the chosen name, the strip
+// of the photos being decided, and the decision bar under them.
 //
 // The queue is split in two: To Confirm (the engine has a guess; grouped by
 // the guess) and Needs Identifying (no guess at all; grouped by folder and
-// day). The decisions act on every selected photo; clicking a group header
-// selects the whole group.
+// day). Photos taken together are one row. The decisions act on every photo
+// ticked in the strip, which has all those of the selected rows; clicking a
+// group header selects the whole group.
+//
+// It keeps itself up to date: photos whose files aren't where the catalogue
+// has them are left out (checked off the UI thread after each reload, on
+// showing the page and on coming back to PhotoLife), and the place is kept.
 class ReviewPane : public QWidget
 {
     Q_OBJECT
@@ -77,8 +77,20 @@ public:
     ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs, pl::net::INatClient &inat,
                pl::net::PhotoCache &photos, QWidget *parent = nullptr);
 
+    // Reads the queue again, keeping the place, then checks its files.
     void reload();
-    int queueCount() const;
+    int queueCount() const;   // not those whose files are gone
+    // The queue's photos; `withGone`: those left out of it too.
+    QList<qint64> queueIds(bool withGone = false) const;
+    // Looks for the queue's files, off this thread; `done` gets how many
+    // have newly left the queue for having none.
+    void checkFiles(std::function<void(int newlyGone)> done = {});
+    int goneCount() const;          // left out: moved or deleted
+    int unavailableCount() const;   // left out: their drive or library folder isn't there
+    // The library's folders, for telling those two apart.
+    void setLibraryRoots(std::function<QStringList()> roots) { m_roots = std::move(roots); }
+    // While Refresh runs, its button is off.
+    void setRefreshing(bool running);
 
     // The taxon currently selected in the reference-tree dock (0 = none). Backs
     // the "Use Selected Taxon on Tree" button; pushed in by MainWindow whenever
@@ -119,6 +131,12 @@ public:
     int undoCount() const { return int(m_undoStack.size()); }
 
 signals:
+    // Refresh (or F5): rescan, match renamed photos again and check the files.
+    void refreshRequested();
+    // How many are in the queue may have changed, with nothing decided.
+    void countChanged();
+    void lookForGoneRequested(const QList<int> &captureIds);
+    void removeGoneRequested(const QList<int> &captureIds);
     void queueChanged();   // a decision was applied; refresh coverage / other views
     void editRequested();
     // "Match with iNat Observation…" on a photo: find its observation on
@@ -132,7 +150,10 @@ signals:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    bool event(QEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     void showCurrent();
@@ -142,8 +163,21 @@ private:
     void restoreGroupExpansion();
     void collapseAllGroups();
     void expandAllGroups();
-    void populateCandidates(const QList<pl::match::TaxonCandidate> &candidates,
-                            qint64 preselectInatId);
+    // Runs `change` (a reload), then goes back to the photo on show -- the
+    // next one, when it has left -- the selection and the scroll position.
+    void keepPlace(const std::function<void()> &change);
+    QModelIndex leafOf(qint64 captureId) const;
+    // The photo on show: the current row's first, or the one picked in the strip.
+    QModelIndex currentPhoto() const;
+    void syncStrip();
+    void moveRow(int by);
+    void moveGroup(int by);
+    void populateCandidates();
+    void updateQuestion();
+    void updateGoneLine();
+    void rememberName(const ReviewDecisionBar::Choice &choice);
+    void chosenChanged();
+    void arrangePhotos();
     void runSearch(const QString &text);
     void updateReferencePhoto();
     void showRefPixmap(qint64 inatId, const QString &url, const QString &name,
@@ -168,7 +202,6 @@ private:
     void selectGroup(const QModelIndex &group);
     void groupMenu(const QModelIndex &group, const QPoint &globalPos);
     void updateDecisionButtons();
-    void updateKeyChips();
     bool queueKey(QKeyEvent *event);   // C, R, G, N, S, U, I, /, V: true when used
     void organiseCurrentFolder();
     void identifyCurrent();
@@ -184,14 +217,14 @@ private:
     void applyToFolder();
     void ignoreFolder();
     void useTreeTaxon();
-    void updateTreeTaxonButton();
+    void updateTreeTaxonAction();
     void undo();
     void setBucket(int bucket);
     void updateBucketButtons();
     void updateEmptyCard();
     void updateProgress();
 
-    int visibleQueueCount() const;        // capture-leaf count (respects the filter)
+    int visibleQueueCount() const;        // rows, each one photo or several (respects the filter)
     QModelIndex visibleQueueIndex(int row) const;
 
     pl::Database &m_db;
@@ -208,7 +241,6 @@ private:
     std::function<IdentifyPanel *()> m_makePanel;
     EnsureKnown m_ensureKnown;
     IdentifyPanel *m_identify = nullptr;
-    QPushButton *m_identifyButton = nullptr;
     QList<qint64> m_viewerCaptureIds;   // the full-size viewer's photos, in its order
 
     QLineEdit *m_photoFilter;
@@ -231,30 +263,35 @@ private:
     QString m_refPendingName;
     QString m_refPendingAttr;
     QSet<qint64> m_refNoPhoto;       // taxa iNat has no default_photo for; don't re-ask
-    PhotoPanel *m_panel = nullptr;
-    QScrollArea *m_panelScroll = nullptr;   // the panel scrolls when the window is short
-    QString m_captureName;           // raw capture name / folder, kept for re-eliding
+    QString m_captureName;           // the photo on show, for its line
     QString m_captureFolder;
     QString m_captureTaken;          // "27 Dec 2026, 14:03" (empty: unknown)
     QString m_captureWhere;          // "-37.81234, 144.96321" (empty: unknown)
-    QLabel *m_guess;
-    QListWidget *m_candidates;
-    QPushButton *m_confirmButton;
-    QPushButton *m_rejectButton = nullptr;
-    QPushButton *m_organiseButton = nullptr;
-    QPushButton *m_suggestButton = nullptr;
+    QLabel *m_photoInfo = nullptr;
+    QWidget *m_refColumn = nullptr;
+    QBoxLayout *m_photosLayout = nullptr;   // side by side, or stacked when narrow
+    ReviewRunStrip *m_strip = nullptr;
+    ReviewDecisionBar *m_bar = nullptr;
+    qint64 m_shownId = 0;            // picked in the strip
+    bool m_keepingPlace = false;
+    QList<ReviewDecisionBar::Choice> m_recent;   // names used this session, latest first
+    static constexpr int kRecentNames = 6;
     bool m_suggesting = false;
     bool m_advanced = true;
-    QLineEdit *m_search;
-    QLabel *m_bulkLabel;
-    QPushButton *m_bulkButton;
-    QCheckBox *m_recursiveCheck;
-    QPushButton *m_ignoreFolderButton;
-    QPushButton *m_useTreeTaxon;
     qint64 m_treeTaxonInatId = 0;
     QString m_treeTaxonName;
-    QPushButton *m_undoButton;
-    QList<KeyChips *> m_keyChips;      // C R G / N S U / (I) / V
+
+    std::function<QStringList()> m_roots;
+    QToolButton *m_refreshButton = nullptr;
+    QWidget *m_goneLine = nullptr;
+    QLabel *m_goneText = nullptr;
+    QPushButton *m_goneLook = nullptr;
+    QPushButton *m_goneRemove = nullptr;
+    QSet<qint64> m_unavailable;
+    QTimer *m_checkTimer = nullptr;  // several reloads in a row: one check
+    bool m_checking = false;
+    bool m_checkAgain = false;
+    QList<std::function<void(int)>> m_afterCheck;
     // What Undo puts back, newest last: each entry is one decision (one
     // photo or several), as it was before.
     QList<QList<pl::match::DecisionSnapshot>> m_undoStack;

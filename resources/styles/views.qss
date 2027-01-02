@@ -450,6 +450,14 @@ QLabel[inspectorHeading="true"] {
 }
 
 /* With no folder open: the welcome card, and its recent folders as rows. */
+/* Review: the question and the decisions, under the photos; the photos whose
+   files aren't there, over the list. */
+QFrame#reviewDecision, QFrame#reviewGone {
+    background: @elevated@;
+    border: 1px solid @borderSubtle@;
+    border-radius: @radius@px;
+}
+
 QFrame#organiseWelcome, QFrame#reviewEmpty, QFrame#libraryEmpty, QFrame#emptyCard {
     background: @elevated@;
     border: 1px solid @borderSubtle@;

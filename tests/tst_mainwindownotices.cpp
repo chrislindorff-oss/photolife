@@ -8,7 +8,14 @@
 #include "app/Application.h"
 #include "net/HttpClient.h"
 #include "net/UpdateChecker.h"
+#include "app/NoticeCenter.h"
+#include "match/MatchEngine.h"
+#include "match/MatchReviewer.h"
+#include "scan/CatalogueWriter.h"
+#include "scan/FileScanner.h"
+#include "settings/Settings.h"
 #include "ui/MainWindow.h"
+#include "ui/ReviewPane.h"
 #include "taxonomy/TaxonomyStore.h"
 
 #include <QAction>
@@ -92,6 +99,84 @@ private slots:
         m_app->settings().setStartupTree(0);
         QSqlQuery(QSqlDatabase::database(m_app->database().connectionName(), false))
             .exec(QStringLiteral("DELETE FROM project"));   // as the other tests expect
+    }
+
+    // Review's Refresh: a photo renamed with its species gets that name and
+    // leaves; one whose file is gone leaves; one decided by hand isn't touched.
+    void reviewRefreshTakesRenamesAndGoneFiles()
+    {
+        const QString root = m_home.filePath(QStringLiteral("Lib"));
+        const QString folder = root + QStringLiteral("/Trip");
+        QVERIFY(QDir().mkpath(folder));
+        for (int i = 1; i <= 4; ++i) {
+            QFile f(folder + QStringLiteral("/DSC_%1.jpg").arg(i));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray("photo ") + QByteArray::number(i));
+        }
+        const QString conn = m_app->database().connectionName();
+        taxonomy::TaxonomyStore store(conn);
+        const auto add = [&](qint64 id, qint64 parent, const QString &rank, const QString &name) {
+            taxonomy::Taxon t;
+            t.inatId = id;
+            if (parent > 0)
+                t.parentInatId = parent;
+            t.rank = rank;
+            t.name = name;
+            store.upsertTaxon(t);
+        };
+        add(100, 0, QStringLiteral("genus"), QStringLiteral("Petroica"));
+        add(101, 100, QStringLiteral("species"), QStringLiteral("Petroica boodang"));
+        add(102, 100, QStringLiteral("species"), QStringLiteral("Petroica rosea"));
+        scan::CatalogueWriter writer(conn);
+        scan::FileScanner scanner;
+        writer.sync(scanner.scan({root}), {root});
+        match::MatchEngine(conn).matchAll();
+        m_app->settings().setWatchedRoots({root});
+        const auto idOf = [&](const QString &name) {
+            QSqlQuery q(QSqlDatabase::database(conn, false));
+            q.prepare(QStringLiteral("SELECT id FROM capture WHERE base_name = ?"));
+            q.addBindValue(name);
+            return q.exec() && q.next() ? q.value(0).toLongLong() : 0;
+        };
+        const auto statusOf = [&](qint64 id) {
+            QSqlQuery q(QSqlDatabase::database(conn, false));
+            return q.exec(QStringLiteral("SELECT m.status || ' ' || t.name FROM capture_match m "
+                                         "JOIN taxon t ON t.id = m.taxon_id WHERE m.capture_id = %1").arg(id))
+                           && q.next()
+                       ? q.value(0).toString()
+                       : QString();
+        };
+        const qint64 renamed = idOf(QStringLiteral("DSC_1")), byHand = idOf(QStringLiteral("DSC_3"));
+        QVERIFY(renamed > 0 && byHand > 0);
+        QVERIFY(match::MatchReviewer(conn).confirm(byHand, 102, false));
+
+        {
+            MainWindow window(*m_app);
+            auto *pane = window.findChild<ReviewPane *>();
+            QVERIFY(pane);
+            QCOMPARE(pane->queueCount(), 3);
+            QVERIFY(QFile::rename(folder + QStringLiteral("/DSC_1.jpg"),
+                                  folder + QStringLiteral("/Petroica boodang - Woodend.jpg")));
+            QVERIFY(QFile::remove(folder + QStringLiteral("/DSC_2.jpg")));
+            emit pane->refreshRequested();
+            QTRY_VERIFY_WITH_TIMEOUT(m_app->notices().last().text.startsWith(QStringLiteral("Review is up to date")), 15000);
+            QCOMPARE(m_app->notices().last().text,
+                     QStringLiteral("Review is up to date: 1 photo now has a name, 1 photo isn't where it was."));
+            QCOMPARE(pane->queueIds(), QList<qint64>{idOf(QStringLiteral("DSC_4"))});
+            QCOMPARE(pane->goneCount(), 1);
+            QCOMPARE(statusOf(renamed), QStringLiteral("auto Petroica boodang"));
+            QCOMPARE(statusOf(byHand), QStringLiteral("confirmed Petroica rosea"));
+
+            const int posted = m_app->notices().postedCount();
+            emit pane->refreshRequested();
+            QTRY_VERIFY_WITH_TIMEOUT(m_app->notices().postedCount() > posted, 15000);
+            QCOMPARE(m_app->notices().last().text, QStringLiteral("Review is up to date: nothing has changed."));
+        }
+        // As the other tests expect.
+        m_app->settings().setWatchedRoots({});
+        QSqlQuery q(QSqlDatabase::database(conn, false));
+        for (const char *table : {"capture_match", "rendition", "capture", "folder", "taxon", "match_state"})
+            QVERIFY(q.exec(QStringLiteral("DELETE FROM %1").arg(QLatin1String(table))));
     }
 
     void greyedWithTheReason()

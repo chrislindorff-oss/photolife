@@ -213,7 +213,9 @@ qt_add_library(photolife_core STATIC
     ui/NewProjectDialog.h   ui/NewProjectDialog.cpp
     ui/ReferencePhotoDelegate.h ui/ReferencePhotoDelegate.cpp
     ui/ReferencePhotoDialog.h ui/ReferencePhotoDialog.cpp
+    ui/ReviewDecisionBar.h  ui/ReviewDecisionBar.cpp
     ui/ReviewPane.h         ui/ReviewPane.cpp
+    ui/ReviewRunStrip.h     ui/ReviewRunStrip.cpp
     ui/TodoFilterBar.h      ui/TodoFilterBar.cpp
     ui/StackSizing.h        ui/StackSizing.cpp
     ui/FeatureMode.h        ui/FeatureMode.cpp

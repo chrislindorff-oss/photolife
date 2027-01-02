@@ -1,10 +1,14 @@
 #include "model/ReviewQueueGroupModel.h"
 
+#include "inat/RunSuggester.h"
 #include "model/ReviewQueueModel.h"
+#include "util/TaxonNames.h"
 
 #include <QDate>
 #include <QFileInfo>
 #include <QLocale>
+
+#include <algorithm>
 
 namespace pl::model {
 namespace {
@@ -75,6 +79,9 @@ void ReviewQueueGroupModel::rebuild()
             if (name.isEmpty())   // no guess: by its own name, as before
                 name = label = src.data(Qt::DisplayRole).toString();
             tip = tr("The engine guessed %1 for these photos").arg(label);
+            if (const QString common = src.data(ReviewQueueModel::GuessCommonNameRole).toString();
+                !common.isEmpty())
+                label = names::plain(label, common);
             break;
         case GroupBy::FolderAndDate: {
             const QString folder = src.data(ReviewQueueModel::FolderPathRole).toString();
@@ -90,11 +97,71 @@ void ReviewQueueGroupModel::rebuild()
         const auto it = byName.constFind(name);
         if (it == byName.constEnd()) {
             byName.insert(name, int(m_groups.size()));
-            m_groups.append({name, label, tip, QList<int>{r}});
+            m_groups.append({name, label, tip, QList<int>{r}, {}});
         } else {
             m_groups[*it].sourceRows.append(r);
         }
     }
+    splitRuns();
+}
+
+void ReviewQueueGroupModel::splitRuns()
+{
+    using Photo = inat::RunSuggester::Photo;
+    for (Group &g : m_groups) {
+        g.runs.clear();
+        if (m_groupBy == GroupBy::DisplayName || g.sourceRows.size() == 1) {
+            for (int r : std::as_const(g.sourceRows))
+                g.runs << QList<int>{r};
+            continue;
+        }
+        QHash<QString, QList<Photo>> byFolder;
+        for (int r : std::as_const(g.sourceRows)) {
+            const QModelIndex src = m_source->index(r, 0);
+            Photo p;
+            p.captureId = r;   // the row: all that's needed back
+            p.taken = src.data(ReviewQueueModel::CapturedAtRole).toDateTime();
+            byFolder[src.data(ReviewQueueModel::FolderPathRole).toString()] << p;
+        }
+        for (const QList<Photo> &photos : std::as_const(byFolder)) {
+            for (const QList<Photo> &run : inat::RunSuggester::splitRuns(photos, inat::RunSuggester::kDefaultGapSeconds)) {
+                QList<int> rows;
+                for (const Photo &p : run)
+                    rows << int(p.captureId);
+                g.runs << rows;
+            }
+        }
+        // In the queue's own order, by each run's earliest row there.
+        std::sort(g.runs.begin(), g.runs.end(), [](const QList<int> &a, const QList<int> &b) {
+            return *std::min_element(a.cbegin(), a.cend()) < *std::min_element(b.cbegin(), b.cend());
+        });
+    }
+}
+
+const QList<int> *ReviewQueueGroupModel::runAt(const QModelIndex &index) const
+{
+    if (!index.isValid() || isGroup(index))
+        return nullptr;
+    const bool top = index.internalId() == kTop;
+    const int gi = top ? index.row() : int(index.internalId());
+    const int ri = top ? 0 : index.row();
+    if (gi < 0 || gi >= m_groups.size() || ri < 0 || ri >= m_groups[gi].runs.size())
+        return nullptr;
+    return &m_groups[gi].runs[ri];
+}
+
+QModelIndexList ReviewQueueGroupModel::photos(const QModelIndex &index) const
+{
+    QModelIndexList out;
+    if (isGroup(index)) {
+        for (const QList<int> &run : m_groups[index.row()].runs)
+            for (int r : run)
+                out << m_source->index(r, 0);
+    } else if (const QList<int> *run = runAt(index)) {
+        for (int r : *run)
+            out << m_source->index(r, 0);
+    }
+    return out;
 }
 
 QModelIndex ReviewQueueGroupModel::index(int row, int column, const QModelIndex &parent) const
@@ -110,7 +177,7 @@ QModelIndex ReviewQueueGroupModel::index(int row, int column, const QModelIndex 
     const int gi = parent.row();
     if (gi < 0 || gi >= m_groups.size() || m_groups[gi].sourceRows.size() <= 1)
         return {};
-    if (row >= m_groups[gi].sourceRows.size())
+    if (row >= m_groups[gi].runs.size())
         return {};
     return createIndex(row, column, quintptr(gi));
 }
@@ -134,8 +201,7 @@ int ReviewQueueGroupModel::rowCount(const QModelIndex &parent) const
     const int gi = parent.row();
     if (gi < 0 || gi >= m_groups.size())
         return 0;
-    const int n = m_groups[gi].sourceRows.size();
-    return n > 1 ? n : 0;
+    return m_groups[gi].sourceRows.size() > 1 ? int(m_groups[gi].runs.size()) : 0;
 }
 
 int ReviewQueueGroupModel::columnCount(const QModelIndex &) const
@@ -155,30 +221,40 @@ QVariant ReviewQueueGroupModel::data(const QModelIndex &index, int role) const
             return {};
         const Group &g = m_groups[gi];
         if (g.sourceRows.size() == 1)
-            return m_source->index(g.sourceRows.first(), 0).data(role);
+            return role == RunSizeRole ? QVariant(1) : m_source->index(g.sourceRows.first(), 0).data(role);
 
         // A group header is just the shared name and a count — deliberately no
         // thumbnail; expanding it reveals the photos.
         switch (role) {
+        case RunSizeRole:
+            return int(g.sourceRows.size());
         case Qt::DisplayRole:
             return QStringLiteral("%1  (%2)")
                 .arg(g.label.isEmpty() ? tr("Unnamed") : g.label)
                 .arg(g.sourceRows.size());
         case Qt::ToolTipRole:
-            return g.tip.isEmpty() ? tr("%n photo(s) to review under this name", nullptr, g.sourceRows.size())
+            return g.tip.isEmpty() ? tr("%1 to review under this name").arg(g.sourceRows.size())
                                    : g.tip;
         default:
             return {};
         }
     }
 
-    const int gi = int(id);
-    if (gi < 0 || gi >= m_groups.size())
+    const QList<int> *run = runAt(index);
+    if (!run)
         return {};
-    const Group &g = m_groups[gi];
-    if (index.row() < 0 || index.row() >= g.sourceRows.size())
-        return {};
-    return m_source->index(g.sourceRows[index.row()], 0).data(role);
+    const QModelIndex first = m_source->index(run->first(), 0);
+    if (role == RunSizeRole)
+        return int(run->size());
+    if (role == Qt::DisplayRole && run->size() > 1) {
+        // Named: the name they share. By the camera: the first and last.
+        if (const QString name = first.data(ReviewQueueModel::NameTextRole).toString(); !name.isEmpty())
+            return tr("%1\n%2 photos").arg(name).arg(run->size());
+        const QString from = first.data(ReviewQueueModel::BaseNameRole).toString();
+        const QString to = m_source->index(run->last(), 0).data(ReviewQueueModel::BaseNameRole).toString();
+        return tr("%1 to %2\n%3 photos").arg(from, to).arg(run->size());
+    }
+    return first.data(role);
 }
 
 Qt::ItemFlags ReviewQueueGroupModel::flags(const QModelIndex &index) const
@@ -217,7 +293,7 @@ QModelIndexList ReviewQueueGroupModel::groupMembers(const QModelIndex &index) co
     if (!isGroup(index))
         return index.isValid() ? QModelIndexList{index} : QModelIndexList{};
     QModelIndexList out;
-    const int n = int(m_groups[index.row()].sourceRows.size());
+    const int n = int(m_groups[index.row()].runs.size());
     for (int i = 0; i < n; ++i)
         out << createIndex(i, 0, quintptr(index.row()));
     return out;
@@ -227,7 +303,7 @@ int ReviewQueueGroupModel::captureCount() const
 {
     int n = 0;
     for (const Group &g : m_groups)
-        n += g.sourceRows.size();
+        n += g.runs.size();
     return n;
 }
 
@@ -237,10 +313,10 @@ QModelIndex ReviewQueueGroupModel::captureAt(int n) const
         return {};
     int seen = 0;
     for (int gi = 0; gi < m_groups.size(); ++gi) {
-        const int sz = m_groups[gi].sourceRows.size();
+        const int sz = int(m_groups[gi].runs.size());
         if (n < seen + sz) {
             const int local = n - seen;
-            return sz == 1 ? createIndex(gi, 0, kTop) : createIndex(local, 0, quintptr(gi));
+            return m_groups[gi].sourceRows.size() == 1 ? createIndex(gi, 0, kTop) : createIndex(local, 0, quintptr(gi));
         }
         seen += sz;
     }
@@ -257,7 +333,7 @@ int ReviewQueueGroupModel::captureNumberOf(const QModelIndex &index) const
         for (int gi = 0; gi < m_groups.size(); ++gi) {
             if (gi == index.row())
                 return m_groups[gi].sourceRows.size() == 1 ? seen : -1;
-            seen += m_groups[gi].sourceRows.size();
+            seen += m_groups[gi].runs.size();
         }
         return -1;
     }
@@ -265,7 +341,7 @@ int ReviewQueueGroupModel::captureNumberOf(const QModelIndex &index) const
     for (int gi = 0; gi < m_groups.size(); ++gi) {
         if (gi == target)
             return seen + index.row();
-        seen += m_groups[gi].sourceRows.size();
+        seen += m_groups[gi].runs.size();
     }
     return -1;
 }
@@ -289,19 +365,14 @@ void ReviewQueueGroupModel::onSourceDataChanged(const QModelIndex &topLeft,
     for (int gi = 0; gi < m_groups.size(); ++gi) {
         const Group &g = m_groups[gi];
         const bool grouped = g.sourceRows.size() > 1;
-        for (int ci = 0; ci < g.sourceRows.size(); ++ci) {
-            const int sr = g.sourceRows[ci];
-            if (sr < lo || sr > hi)
+        for (int ri = 0; ri < g.runs.size(); ++ri) {
+            // A row shows its first photo.
+            if (const int sr = g.runs[ri].first(); sr < lo || sr > hi)
                 continue;
-            if (grouped) {
-                // The header shows only a static name + count, so leaf updates
-                // (thumbnails arriving, etc.) never need to reach it.
-                const QModelIndex leaf = createIndex(ci, 0, quintptr(gi));
-                emit dataChanged(leaf, leaf, roles);
-            } else {
-                const QModelIndex lone = createIndex(gi, 0, kTop);
-                emit dataChanged(lone, lone, roles);
-            }
+            // The header shows only a static name + count, so leaf updates
+            // (thumbnails arriving, etc.) never need to reach it.
+            const QModelIndex leaf = grouped ? createIndex(ri, 0, quintptr(gi)) : createIndex(gi, 0, kTop);
+            emit dataChanged(leaf, leaf, roles);
         }
     }
 }

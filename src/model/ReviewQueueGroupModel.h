@@ -15,6 +15,11 @@ namespace pl::model {
 // existing ReviewQueueModel::Roles keep working; group rows carry a "Name (n)"
 // label and the first member's thumbnail.
 //
+// Photos of one folder taken within 30 seconds of each other, each to the
+// next, are one row (not by display name, nor without a time): it answers for
+// its first photo, with RunSizeRole, and photos() gives them all. "Leaf" below
+// is such a row, of one photo or several.
+//
 // The structure is rebuilt whenever the source's row set changes; per-row data
 // updates (thumbnails arriving, etc.) are forwarded in place without a reset.
 class ReviewQueueGroupModel : public QAbstractItemModel
@@ -27,6 +32,8 @@ public:
         Guess,           // same engine guess, for confirming many together
         FolderAndDate,   // same folder and day taken, for photos with no guess
     };
+
+    enum Roles { RunSizeRole = Qt::UserRole + 200 };   // photos in the row (a group: in all of it)
 
     explicit ReviewQueueGroupModel(QObject *parent = nullptr);
 
@@ -43,6 +50,10 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     Qt::ItemFlags flags(const QModelIndex &index) const override;
     QHash<int, QByteArray> roleNames() const override;
+
+    // The photos of a row, as rows of the source: a leaf's one or several, a
+    // group's every one.
+    QModelIndexList photos(const QModelIndex &index) const;
 
     // True for a top-level row that stands for >1 capture (has an expander).
     bool isGroup(const QModelIndex &index) const;
@@ -71,9 +82,12 @@ private:
         QString label;           // what the header shows
         QString tip;
         QList<int> sourceRows;   // >= 1; size 1 means a lone top-level row
+        QList<QList<int>> runs;  // the same, as the rows under it: each one photo or several
     };
+    const QList<int> *runAt(const QModelIndex &index) const;   // null: a group, or not a row
 
     void rebuild();
+    void splitRuns();
     void onSourceDataChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight,
                              const QList<int> &roles);
 

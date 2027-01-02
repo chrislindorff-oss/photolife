@@ -64,6 +64,26 @@ public:
     // only, by photo sync) count as present.
     QList<MissingCapture> capturesWithMissingFiles(const QSet<QString> &elsewhere = {}) const;
 
+    // The same check for a few photos, in two halves, so the slow one (asking
+    // the drive) can run on another thread: what the catalogue has for them...
+    struct CaptureFiles
+    {
+        qint64 captureId = 0;
+        QString folderPath;
+        QStringList paths;
+    };
+    QList<CaptureFiles> filesOf(const QList<qint64> &captureIds) const;
+    // ...and which of those aren't there. `unavailable`: gone only because
+    // their library folder (one of `roots`) or their drive isn't there now.
+    // Touches no database.
+    struct FileCheck
+    {
+        QSet<qint64> gone;          // every photo with no file, the unavailable among them
+        QSet<qint64> unavailable;
+    };
+    static FileCheck checkFiles(const QList<CaptureFiles> &captures, const QStringList &roots,
+                                const QSet<QString> &elsewhere = {});
+
     // Recomputes latitude/longitude for every capture with a RAW rendition,
     // using raw::extractGps() (LibRaw's own metadata parser) instead of
     // whatever was stored by the embedded-JPEG-EXIF path, which could

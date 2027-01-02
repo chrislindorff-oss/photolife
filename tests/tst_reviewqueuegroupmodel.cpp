@@ -39,6 +39,7 @@ private slots:
     void groupsByGuess();
     void groupsByFolderAndDay();
     void groupMembersListsEveryLeaf();
+    void photosTakenTogetherAreOneRow();
 };
 
 void TestReviewQueueGroupModel::groupsSameNamedRowsAndKeepsLoneRowsFlat()
@@ -223,6 +224,54 @@ void TestReviewQueueGroupModel::groupMembersListsEveryLeaf()
     const QModelIndexList lone = g.groupMembers(g.index(1, 0));
     QCOMPARE(lone.size(), 1);
     QCOMPARE(lone.first().data(ReviewQueueModel::CaptureIdRole).toInt(), 3);
+}
+
+void TestReviewQueueGroupModel::photosTakenTogetherAreOneRow()
+{
+    ReviewQueueGroupModel g;
+    g.setGroupBy(ReviewQueueGroupModel::GroupBy::Guess);
+    auto *src = new QStandardItemModel(&g);
+    const QDateTime t(QDate(2025, 10, 1), QTime(10, 0));
+    const auto add = [&](int id, const QString &guess, const QString &folder, const QDateTime &at) {
+        auto *item = new QStandardItem(QStringLiteral("DSC_%1").arg(id));
+        item->setData(id, ReviewQueueModel::CaptureIdRole);
+        item->setData(item->text(), ReviewQueueModel::BaseNameRole);
+        item->setData(guess, ReviewQueueModel::GuessNameRole);
+        item->setData(folder, ReviewQueueModel::FolderPathRole);
+        item->setData(at, ReviewQueueModel::CapturedAtRole);
+        src->appendRow(item);
+    };
+    const QString robin = QStringLiteral("Petroica"), wren = QStringLiteral("Malurus");
+    add(1, robin, QStringLiteral("/a"), t);
+    add(2, robin, QStringLiteral("/a"), t.addSecs(30));
+    add(3, robin, QStringLiteral("/a"), t.addSecs(61));    // too long after
+    add(4, robin, QStringLiteral("/b"), t.addSecs(62));    // another folder
+    add(5, robin, QStringLiteral("/b"), QDateTime());      // no time
+    add(6, robin, QStringLiteral("/b"), QDateTime());
+    add(7, wren, QStringLiteral("/a"), t.addSecs(5));      // another guess
+    g.setSourceModel(src);
+
+    const QModelIndex group = g.index(0, 0);
+    QCOMPARE(g.rowCount(), 2);
+    QCOMPARE(g.rowCount(group), 5);
+    QCOMPARE(g.data(group, ReviewQueueGroupModel::RunSizeRole).toInt(), 6);
+    QCOMPARE(g.captureCount(), 6);
+    const QModelIndex run = g.index(0, 0, group);
+    QCOMPARE(g.data(run, ReviewQueueGroupModel::RunSizeRole).toInt(), 2);
+    QCOMPARE(run.data().toString(), QStringLiteral("DSC_1 to DSC_2\n2 photos"));
+    QList<int> ids;
+    for (const QModelIndex &p : g.photos(run))
+        ids << p.data(ReviewQueueModel::CaptureIdRole).toInt();
+    QCOMPARE(ids, (QList<int>{1, 2}));
+    QCOMPARE(g.photos(group).size(), 6);
+    QCOMPARE(g.photos(g.index(1, 0)).size(), 1);
+    for (int i = 0; i < g.captureCount(); ++i)
+        QCOMPARE(g.captureNumberOf(g.captureAt(i)), i);
+
+    // One decided: what's left are rows of their own.
+    src->removeRow(1);
+    QCOMPARE(g.rowCount(g.index(0, 0)), 5);
+    QCOMPARE(g.data(g.index(0, 0, g.index(0, 0)), ReviewQueueGroupModel::RunSizeRole).toInt(), 1);
 }
 
 QTEST_MAIN(TestReviewQueueGroupModel)

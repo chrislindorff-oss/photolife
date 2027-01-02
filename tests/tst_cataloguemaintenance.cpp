@@ -24,6 +24,7 @@ private slots:
     void forgetCapturesCascadesRenditionsAndMatches();
     void forgetCapturesIgnoresUnknownIds();
     void capturesWithMissingFilesFindsGhostsOnly();
+    void checkFilesTellsMovedFromUnavailable();
     void backfillIgnoresNonExistentRawFiles();
     void backfillSkipsCapturesWithoutRawRendition();
     void captureCountUnderFolderCountsWholeSubtree();
@@ -291,6 +292,30 @@ void TestCatalogueMaintenance::purgeFolderOnUncatalogedPathIsANoOp()
     QVERIFY(maint.error().isEmpty());
     QCOMPARE(count(QStringLiteral("folder")), 1);
     QCOMPARE(count(QStringLiteral("capture")), 1);
+}
+
+void TestCatalogueMaintenance::checkFilesTellsMovedFromUnavailable()
+{
+    using M = CatalogueMaintenance;
+    QTemporaryDir dir;
+    const QString here = dir.filePath(QStringLiteral("here")), away = dir.filePath(QStringLiteral("away")),
+                  empty = dir.filePath(QStringLiteral("empty"));
+    QVERIFY(QDir().mkpath(here) && QDir().mkpath(empty));
+    const QString jpg = here + QStringLiteral("/a.jpg");
+    QFile f(jpg);
+    QVERIFY(f.open(QIODevice::WriteOnly) && f.write("x") == 1);
+    f.close();
+    const QList<M::CaptureFiles> files{
+        {1, here, {here + QStringLiteral("/a.nef"), jpg}},                    // one of its files is there
+        {2, here + QStringLiteral("/gone"), {here + QStringLiteral("/gone/b.jpg")}},
+        {3, away + QStringLiteral("/x"), {away + QStringLiteral("/x/c.jpg")}},     // its library folder isn't there
+        {4, empty, {empty + QStringLiteral("/d.jpg")}},                       // where an unplugged drive was
+        {5, QStringLiteral("/mnt/no-such-drive/p"), {QStringLiteral("/mnt/no-such-drive/p/e.jpg")}},
+        {6, here, {here + QStringLiteral("/online.jpg")}},                    // kept online only
+    };
+    const M::FileCheck check = M::checkFiles(files, {here, away, empty}, {here + QStringLiteral("/online.jpg")});
+    QCOMPARE(check.gone, (QSet<qint64>{2, 3, 4, 5}));
+    QCOMPARE(check.unavailable, (QSet<qint64>{3, 4, 5}));
 }
 
 QTEST_GUILESS_MAIN(TestCatalogueMaintenance)

@@ -751,44 +751,44 @@ with iNat Observation to Fetch Data</b>, or <b>Set Location on Map&hellip;</b> t
 selected photos a location or move theirs, as in Organise (see <a href="#writes">below</a>).</p>
 
 <h2 id="review">5. Review the uncertain matches</h2>
-<p>Switch to the <b>Review Unmatched</b> view. It has three columns:</p>
+<p>Switch to the <b>Review Unmatched</b> view:</p>
 <ul>
-  <li><b>The queue</b>, on the left: everything PhotoLife was unsure about. A line
-      above it shows how far you are (&ldquo;42 decided this session &middot; 118
-      left&rdquo;); Undo takes decisions back off it.</li>
-  <li><b>Your photo</b> over <b>the iNaturalist reference</b> photo of the highlighted
-      candidate, in the middle. Double-click your photo for full size, or the reference
-      for the taxon's page on iNaturalist.</li>
-  <li><b>The photo panel</b>, on the right, as in Organise: the photo's name, when and
-      where it was taken and its folder; then <b>Choose the taxon</b> (the engine's
-      guess, the ranked candidates, a taxon search, <b>Use Selected Taxon on Tree</b>,
-      <b>Identify</b>); <b>Decide</b> (Confirm, Reject, Genus only, Not a taxon, Skip,
-      Undo); and <b>This folder</b> (how many more are pending in it, <b>Apply to
-      Folder</b>, <b>Ignore Folder&hellip;</b>, <b>Open in Organise</b>, <b>Suggest
-      Names</b>). On a short screen the panel scrolls.</li>
+  <li><b>The list</b>, on the left: everything PhotoLife was unsure about, with a line
+      above it showing how far you are (&ldquo;42 decided this session &middot; 118 photos
+      left to review&rdquo;). Photos taken within 30 seconds of each other, in the same
+      folder and with the same guess, are one row.</li>
+  <li><b>Your photo</b> beside <b>the iNaturalist reference</b> photo of the chosen
+      name. Double-click your photo for full size, or the reference for the taxon's page on
+      iNaturalist. With no name chosen, your photo has all the room.</li>
+  <li><b>The strip</b> under them, when a decision covers several photos: click one to see
+      it large, and untick any that don't belong (<b>X</b> does it from the
+      keyboard). They stay in the list.</li>
+  <li><b>The question and the decisions</b>, at the bottom: <i>Is this Petroica
+      boodang?</i>, the other names it could be, a search, and a button for each
+      decision with its key.</li>
 </ul>
-<p><b>Single keys</b> decide while the queue has the keyboard (click a photo in it):
-<b>C</b> confirm, <b>R</b> reject, <b>G</b> genus only, <b>N</b> not a taxon,
-<b>S</b> skip, <b>U</b> undo, <b>I</b> identify, <b>V</b> or <b>Space</b> full size
-&mdash; the buttons' underlined letters, shown as key chips under them. <b>/</b> goes
-to the taxon search, and <b>Esc</b> comes back to the queue. The Ctrl shortcuts work
-anywhere in the view. <b>?</b> lists them all.</p>
-<p>When there's nothing to show, a card says why: nothing at all to review (with
-<b>Rescan Library</b>, <b>Match Library</b> and <b>Organise New Photos</b> to bring
-more in), nothing that matches the filter (<b>Clear Filter</b>), or nothing in this
-list but some in the other (a button to show it).</p>
-<p>The queue is in two lists:</p>
+<h3 id="review-refresh">Keeping the list up to date</h3>
+<p>Photos you've since renamed with their species, or moved away, leave the list. PhotoLife
+looks when you open Review, when you come back to PhotoLife, and after each scan of your
+library, and you keep your place. <b>Refresh</b> (<b>F5</b>) does it at once: it looks
+through your library folders, matches the photos in Review again by the names they have now,
+and says what changed.</p>
+<p>When a photo's file isn't where it was, a note above the list says how many there are.
+<b>Look for Them&hellip;</b> finds photos you've moved or renamed (see <a
+href="#missing">Missing photos</a>), and <b>Remove&hellip;</b> takes them out of PhotoLife,
+after asking. If their drive or library folder just isn't connected, the note says that
+instead, and they come back when it is. Nothing is removed by itself.</p>
+<h3 id="review-deciding">Deciding</h3>
+<p>The list is in two parts:</p>
 <ul>
-  <li><b>To Confirm</b> &mdash; photos the engine has a guess for, waiting for a yes or
-      no. They're grouped by the guess, so thirty photos guessed as the same species sit
-      together: click the group's heading to select them all, then <b>Confirm</b> once
-      (or right-click the heading &rarr; <b>Confirm All as&hellip;</b>).</li>
-  <li><b>Needs Identifying</b> &mdash; photos with no guess at all, usually named only by
-      the camera (DSC_0001) in an unsorted folder. They're grouped by folder and the day
-      they were taken. Name them here with <b>Identify (iNaturalist)</b> or a taxon search,
-      or press <b>Open in Organise</b> (<b>Open Folder in Organise</b> on the right-click menu) to name them
-      there a run of shots at a time; organising them into species folders inside the
-      library matches them.</li>
+  <li><b>To Confirm</b> &mdash; photos PhotoLife has a guess for, grouped by the guess.
+      Click a group's heading to choose all its photos, then <b>Confirm</b> once (or
+      right-click the heading &rarr; <b>Confirm All as&hellip;</b>).</li>
+  <li><b>Needs Identifying</b> &mdash; photos with no guess, usually named only by the
+      camera (DSC_0001), grouped by folder and day. Search for the name, pick one you
+      <b>used lately</b> (keys <b>1</b> to <b>6</b>), or ask iNaturalist with
+      <b>Identify</b> or <b>Suggest Names</b>. <b>Folder</b> &rarr; <b>Open in Organise</b>
+      names a whole folder there, a run of shots at a time.</li>
 </ul>
 <p><b>Suggest Names</b> (in Needs Identifying; select photos, or right-click a group's
 heading) asks iNaturalist's computer vision about them for you: the photos are split
@@ -801,44 +801,31 @@ Token&hellip;</b> fetches one). A suggestion is kept in the catalogue, so a phot
 never asked about twice, and Match Library leaves it alone unless the photo's name now
 gives a confident match. Confirming a suggestion doesn't teach PhotoLife the photo's
 file or folder name as another name for the species.</p>
-<p>Ctrl- or Shift-click to select several photos: <b>Confirm</b>, <b>Reject</b>,
-<b>Genus only</b>, <b>Not a taxon</b> and <b>Use Selected Taxon on Tree</b> then act on
-all of them, and the buttons show how many (<b>Confirm 6</b>). Confirming several is done
-straight away: the message under the toolbar says how many were confirmed (and how many had
-another guess), with <b>Undo</b> to put them all back. <b>Collapse all</b>/<b>Expand
-all</b> and the <b>Filter photos</b> box (by name, folder or guess) help you work one
-genus at a time. For the selected photo you see it side-by-side with an iNaturalist
-reference photo of the highlighted candidate, the engine&rsquo;s guess, a ranked list
-of alternatives, and a taxon search box. <b>Identify (iNaturalist)</b> (Ctrl+Shift+I)
-asks iNaturalist's computer vision about the photo; a suggestion you click goes to the
-top of the list, ready to confirm (see <a href="#identify">Identify with
-iNaturalist</a>). Then:</p>
+<p>A decision covers every photo ticked in the strip, and its button says how many
+(<b>Confirm 6</b>). Ctrl- or Shift-click rows to choose several. Confirming is done straight
+away: the message under the toolbar says how many were confirmed, with <b>Undo</b> to put
+them all back. The <b>Filter photos</b> box narrows the list by name, folder or guess.</p>
 <ul>
-  <li><b>Confirm</b> &mdash; accept the highlighted taxon. PhotoLife learns the
-      name, so the same oddity is never queued again.</li>
-  <li><b>Reject</b> &mdash; there is no good match; drop it from the queue.</li>
-  <li><b>Genus only</b> &mdash; tie it to the genus (for <tt>sp.</tt> photos).</li>
-  <li><b>Not a taxon</b> &mdash; this folder is a place or a staging folder, not a
-      species.</li>
-  <li><b>Skip</b> &mdash; come back to it later.</li>
-  <li><b>Undo</b> &mdash; reverses your last Confirm/Reject/Genus only/Not a
-      taxon/&ldquo;Use Selected Taxon on Tree&rdquo; decision, putting those photos
-      straight back in the queue as they were (all of them, when it covered several):
-      the engine's guess and how sure it was come back, a name Confirm learned is
-      forgotten again, and a folder Not a taxon marked as a place is a species folder
-      again. Press it again for the decision before, up to the last 50 this session;
-      the button shows how many (<b>Undo (3)</b>). Apply to Folder and Ignore Folder
-      can't be undone.</li>
-  <li><b>Use Selected Taxon on Tree</b> &mdash; confirms the photo as whatever taxon
-      is currently selected in the Reference Trees panel on the left, so you can
-      browse the tree with one hand and confirm matches with the other.</li>
-  <li><b>Apply to Folder</b> &mdash; gives the chosen taxon to every remaining
-      pending photo in the same folder. Tick <b>Include subfolders</b> first to
-      extend that to the whole subtree. Always asks you to confirm how many photos
-      will change before doing it.</li>
-  <li><b>Ignore Folder&hellip;</b> &mdash; marks a folder (and its subfolders) as not
-      containing taxa at all &mdash; a place name or a staging/miscellany folder
-      &mdash; and drops every pending photo in it from the queue in one go.</li>
+  <li><b>Confirm</b> (<b>C</b>) &mdash; gives the photos the chosen name. PhotoLife learns
+      it, so the same oddity is never queued again.</li>
+  <li><b>Skip</b> (<b>S</b>) &mdash; leaves them here for later.</li>
+  <li><b>No Match</b> (<b>R</b>) &mdash; none of the names is right: they leave Review
+      without one. They stay in your library. (It isn't the same as <a
+      href="#rejecting">rejecting a photo</a> in the library.)</li>
+  <li><b>More</b> &rarr; <b>Genus Only</b> (<b>G</b>) &mdash; names them only as far as the
+      genus their folder is named after, for when the species can't be told.</li>
+  <li><b>More</b> &rarr; <b>This Folder Is a Place, Not a Species</b> (<b>N</b>) &mdash; its
+      name is a place or a general folder, so PhotoLife stops reading it as a species.</li>
+  <li><b>More</b> &rarr; <b>Use the Tree's Selected Name</b> (<b>Ctrl+T</b>) &mdash; confirms
+      them as the taxon selected in the Reference Trees panel.</li>
+  <li><b>Undo</b> (<b>U</b>) &mdash; puts the last decision's photos back as they were, and
+      then the one before, up to the last 50 this session. A name Confirm learned is
+      forgotten again.</li>
+  <li><b>Folder</b> &rarr; <b>Apply This Name to the Folder&hellip;</b> &mdash; gives the
+      chosen name to every photo in Review from this folder. Tick <b>Include Subfolders</b>
+      first to take those in too. It asks first, and can't be undone.</li>
+  <li><b>Folder</b> &rarr; <b>Ignore Folder&hellip;</b> &mdash; takes every photo in this
+      folder and its subfolders out of Review. It asks first, and can't be undone.</li>
   <li><b>Attempt to Match with iNat Observation to Fetch Data&hellip;</b> (right-click a
       photo in the list, or <i>Your photo</i>; Ctrl- or Shift-click first to pick several
       photos, of one observation or many) &mdash; when a name won't match, perhaps
@@ -849,9 +836,12 @@ iNaturalist</a>). Then:</p>
       that name for it. Everything else in it works as in the library
       (below).</li>
 </ul>
-<p>Most of these have keyboard shortcuts &mdash; see <a href="#shortcuts">Keyboard
-shortcuts</a> &mdash; so you can work through a long queue without reaching for the
-mouse.</p>
+<p>The keys work while the list has the keyboard (click a photo in it). <b>[</b> and
+<b>]</b> go to the previous and next group, <b>V</b> or <b>Space</b> shows the photo full
+size, <b>I</b> asks iNaturalist, <b>/</b> goes to the search and <b>Esc</b> comes back. The
+Ctrl shortcuts work anywhere in the view. <b>?</b> lists them all.</p>
+<p>When there's nothing to show, a card says why, with what to do next: rescan or match the
+library, organise new photos, clear the filter, or go to the other list.</p>
 
 <h2 id="browse">Browsing &amp; coverage</h2>
 <h3 id="grids">The photo grids</h3>
@@ -1668,7 +1658,7 @@ gives the group they share, such as <i>Probably within Petroica (genus)</i>.</p>
       sent, from the full-size photo, which often helps a lot. In Organise a suggestion
       picked names the photo; in the library and Review Unmatched it becomes the photo's
       match.</li>
-  <li><b>Review Unmatched</b>: <b>Identify (iNaturalist)</b> puts a picked suggestion at
+  <li><b>Review Unmatched</b>: <b>Identify</b> puts a picked suggestion at
       the top of the candidates, ready to confirm.</li>
 </ul>
 <p>It needs your iNaturalist token, which lasts a day: when there isn't one (or it has
@@ -2149,21 +2139,25 @@ viewer's. It doesn't take the keyboard, so it can stay open beside your work, an
 follows you from view to view. The main ones:</p>
 <table border="1" cellpadding="4" cellspacing="0">
   <tr><td><b>Ctrl+O</b></td><td>Add Folder to Library</td></tr>
-  <tr><td><b>F5</b></td><td>Rescan Library</td></tr>
+  <tr><td><b>F5</b></td><td>Rescan Library (in Review Unmatched: Refresh)</td></tr>
   <tr><td><b>F1</b></td><td>This help</td></tr>
   <tr><td><b>Ctrl+Q</b></td><td>Quit</td></tr>
   <tr><td><b>Ctrl+,</b></td><td>Settings</td></tr>
   <tr><td><b>?</b></td><td>Keyboard Shortcuts</td></tr>
-  <tr><td colspan="2"><i>In Review Unmatched (single keys while the queue has the keyboard):</i></td></tr>
+  <tr><td colspan="2"><i>In Review Unmatched (single keys while the list has the keyboard):</i></td></tr>
   <tr><td><b>C</b> or <b>Ctrl+Enter</b></td><td>Confirm</td></tr>
-  <tr><td><b>R</b> or <b>Ctrl+Backspace</b></td><td>Reject</td></tr>
+  <tr><td><b>R</b> or <b>Ctrl+Backspace</b></td><td>No Match</td></tr>
   <tr><td><b>G</b> or <b>Ctrl+G</b></td><td>Genus only</td></tr>
-  <tr><td><b>N</b> or <b>Ctrl+Shift+N</b></td><td>Not a taxon</td></tr>
+  <tr><td><b>N</b> or <b>Ctrl+Shift+N</b></td><td>This Folder Is a Place</td></tr>
   <tr><td><b>S</b> or <b>Ctrl+Right</b></td><td>Skip</td></tr>
   <tr><td><b>V</b> or <b>Space</b></td><td>Full size</td></tr>
-  <tr><td><b>/</b>, then <b>Esc</b></td><td>To the taxon search, and back to the queue</td></tr>
+  <tr><td><b>/</b>, then <b>Esc</b></td><td>To the taxon search, and back to the list</td></tr>
+  <tr><td><b>X</b></td><td>Tick or untick the photo on show</td></tr>
+  <tr><td><b>1</b> to <b>6</b></td><td>Choose a name used lately (Needs Identifying)</td></tr>
+  <tr><td><b>[</b> or <b>]</b></td><td>The previous or next group</td></tr>
+  <tr><td><b>F5</b></td><td>Refresh</td></tr>
   <tr><td><b>Ctrl+Shift+F</b></td><td>Apply to Folder</td></tr>
-  <tr><td><b>Ctrl+T</b></td><td>Use Selected Taxon on Tree</td></tr>
+  <tr><td><b>Ctrl+T</b></td><td>Use the Tree's Selected Name</td></tr>
   <tr><td><b>U</b> or <b>Ctrl+Z</b></td><td>Undo the last decision (again for the one before, up to 50)</td></tr>
   <tr><td><b>I</b> or <b>Ctrl+Shift+I</b></td><td>Identify with iNaturalist</td></tr>
   <tr><td colspan="2"><i>In the photo grids (single keys while the photos have the keyboard):</i></td></tr>

@@ -557,6 +557,10 @@ private:
     // Rescans the library, then calls `startMatching` -- unless the scan was
     // stopped or failed. See the .cpp for why matching always scans first.
     void scanThenMatch(std::function<void()> startMatching);
+    // Review's Refresh: rescan, match its photos again by their names now,
+    // check their files, and say what changed.
+    void refreshReview();
+    QList<qint64> renamedSinceMatched() const;
     // The progress window for Match Library / Match Library Against a group:
     // the pre-match scan, then matching. Cancel stops whichever is running.
     void beginMatchProgress(const QString &title);

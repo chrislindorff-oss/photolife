@@ -10,15 +10,18 @@
 #include "model/ReviewQueueModel.h"
 #include "net/INatClient.h"
 #include "net/PhotoCache.h"
+#include "scan/CatalogueMaintenance.h"
 #include "taxonomy/TaxonomyStore.h"
 #include "taxonomy/TaxonomyTypes.h"
 #include "thumb/ThumbnailCache.h"
 #include "ui/IdentifyPanel.h"
 #include "ui/ImageViewer.h"
 #include "ui/KeysDialog.h"
-#include "ui/PhotoPanel.h"
+#include "ui/CaptureDelegate.h"
+#include "ui/ReviewRunStrip.h"
 #include "ui/Theme.h"
 #include "ui/ThemeManager.h"
+#include "util/TaxonNames.h"
 
 #include <QDateTime>
 #include <QAction>
@@ -29,7 +32,6 @@
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QButtonGroup>
-#include <QCheckBox>
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFont>
@@ -43,12 +45,10 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QProgressBar>
 #include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
-#include <QScrollArea>
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
@@ -60,25 +60,40 @@
 #include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QFutureWatcher>
+#include <QGuiApplication>
+#include <QtConcurrent>
 
 namespace pl {
 namespace {
 using model::ReviewQueueFilterProxy;
 using model::ReviewQueueGroupModel;
 using model::ReviewQueueModel;
-constexpr int kQueueThumb = 128;   // longest edge of each queue-list thumbnail
+constexpr int kQueueThumb = 96;   // longest edge of each queue-list thumbnail
 constexpr int kMinPhoto = 150;     // each comparison photo's minimum box
-constexpr int kPanelChars = 44;    // the photo panel's width, in characters: candidate names fit
+constexpr int kSideBySide = 760;    // narrower than this, the two photos are stacked
 
-// The candidate list asks for little height: the panel scrolls when the
-// window is short (to its preferred height), so the decisions stay near; it
-// takes the spare height when there is some.
-class CandidateList : public QListWidget
+using Choice = ReviewDecisionBar::Choice;
+
+Choice toChoice(const pl::match::TaxonCandidate &c)
 {
-public:
-    using QListWidget::QListWidget;
-    QSize sizeHint() const override { return {QListWidget::sizeHint().width(), 96}; }
-};
+    return {c.inatId, c.name, c.commonName, c.rank, c.matchedVia, c.score};
+}
+
+// Both names, the first bold, in the order chosen in View > Display….
+QString richName(const Choice &c)
+{
+    const names::Ordered o = names::ordered(c.name, c.commonName);
+    return o.second.isEmpty()
+               ? QStringLiteral("<b>%1</b>").arg(o.first.toHtmlEscaped())
+               : QStringLiteral("<b>%1</b> (%2)").arg(o.first.toHtmlEscaped(), o.second.toHtmlEscaped());
+}
+
+// "1 photo", "12 photos".
+QString photosText(int n)
+{
+    return n == 1 ? ReviewPane::tr("1 photo") : ReviewPane::tr("%1 photos").arg(n);
+}
 
 void boldize(QLabel *label)
 {
@@ -172,8 +187,12 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     m_queueView->installEventFilter(this);   // single keys decide (queueKey)
     connect(m_queueView->selectionModel(), &QItemSelectionModel::currentChanged, this,
             [this] { showCurrent(); });
-    connect(m_queueView->selectionModel(), &QItemSelectionModel::selectionChanged, this,
-            [this] { updateDecisionButtons(); });
+    connect(m_queueView->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        if (m_keepingPlace)
+            return;
+        syncStrip();
+        updateDecisionButtons();
+    });
     // A group's heading selects its photos, so one decision covers them all.
     connect(m_queueView, &QAbstractItemView::clicked, this, [this](const QModelIndex &idx) {
         if (m_queueGroup->isGroup(idx))
@@ -206,6 +225,7 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
         // Right-click doesn't extend a selection: on a photo outside it, act on that alone.
         if (!m_queueView->selectionModel()->isSelected(idx))
             m_queueView->setCurrentIndex(idx);
+        m_shownId = 0;
         photoMenu(idx, m_queueView->viewport()->mapToGlobal(pos));
     });
 
@@ -245,58 +265,60 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     m_refDebounce->setInterval(300);
     connect(m_refDebounce, &QTimer::timeout, this, &ReviewPane::updateReferencePhoto);
     connect(&m_photos, &pl::net::PhotoCache::ready, this, &ReviewPane::onRefPhotoReady);
+    // Your photo's large preview, when it had to be made first.
+    connect(&m_thumbs, &thumb::ThumbnailCache::ready, this, [this](const QString &key, int px) {
+        const QString path = currentPhoto().data(ReviewQueueModel::PreviewPathRole).toString();
+        if (px != thumb::ThumbnailCache::kPreviewPx || !m_capturePixmapSrc.isNull() || path.isEmpty()
+            || key != thumb::ThumbnailCache::keyFor({}, path))
+            return;
+        m_capturePixmapSrc = m_thumbs.thumbnail({}, path, px);
+        m_thumb->setText(m_capturePixmapSrc.isNull() ? tr("(this photo can't be shown)") : QString());
+        rescalePhotos();
+    });
 
-    m_guess = new QLabel(this);
-    m_guess->setTextFormat(Qt::RichText);
-    m_guess->setWordWrap(true);
+    m_strip = new ReviewRunStrip(m_thumbs, this);
+    connect(m_strip, &ReviewRunStrip::chosenChanged, this, &ReviewPane::updateDecisionButtons);
+    connect(m_strip, &ReviewRunStrip::photoPicked, this, [this](qint64 id) {
+        m_shownId = id;
+        const QModelIndex leaf = leafOf(id);
+        const QModelIndex cur = m_queueView->currentIndex();
+        if (leaf.isValid() && leaf != cur && !m_queueGroup->isGroup(cur)) {
+            // Of another selected row: go there, the selection as it is.
+            m_queueView->selectionModel()->setCurrentIndex(leaf, QItemSelectionModel::NoUpdate);
+            return;
+        }
+        const Choice chosen = m_bar->chosen();   // a look at it changes nothing decided so far
+        showCurrent();
+        if (chosen.inatId > 0)
+            m_bar->choose(chosen);
+    });
 
-    m_candidates = new CandidateList(this);
-    m_candidates->setAlternatingRowColors(true);
-    m_candidates->setUniformItemSizes(true);
-    m_candidates->setTextElideMode(Qt::ElideRight);   // the panel is narrow: the tooltip has it all
-    m_candidates->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_candidates->setMinimumHeight(72);
-    connect(m_candidates, &QListWidget::itemDoubleClicked, this, [this] { confirm(); });
-    connect(m_candidates, &QListWidget::currentItemChanged, this,
-            [this](QListWidgetItem *, QListWidgetItem *) { m_refDebounce->start(); });
-
-    m_search = new QLineEdit(this);
-    m_search->setPlaceholderText(tr("Search for a taxon…"));
-    connect(m_search, &QLineEdit::textEdited, this, &ReviewPane::runSearch);
-    m_search->setToolTip(tr("Search for a taxon by name (/ from the queue; Esc goes back to it)"));
-    m_search->installEventFilter(this);   // Esc: back to the queue
-
-    m_useTreeTaxon = new QPushButton(this);
-    m_useTreeTaxon->setToolTip(tr("Confirm this photo as the taxon currently "
-                                  "selected in the Reference Trees panel. (Ctrl+T; F9 shows "
-                                  "the panel)"));
-    connect(m_useTreeTaxon, &QPushButton::clicked, this, &ReviewPane::useTreeTaxon);
-
-    m_confirmButton = new QPushButton(tr("&Confirm"), this);
-    m_rejectButton = new QPushButton(tr("&Reject"), this);
-    auto *rejectBtn = m_rejectButton;
-    auto *genusBtn = new QPushButton(tr("&Genus only"), this);
-    auto *notTaxonBtn = new QPushButton(tr("&Not a taxon"), this);
-    auto *skipBtn = new QPushButton(tr("&Skip"), this);
-    m_undoButton = new QPushButton(tr("&Undo"), this);
-    m_confirmButton->setDefault(true);
-    m_confirmButton->setToolTip(tr("Confirm (Ctrl+Enter). With several photos selected, all of "
-                                   "them are confirmed as the taxon chosen below."));
-    rejectBtn->setToolTip(tr("Reject (Ctrl+Backspace) — every selected photo"));
-    genusBtn->setToolTip(tr("Genus only (Ctrl+G) — every selected photo"));
-    notTaxonBtn->setToolTip(tr("Not a taxon (Ctrl+Shift+N) — every selected photo"));
-    skipBtn->setToolTip(tr("Skip (Ctrl+Right)"));
+    m_bar = new ReviewDecisionBar(this);
+    connect(m_bar, &ReviewDecisionBar::chosenChanged, this, &ReviewPane::chosenChanged);
+    connect(m_bar, &ReviewDecisionBar::searchLeft, this, [this] { m_queueView->setFocus(Qt::ShortcutFocusReason); });
+    connect(m_bar->search, &QLineEdit::textEdited, this, &ReviewPane::runSearch);
+    connect(m_bar->confirm, &QPushButton::clicked, this, &ReviewPane::confirm);
+    connect(m_bar->skip, &QPushButton::clicked, this, &ReviewPane::skip);
+    connect(m_bar->noMatch, &QPushButton::clicked, this, &ReviewPane::reject);
+    connect(m_bar->undo, &QPushButton::clicked, this, &ReviewPane::undo);
+    connect(m_bar->identify, &QPushButton::clicked, this, &ReviewPane::identifyCurrent);
+    connect(m_bar->genusAction, &QAction::triggered, this, &ReviewPane::genusOnly);
+    connect(m_bar->placeAction, &QAction::triggered, this, &ReviewPane::notATaxon);
+    connect(m_bar->treeAction, &QAction::triggered, this, &ReviewPane::useTreeTaxon);
+    connect(m_bar->identifyAction, &QAction::triggered, this, &ReviewPane::identifyCurrent);
+    connect(m_bar->viewAction, &QAction::triggered, this, [this] { openViewerAt(m_queueView->currentIndex()); });
+    connect(m_bar->applyAction, &QAction::triggered, this, &ReviewPane::applyToFolder);
+    connect(m_bar->subfoldersAction, &QAction::toggled, this, &ReviewPane::updateDecisionButtons);
+    connect(m_bar->ignoreAction, &QAction::triggered, this, &ReviewPane::ignoreFolder);
+    connect(m_bar->organiseAction, &QAction::triggered, this, &ReviewPane::organiseCurrentFolder);
+    const auto suggest = [this] {
+        const QList<qint64> ids = selectedCaptureIds();
+        if (!ids.isEmpty() && editAllowed())
+            emit suggestNamesRequested(ids);
+    };
+    connect(m_bar->suggest, &QPushButton::clicked, this, suggest);
+    connect(m_bar->suggestAction, &QAction::triggered, this, suggest);
     updateUndoButton();
-    connect(m_confirmButton, &QPushButton::clicked, this, &ReviewPane::confirm);
-    connect(rejectBtn, &QPushButton::clicked, this, &ReviewPane::reject);
-    connect(genusBtn, &QPushButton::clicked, this, &ReviewPane::genusOnly);
-    connect(notTaxonBtn, &QPushButton::clicked, this, &ReviewPane::notATaxon);
-    connect(skipBtn, &QPushButton::clicked, this, &ReviewPane::skip);
-    connect(m_undoButton, &QPushButton::clicked, this, &ReviewPane::undo);
-
-    // Clicked, they leave the keyboard with the queue (Tab still reaches them).
-    for (QPushButton *b : {m_confirmButton, rejectBtn, genusBtn, notTaxonBtn, skipBtn, m_undoButton})
-        b->setFocusPolicy(Qt::TabFocus);
 
     auto shortcut = [this](QKeySequence seq, void (ReviewPane::*slot)()) {
         auto *sc = new QShortcut(seq, this);
@@ -314,109 +336,34 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     shortcut(QKeySequence(Qt::CTRL | Qt::Key_Z), &ReviewPane::undo);
     shortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), &ReviewPane::identifyCurrent);
 
-    m_bulkLabel = new QLabel(this);
-    m_bulkLabel->setEnabled(false);   // greyed secondary text, house style
-    m_recursiveCheck = new QCheckBox(tr("Include subfolders"), this);
-    connect(m_recursiveCheck, &QCheckBox::toggled, this, [this] { showCurrent(); });
-    m_bulkButton = new QPushButton(tr("Apply to Folder"), this);
-    m_bulkButton->setToolTip(tr("Give the chosen taxon to every photo pending in this folder (Ctrl+Shift+F)"));
-    connect(m_bulkButton, &QPushButton::clicked, this, &ReviewPane::applyToFolder);
-    m_ignoreFolderButton = new QPushButton(tr("Ignore Folder…"), this);
-    connect(m_ignoreFolderButton, &QPushButton::clicked, this, &ReviewPane::ignoreFolder);
-    m_organiseButton = new QPushButton(tr("Open in Organise"), this);
-    m_organiseButton->setToolTip(tr("Name this folder's photos in Organise, a run of shots at a "
-                                    "time; organising them into species folders matches them."));
-    connect(m_organiseButton, &QPushButton::clicked, this, &ReviewPane::organiseCurrentFolder);
-    m_suggestButton = new QPushButton(tr("Suggest Names"), this);
-    m_suggestButton->setToolTip(tr("Ask iNaturalist's computer vision about the selected photos: "
-                                   "one photo per run of shots (taken within 30 seconds of each "
-                                   "other). Its top suggestion becomes their guess, and they move "
-                                   "to To Confirm for you to check. Nothing is posted."));
-    connect(m_suggestButton, &QPushButton::clicked, this, [this] {
-        const QList<qint64> ids = selectedCaptureIds();
-        if (!ids.isEmpty() && editAllowed())
-            emit suggestNamesRequested(ids);
-    });
-    m_identifyButton = new QPushButton(tr("Identify (iNaturalist)"), this);
-    m_identifyButton->setToolTip(tr("Ask iNaturalist's computer vision what this photo shows "
-                                    "(Ctrl+Shift+I). The photo is sent to be scored, not posted; "
-                                    "a suggestion picked goes to the top of the list below."));
-    m_identifyButton->hide();   // until setIdentify()
-    connect(m_identifyButton, &QPushButton::clicked, this, &ReviewPane::identifyCurrent);
-
-    // --- the middle column: your photo over the reference photo ---
-    auto *photoColumn = new QWidget(this);
-    auto *photosLayout = new QVBoxLayout(photoColumn);
-    photosLayout->setContentsMargins(6, 0, 6, 0);
-    photosLayout->addWidget(m_yourPhotoTitle);
-    photosLayout->addWidget(m_thumb, 1);
-    photosLayout->addSpacing(6);
-    photosLayout->addWidget(m_refPhotoTitle);
-    photosLayout->addWidget(m_refThumb, 1);
-    photosLayout->addWidget(m_refCaption);
-
-    // --- the right column: the photo panel ---
-    m_panel = new PhotoPanel(this);
-    m_panel->setWidthChars(kPanelChars);
-
-    // Choose the taxon: the guess, the candidates, a search, the tree's taxon.
-    auto *choose = new QWidget(this);
-    auto *chooseLayout = new QVBoxLayout(choose);   // setIdentify() puts its panel above the list
-    chooseLayout->setContentsMargins(0, 0, 0, 0);
-    chooseLayout->addWidget(m_guess);
-    chooseLayout->addWidget(m_candidates, 2);
-    chooseLayout->addWidget(m_search);
-    chooseLayout->addWidget(m_useTreeTaxon);
-    chooseLayout->addWidget(m_identifyButton);
-    m_panel->addSection(choose, tr("Choose the taxon"), 1);
-
-    // Decide: Confirm and the rest, for every selected photo.
-    auto *decide = new QWidget(this);
-    auto *decideGrid = new QGridLayout(decide);
-    decideGrid->setContentsMargins(0, 0, 0, 0);
-    decideGrid->addWidget(m_confirmButton, 0, 0);
-    decideGrid->addWidget(rejectBtn, 0, 1);
-    decideGrid->addWidget(genusBtn, 1, 0);
-    decideGrid->addWidget(notTaxonBtn, 1, 1);
-    decideGrid->addWidget(skipBtn, 2, 0);
-    decideGrid->addWidget(m_undoButton, 2, 1);
-    // The keys, while the queue has the keyboard: the buttons' underlined letters.
-    for (int row = 0; row < 3; ++row) {
-        auto *chips = new KeyChips(decide);
-        chips->setToolTip(tr("Single keys work while the queue has the keyboard. ? lists them all."));
-        decideGrid->addWidget(chips, 3 + row, 0, 1, 2);
-        m_keyChips << chips;
-    }
-    updateKeyChips();
-    m_panel->addSection(decide, tr("Decide"));
-
-    // This folder: what's left in it, and what can be done with all of it.
-    auto *folderPart = new QWidget(this);
-    auto *folderLayout = new QGridLayout(folderPart);
-    folderLayout->setContentsMargins(0, 0, 0, 0);
-    m_bulkLabel->setWordWrap(true);
-    folderLayout->addWidget(m_bulkLabel, 0, 0, 1, 2);
-    folderLayout->addWidget(m_recursiveCheck, 1, 0, 1, 2);
-    folderLayout->addWidget(m_bulkButton, 2, 0);
-    folderLayout->addWidget(m_ignoreFolderButton, 2, 1);
-    folderLayout->addWidget(m_organiseButton, 3, 0, 1, 2);
-    folderLayout->addWidget(m_suggestButton, 4, 0, 1, 2);
-    m_panel->addSection(folderPart, tr("This folder"));
-
-    m_panelScroll = new QScrollArea(this);
-    m_panelScroll->setWidget(m_panel);
-    m_panelScroll->setWidgetResizable(true);
-    m_panelScroll->setFrameShape(QFrame::NoFrame);
-    m_panelScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_panelScroll->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
-    m_panel->installEventFilter(this);   // its width (the text size) sets the column's
-    m_panelScroll->verticalScrollBar()->installEventFilter(this);
+    // --- your photo beside the reference, the strip, the decisions ---
+    m_photoInfo = new QLabel(this);
+    m_photoInfo->setProperty("keyHint", true);   // muted
+    m_photoInfo->setWordWrap(true);
+    m_photoInfo->setTextFormat(Qt::PlainText);
+    auto *yours = new QWidget(this);
+    auto *yoursLayout = new QVBoxLayout(yours);
+    yoursLayout->setContentsMargins(0, 0, 0, 0);
+    yoursLayout->addWidget(m_yourPhotoTitle);
+    yoursLayout->addWidget(m_thumb, 1);
+    yoursLayout->addWidget(m_photoInfo);
+    m_refColumn = new QWidget(this);
+    auto *refLayout = new QVBoxLayout(m_refColumn);
+    refLayout->setContentsMargins(0, 0, 0, 0);
+    refLayout->addWidget(m_refPhotoTitle);
+    refLayout->addWidget(m_refThumb, 1);
+    refLayout->addWidget(m_refCaption);
+    m_photosLayout = new QBoxLayout(QBoxLayout::LeftToRight);
+    m_photosLayout->setSpacing(10);
+    m_photosLayout->addWidget(yours, 1);
+    m_photosLayout->addWidget(m_refColumn, 1);
 
     auto *detail = new QWidget(this);
-    auto *detailLayout = new QHBoxLayout(detail);
-    detailLayout->setContentsMargins(0, 0, 0, 0);
-    detailLayout->addWidget(photoColumn, 1);
-    detailLayout->addWidget(m_panelScroll);
+    auto *detailLayout = new QVBoxLayout(detail);
+    detailLayout->setContentsMargins(6, 0, 0, 0);
+    detailLayout->addLayout(m_photosLayout, 1);
+    detailLayout->addWidget(m_strip);
+    detailLayout->addWidget(m_bar);
 
     // ---- Nothing on show: a card saying why, and what can be done next.
     m_empty = new QWidget(this);
@@ -473,22 +420,74 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
     m_progressBar->setProperty("reviewProgress", true);   // views.qss: a thin line
     m_progressBar->setTextVisible(false);
     m_progressBar->setFixedHeight(4);
+    m_refreshButton = new QToolButton(this);
+    m_refreshButton->setText(tr("Refresh"));
+    m_refreshButton->setToolTip(tr("Look for changes in your library folders: photos renamed with their species or "
+                                   "moved away leave this list (F5)"));
+    connect(m_refreshButton, &QToolButton::clicked, this, &ReviewPane::refreshRequested);
+    auto *top = new QHBoxLayout;
+    top->setContentsMargins(0, 0, 0, 0);
+    m_progressText->setWordWrap(true);
+    top->addWidget(m_progressText, 1);
+    top->addWidget(m_refreshButton);
+
+    // Photos whose files aren't where they were: how many, and what to do.
+    auto *gone = new QFrame(this);
+    gone->setObjectName(QStringLiteral("reviewGone"));   // views.qss
+    m_goneLine = gone;
+    m_goneText = new QLabel(gone);
+    m_goneText->setWordWrap(true);
+    m_goneLook = new QPushButton(tr("Look for Them…"), gone);
+    m_goneLook->setToolTip(tr("Choose a folder to look in: photos moved or renamed are found by their content"));
+    m_goneRemove = new QPushButton(tr("Remove…"), gone);
+    m_goneRemove->setToolTip(tr("Take them out of PhotoLife. It asks first, and no file is touched."));
+    const auto goneIds = [this] {
+        QList<int> ids;
+        for (qint64 id : m_queue->goneIds())
+            if (!m_unavailable.contains(id))
+                ids << int(id);
+        return ids;
+    };
+    connect(m_goneLook, &QPushButton::clicked, this, [this, goneIds] { emit lookForGoneRequested(goneIds()); });
+    connect(m_goneRemove, &QPushButton::clicked, this, [this, goneIds] { emit removeGoneRequested(goneIds()); });
+    auto *goneButtons = new QHBoxLayout;
+    goneButtons->addWidget(m_goneLook);
+    goneButtons->addWidget(m_goneRemove);
+    goneButtons->addStretch(1);
+    auto *goneLayout = new QVBoxLayout(gone);
+    goneLayout->setContentsMargins(10, 8, 10, 8);
+    goneLayout->addWidget(m_goneText);
+    goneLayout->addLayout(goneButtons);
+    gone->hide();
+
     auto *leftLayout = new QVBoxLayout(leftPane);
     leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->addWidget(m_progressText);
+    leftLayout->addLayout(top);
     leftLayout->addWidget(m_progressBar);
     leftLayout->addSpacing(2);
     leftLayout->addWidget(m_photoFilter);
     leftLayout->addLayout(bucketButtons);
+    leftLayout->addWidget(gone);
     leftLayout->addLayout(groupButtons);
     leftLayout->addWidget(m_queueView, 1);
+
+    m_checkTimer = new QTimer(this);
+    m_checkTimer->setSingleShot(true);
+    m_checkTimer->setInterval(250);
+    connect(m_checkTimer, &QTimer::timeout, this, [this] { checkFiles(); });
+    // Back from a file manager, say: what's changed there shows here.
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive && isVisible())
+            m_checkTimer->start();
+    });
 
     auto *split = new QSplitter(Qt::Horizontal, this);
     split->addWidget(leftPane);
     split->addWidget(m_rightStack);
     split->setStretchFactor(0, 1);
-    split->setStretchFactor(1, 2);
+    split->setStretchFactor(1, 3);
     split->setChildrenCollapsible(false);
+    split->setSizes({360, 1200});
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
@@ -506,10 +505,168 @@ ReviewPane::ReviewPane(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
 
 void ReviewPane::reload()
 {
-    m_queue->reload();   // resets ReviewQueueModel -> proxy -> m_queueGroup (restoreGroupExpansion)
-    if (visibleQueueCount() > 0)
-        selectCapture(visibleQueueIndex(0));
-    showCurrent();
+    keepPlace([this] { m_queue->reload(); });   // -> proxy -> m_queueGroup (restoreGroupExpansion)
+    m_checkTimer->start();
+}
+
+QModelIndex ReviewPane::leafOf(qint64 captureId) const
+{
+    if (captureId <= 0)
+        return {};
+    for (int r = 0, n = visibleQueueCount(); r < n; ++r) {
+        const QModelIndex leaf = visibleQueueIndex(r);
+        for (const QModelIndex &p : m_queueGroup->photos(leaf))
+            if (p.data(ReviewQueueModel::CaptureIdRole).toLongLong() == captureId)
+                return leaf;
+    }
+    return {};
+}
+
+void ReviewPane::keepPlace(const std::function<void()> &change)
+{
+    // Every photo in the list's order, to find the next one still there.
+    QList<qint64> order;
+    for (int r = 0, n = visibleQueueCount(); r < n; ++r)
+        for (const QModelIndex &p : m_queueGroup->photos(visibleQueueIndex(r)))
+            order << p.data(ReviewQueueModel::CaptureIdRole).toLongLong();
+    const qint64 current = currentCaptureId();
+    const qint64 guess = currentPhoto().data(ReviewQueueModel::GuessInatIdRole).toLongLong();
+    QSet<qint64> selected;
+    for (const QModelIndex &i : m_queueView->selectionModel()->selectedIndexes())
+        for (const QModelIndex &p : m_queueGroup->photos(i))
+            selected << p.data(ReviewQueueModel::CaptureIdRole).toLongLong();
+    const QList<qint64> chosen = m_strip->chosen();
+    const int scroll = m_queueView->verticalScrollBar()->value();
+
+    m_keepingPlace = true;
+    change();
+
+    QHash<qint64, QModelIndex> leaves;
+    for (int r = 0, n = visibleQueueCount(); r < n; ++r) {
+        const QModelIndex leaf = visibleQueueIndex(r);
+        for (const QModelIndex &p : m_queueGroup->photos(leaf))
+            leaves.insert(p.data(ReviewQueueModel::CaptureIdRole).toLongLong(), leaf);
+    }
+    const bool stayed = leaves.contains(current);
+    QModelIndex go = leaves.value(current);
+    const int at = int(order.indexOf(current));
+    for (int i = at + 1; !go.isValid() && at >= 0 && i < order.size(); ++i)
+        go = leaves.value(order.at(i));
+    for (int i = at - 1; !go.isValid() && i >= 0; --i)
+        go = leaves.value(order.at(i));
+    if (!go.isValid())
+        go = visibleQueueIndex(0);
+    if (go.isValid()) {
+        selectCapture(go);
+        if (stayed) {
+            QSet<QModelIndex> rows;   // a row once, however many of its photos were selected
+            for (qint64 id : std::as_const(selected))
+                if (const QModelIndex leaf = leaves.value(id); leaf.isValid() && leaf != go)
+                    rows.insert(leaf);
+            QItemSelection selection;
+            for (const QModelIndex &row : std::as_const(rows))
+                selection.select(row, row);
+            m_queueView->selectionModel()->select(selection, QItemSelectionModel::Select);
+        }
+        if (at >= 0) {
+            m_queueView->doItemsLayout();   // the scroll bar's range is the new list's
+            m_queueView->verticalScrollBar()->setValue(scroll);
+            if (!stayed)
+                m_queueView->scrollTo(go);
+        }
+    }
+    m_keepingPlace = false;
+
+    // Nothing about the photo on show has changed: a name being searched for,
+    // or chosen and not confirmed yet, stays.
+    syncStrip();
+    if (stayed && m_strip->chosen() == chosen
+        && currentPhoto().data(ReviewQueueModel::GuessInatIdRole).toLongLong() == guess) {
+        updateBucketButtons();
+        updateDecisionButtons();
+    } else {
+        showCurrent();
+    }
+}
+
+QList<qint64> ReviewPane::queueIds(bool withGone) const
+{
+    return m_queue->captureIds(withGone);
+}
+
+int ReviewPane::unavailableCount() const
+{
+    return int(std::count_if(m_queue->goneIds().cbegin(), m_queue->goneIds().cend(),
+                             [this](qint64 id) { return m_unavailable.contains(id); }));
+}
+
+int ReviewPane::goneCount() const
+{
+    return int(m_queue->goneIds().size()) - unavailableCount();
+}
+
+void ReviewPane::checkFiles(std::function<void(int)> done)
+{
+    if (done)
+        m_afterCheck << std::move(done);
+    if (m_checking) {
+        m_checkAgain = true;   // what's asked now may have changed since
+        return;
+    }
+    m_checkTimer->stop();
+    m_checking = true;
+    m_checkAgain = false;
+    using scan::CatalogueMaintenance;
+    const auto files = CatalogueMaintenance(m_db.connectionName()).filesOf(m_queue->captureIds(true));
+    auto *watcher = new QFutureWatcher<CatalogueMaintenance::FileCheck>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        m_checking = false;
+        const CatalogueMaintenance::FileCheck check = watcher->result();
+        const QSet<qint64> before = m_queue->goneIds();
+        m_unavailable = check.unavailable;
+        keepPlace([this, &check] { m_queue->setGone(check.gone); });
+        updateGoneLine();
+        const int newly = int((QSet<qint64>(m_queue->goneIds()) - before).size());
+        if (m_queue->goneIds() != before)
+            emit countChanged();
+        if (m_checkAgain) {
+            checkFiles();
+            return;   // those waiting hear from that one
+        }
+        for (const auto &then : std::exchange(m_afterCheck, {}))
+            then(newly);
+    });
+    watcher->setFuture(QtConcurrent::run([files, roots = m_roots ? m_roots() : QStringList(),
+                                          online = CaptureDelegate::onlineOnly()] {
+        return CatalogueMaintenance::checkFiles(files, roots, online);
+    }));
+}
+
+void ReviewPane::updateGoneLine()
+{
+    const int away = unavailableCount();
+    const int gone = goneCount();
+    QStringList lines;
+    if (gone > 0)
+        lines << (gone == 1 ? tr("1 photo isn't where it was, so it's left out of this list.")
+                            : tr("%1 photos aren't where they were, so they're left out of this list.").arg(gone));
+    if (away > 0)
+        lines << (away == 1 ? tr("1 photo is on a drive or in a library folder that isn't there now. It comes back "
+                                 "when that does.")
+                            : tr("%1 photos are on a drive or in a library folder that isn't there now. They come "
+                                 "back when that does.").arg(away));
+    m_goneText->setText(lines.join(QLatin1Char('\n')));
+    m_goneLook->setText(gone == 1 ? tr("Look for It…") : tr("Look for Them…"));
+    m_goneLook->setVisible(gone > 0);
+    m_goneRemove->setVisible(gone > 0);
+    m_goneLine->setVisible(gone + away > 0);
+}
+
+void ReviewPane::setRefreshing(bool running)
+{
+    m_refreshButton->setEnabled(!running);
+    m_refreshButton->setText(running ? tr("Checking…") : tr("Refresh"));
 }
 
 void ReviewPane::selectCapture(const QModelIndex &leaf)
@@ -565,9 +722,12 @@ void ReviewPane::photoMenu(const QModelIndex &leaf, const QPoint &globalPos)
             leaves << i;
     if (!leaves.contains(leaf))
         leaves = {leaf};
+    QModelIndexList photos;
+    for (const QModelIndex &i : std::as_const(leaves))
+        photos << m_queueGroup->photos(i);
     QList<qint64> ids;
     QStringList paths, names;
-    for (const QModelIndex &i : std::as_const(leaves)) {
+    for (const QModelIndex &i : std::as_const(photos)) {
         const qint64 id = i.data(ReviewQueueModel::CaptureIdRole).toLongLong();
         if (id <= 0)
             continue;
@@ -621,7 +781,7 @@ void ReviewPane::groupMenu(const QModelIndex &group, const QPoint &globalPos)
     if (members.isEmpty())
         return;
     QList<qint64> ids;
-    for (const QModelIndex &m : members)
+    for (const QModelIndex &m : m_queueGroup->photos(group))
         ids << m.data(ReviewQueueModel::CaptureIdRole).toLongLong();
     QMenu menu(this);
     const qint64 guess = members.first().data(ReviewQueueModel::GuessInatIdRole).toLongLong();
@@ -649,39 +809,122 @@ void ReviewPane::groupMenu(const QModelIndex &group, const QPoint &globalPos)
 
 void ReviewPane::organiseCurrentFolder()
 {
-    const QModelIndex idx = m_queueView->currentIndex();
-    const QString folder = idx.isValid() ? idx.data(ReviewQueueModel::FolderPathRole).toString() : QString();
+    const QString folder = currentPhoto().data(ReviewQueueModel::FolderPathRole).toString();
     if (!folder.isEmpty())
         emit organiseFolderRequested(folder);
 }
 
 QList<qint64> ReviewPane::selectedCaptureIds() const
 {
-    QList<qint64> ids;
-    for (const QModelIndex &i : m_queueView->selectionModel()->selectedIndexes()) {
-        if (m_queueGroup->isGroup(i))
-            continue;
-        const qint64 id = i.data(ReviewQueueModel::CaptureIdRole).toLongLong();
-        if (id > 0 && !ids.contains(id))
-            ids << id;
+    return m_strip->chosen();
+}
+
+void ReviewPane::syncStrip()
+{
+    // Every photo of the selected rows; just the current row's when it isn't
+    // among them (a heading stands for its whole group).
+    const QModelIndex cur = m_queueView->currentIndex();
+    QModelIndexList rows = m_queueView->selectionModel()->selectedIndexes();
+    if (!rows.contains(cur))
+        rows = {cur};
+    std::sort(rows.begin(), rows.end(), [this](const QModelIndex &a, const QModelIndex &b) {
+        return m_queueGroup->captureNumberOf(a) < m_queueGroup->captureNumberOf(b);
+    });
+    QList<ReviewRunStrip::Photo> photos;
+    for (const QModelIndex &row : std::as_const(rows))
+        for (const QModelIndex &p : m_queueGroup->photos(row))
+            photos.append({p.data(ReviewQueueModel::CaptureIdRole).toLongLong(),
+                           p.data(ReviewQueueModel::PreviewPathRole).toString(),
+                           p.data(ReviewQueueModel::PreviewHashRole).toString(),
+                           p.data(ReviewQueueModel::BaseNameRole).toString()});
+    m_strip->setPhotos(photos);
+    m_strip->setShown(currentCaptureId());
+}
+
+void ReviewPane::chosenChanged()
+{
+    updateQuestion();
+    updateDecisionButtons();
+    m_refDebounce->start();
+}
+
+void ReviewPane::updateQuestion()
+{
+    const QModelIndex photo = currentPhoto();
+    const Choice chosen = m_bar->chosen();
+    const QString guess = photo.data(ReviewQueueModel::GuessNameRole).toString();
+    const qint64 guessId = photo.data(ReviewQueueModel::GuessInatIdRole).toLongLong();
+    const int sure = qRound(photo.data(ReviewQueueModel::ConfidenceRole).toDouble() * 100);
+    QString detail;
+    if (guessId > 0 && photo.data(ReviewQueueModel::SuggestedRole).toBool())
+        detail = chosen.inatId == guessId ? tr("iNaturalist suggests it, and is %1% sure").arg(sure)
+                                          : tr("iNaturalist suggested %1, %2% sure").arg(guess).arg(sure);
+    else if (guessId > 0)
+        detail = chosen.inatId == guessId
+                     ? tr("PhotoLife is %1% sure, going by the file and folder names").arg(sure)
+                     : tr("PhotoLife's guess from the file and folder names was %1, %2% sure").arg(guess).arg(sure);
+    if (chosen.inatId > 0) {
+        m_bar->setQuestion(tr("Is this %1?").arg(richName(chosen)), detail);
+        return;
     }
-    const qint64 current = currentCaptureId();
-    if (current > 0 && !ids.contains(current))
-        ids = {current};
-    return ids;
+    if (guessId <= 0) {
+        detail = !m_bar->choices().isEmpty() ? tr("Choose a name, or search for one.")
+                 : m_makePanel && m_advanced ? tr("The file and folder names don't say. Search for its name, or ask "
+                                                  "iNaturalist with Identify.")
+                                             : tr("The file and folder names don't say. Search for its name.");
+    }
+    m_bar->setQuestion(QStringLiteral("<b>%1</b>").arg(tr("What is this?")), detail);
 }
 
 void ReviewPane::updateDecisionButtons()
 {
     const int n = int(selectedCaptureIds().size());
-    m_confirmButton->setText(n > 1 ? tr("&Confirm %1").arg(n) : tr("&Confirm"));
-    m_rejectButton->setText(n > 1 ? tr("&Reject %1").arg(n) : tr("&Reject"));
+    const bool named = m_bar->chosen().inatId > 0;
+    const auto keyed = [](QPushButton *b, const QString &text, const char *key) {
+        ReviewDecisionBar::setKeyed(b, text, QLatin1String(key));
+    };
+    keyed(m_bar->confirm, n > 1 ? tr("&Confirm %1").arg(n) : tr("&Confirm"), "C");
+    m_bar->confirm->setEnabled(n > 0 && named);
+    keyed(m_bar->noMatch, n > 1 ? tr("No Match for %1").arg(n) : tr("No Match"), "R");
+    m_bar->noMatch->setEnabled(n > 0);
+    m_bar->skip->setEnabled(visibleQueueCount() > 1);
+
     const bool identifying = m_queueProxy->bucket() == ReviewQueueFilterProxy::Bucket::NoCandidate;
-    m_suggestButton->setVisible(identifying && m_advanced);
-    m_suggestButton->setText(n > 1 ? tr("Suggest Names for %1").arg(n) : tr("Suggest Name"));
-    m_suggestButton->setEnabled(n > 0 && !m_suggesting);
-    if (!m_captureName.isEmpty() || !m_captureFolder.isEmpty())
-        renderCaptureInfo();   // "3 selected"
+    const bool canIdentify = m_makePanel && m_advanced;
+    m_bar->identify->setVisible(identifying && canIdentify);
+    m_bar->identifyAction->setVisible(canIdentify);
+    m_bar->suggest->setVisible(identifying && m_advanced);
+    m_bar->suggest->setText(n > 1 ? tr("Suggest Names for %1").arg(n) : tr("Suggest Name"));
+    m_bar->suggest->setEnabled(n > 0 && !m_suggesting);
+    m_bar->suggestAction->setVisible(identifying && m_advanced);
+    m_bar->suggestAction->setEnabled(n > 0 && !m_suggesting);
+
+    const qint64 cid = currentCaptureId();
+    QString genus;
+    if (const qint64 id = cid > 0 ? m_finder.folderGenusInatId(cid) : 0; id > 0) {
+        QSqlQuery q(QSqlDatabase::database(m_db.connectionName(), false));
+        q.prepare(QStringLiteral("SELECT name FROM taxon WHERE inat_id = ?"));
+        q.addBindValue(id);
+        if (q.exec() && q.next())
+            genus = q.value(0).toString();
+    }
+    m_bar->genusAction->setText((genus.isEmpty() ? tr("Genus Only") : tr("Genus Only: %1").arg(genus))
+                                + QStringLiteral("\tG"));
+    m_bar->genusAction->setToolTip(genus.isEmpty() ? tr("The folder's name doesn't give a genus")
+                                                   : tr("Name them only as far as the genus, for when the species "
+                                                        "can't be told"));
+    m_bar->genusAction->setEnabled(!genus.isEmpty() && n > 0);
+    m_bar->placeAction->setEnabled(n > 0);
+
+    const QString folder = currentPhoto().data(ReviewQueueModel::FolderPathRole).toString();
+    const bool recursive = m_bar->subfoldersAction->isChecked();
+    const int inFolder = cid <= 0 ? 0 : recursive ? m_queue->pendingUnderFolder(folder) : m_queue->pendingInFolder(currentFolderId());
+    m_bar->folderInfo->setText(inFolder == 1 ? tr("1 photo to review here")
+                                             : tr("%1 photos to review here").arg(inFolder));
+    m_bar->applyAction->setEnabled(inFolder > 1 && named);
+    m_bar->ignoreAction->setEnabled(currentFolderId() > 0);
+    m_bar->organiseAction->setEnabled(!folder.isEmpty());
+    updateTreeTaxonAction();
 }
 
 void ReviewPane::setSuggesting(bool running)
@@ -693,13 +936,21 @@ void ReviewPane::setSuggesting(bool running)
 void ReviewPane::setAdvanced(bool advanced)
 {
     m_advanced = advanced;
-    m_identifyButton->setVisible(m_makePanel && advanced);
-    updateKeyChips();
     if (!advanced && m_identify) {
         m_identify->clear();
         m_identify->hide();
     }
     updateDecisionButtons();
+}
+
+void ReviewPane::rememberName(const Choice &choice)
+{
+    if (choice.inatId <= 0 || choice.name.isEmpty())
+        return;
+    m_recent.removeIf([&](const Choice &c) { return c.inatId == choice.inatId; });
+    m_recent.prepend(choice);
+    if (m_recent.size() > kRecentNames)
+        m_recent.removeLast();
 }
 
 void ReviewPane::decideEach(const QList<qint64> &captureIds, const std::function<bool(qint64)> &decide)
@@ -720,50 +971,39 @@ void ReviewPane::decideEach(const QList<qint64> &captureIds, const std::function
 
 int ReviewPane::differingGuesses(qint64 taxonInatId) const
 {
+    const QList<qint64> chosen = selectedCaptureIds();
     int differing = 0;
-    for (const QModelIndex &i : m_queueView->selectionModel()->selectedIndexes()) {
-        if (!m_queueGroup->isGroup(i) && i.data(ReviewQueueModel::GuessInatIdRole).toLongLong() != taxonInatId)
-            ++differing;
-    }
+    for (int r = 0, n = visibleQueueCount(); r < n; ++r)
+        for (const QModelIndex &p : m_queueGroup->photos(visibleQueueIndex(r)))
+            if (p.data(ReviewQueueModel::GuessInatIdRole).toLongLong() != taxonInatId
+                && chosen.contains(p.data(ReviewQueueModel::CaptureIdRole).toLongLong()))
+                ++differing;
     return differing;
-}
-
-void ReviewPane::updateKeyChips()
-{
-    // Three to a row: the panel is narrow, and none is left off.
-    m_keyChips.at(0)->setKeys({{QStringLiteral("C"), tr("confirm")},
-                               {QStringLiteral("R"), tr("reject")},
-                               {QStringLiteral("G"), tr("genus only")}});
-    m_keyChips.at(1)->setKeys({{QStringLiteral("N"), tr("not a taxon")},
-                               {QStringLiteral("S"), tr("skip")},
-                               {QStringLiteral("U"), tr("undo")}});
-    QList<KeyHint> more;
-    if (m_advanced && m_makePanel)
-        more.append({QStringLiteral("I"), tr("identify")});
-    more.append({{QStringLiteral("/"), tr("search")}, {QStringLiteral("V"), tr("full size")}});
-    m_keyChips.at(2)->setKeys(more);
 }
 
 QList<KeySection> ReviewPane::keySections() const
 {
     QList<KeyHint> deciding{
-        {tr("C or Ctrl+Enter"), tr("Confirm the selected photos as the chosen taxon.")},
-        {tr("R or Ctrl+Backspace"), tr("Reject the engine's guess.")},
+        {tr("C or Ctrl+Enter"), tr("Confirm: give the ticked photos the chosen name.")},
+        {tr("R or Ctrl+Backspace"), tr("No match: they leave Review without a name.")},
         {tr("G or Ctrl+G"), tr("Genus only: the folder's genus.")},
-        {tr("N or Ctrl+Shift+N"), tr("Not a taxon: leave them out of the queue.")},
-        {tr("S or Ctrl+→"), tr("Skip to the next photo.")},
+        {tr("N or Ctrl+Shift+N"), tr("This folder is a place, not a species.")},
+        {tr("S or Ctrl+→"), tr("Skip: leave them for later.")},
         {tr("U or Ctrl+Z"), tr("Undo the last decision, and the one before (up to 50).")},
     };
     if (m_advanced && m_makePanel)
         deciding.append({tr("I or Ctrl+Shift+I"), tr("Identify it with iNaturalist.")});
-    deciding.append({{tr("V or Space"), tr("Full size (a double-click too).")},
+    deciding.append({{tr("1 to 6"), tr("Choose a name used lately (Needs Identifying).")},
+                     {tr("X"), tr("Tick or untick the photo on show.")},
+                     {tr("[ or ]"), tr("The previous or next group.")},
+                     {tr("V or Space"), tr("Full size (a double-click too).")},
                      {QStringLiteral("/"), tr("Search for a taxon.")},
                      {tr("Esc"), tr("From the search, back to the queue.")}});
     const QList<KeyHint> more{
-        {tr("↑ or ↓"), tr("The previous or next photo.")},
+        {tr("↑ or ↓"), tr("The previous or next row.")},
         {tr("Shift or Ctrl-click"), tr("Select several: a decision covers them all.")},
         {tr("Click a heading"), tr("Select the whole group.")},
-        {tr("Double-click"), tr("A candidate: confirm it.")},
+        {tr("F5"), tr("Refresh: photos renamed or moved away leave the list.")},
         {QStringLiteral("Ctrl+T"), tr("Use the taxon selected on the Reference Tree.")},
         {QStringLiteral("Ctrl+Shift+F"), tr("Apply the chosen taxon to the folder.")},
         {tr("Right-click"), tr("Every action for the photo, or the group.")},
@@ -775,8 +1015,8 @@ bool ReviewPane::queueKey(QKeyEvent *event)
 {
     const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
     if (event->key() == Qt::Key_Slash && !(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
-        m_search->setFocus(Qt::ShortcutFocusReason);
-        m_search->selectAll();
+        m_bar->search->setFocus(Qt::ShortcutFocusReason);
+        m_bar->search->selectAll();
         return true;
     }
     if (mods != Qt::NoModifier)
@@ -793,6 +1033,13 @@ bool ReviewPane::queueKey(QKeyEvent *event)
             return false;
         identifyCurrent();
         return true;
+    case Qt::Key_X: m_strip->toggle(currentCaptureId()); return true;
+    case Qt::Key_BracketLeft: moveGroup(-1); return true;
+    case Qt::Key_BracketRight: moveGroup(1); return true;
+    case Qt::Key_Up: moveRow(-1); return true;     // over the headings
+    case Qt::Key_Down: moveRow(1); return true;
+    case Qt::Key_1: case Qt::Key_2: case Qt::Key_3: case Qt::Key_4: case Qt::Key_5: case Qt::Key_6:
+        return m_bar->chooseRecent(event->key() - Qt::Key_1);
     case Qt::Key_V:
     case Qt::Key_Space:
         openViewerAt(m_queueView->currentIndex());
@@ -802,29 +1049,87 @@ bool ReviewPane::queueKey(QKeyEvent *event)
     }
 }
 
+void ReviewPane::moveRow(int by)
+{
+    const int n = visibleQueueCount();
+    if (n == 0)
+        return;
+    const QModelIndex cur = m_queueView->currentIndex();
+    if (m_queueGroup->isGroup(cur)) {
+        if (by > 0) {
+            selectCapture(m_queueGroup->groupMembers(cur).value(0));
+            return;
+        }
+        // Up from a heading: the last row of the group above.
+        const QModelIndex above = m_queueGroup->index(cur.row() - 1, 0);
+        if (above.isValid())
+            selectCapture(m_queueGroup->groupMembers(above).last());
+        return;
+    }
+    selectCapture(visibleQueueIndex(qBound(0, m_queueGroup->captureNumberOf(cur) + by, n - 1)));
+}
+
+void ReviewPane::moveGroup(int by)
+{
+    const QModelIndex cur = m_queueView->currentIndex();
+    if (!cur.isValid())
+        return;
+    const QModelIndex parent = m_queueGroup->groupParentOf(cur);
+    const QModelIndex to = m_queueGroup->index((parent.isValid() ? parent.row() : cur.row()) + by, 0);
+    if (!to.isValid())
+        return;
+    selectCapture(m_queueGroup->groupMembers(to).value(0));
+    m_queueView->scrollTo(to, QAbstractItemView::PositionAtTop);
+}
+
+bool ReviewPane::event(QEvent *event)
+{
+    // F5 is Refresh here, and Rescan Library (the window's) everywhere else.
+    if (event->type() == QEvent::ShortcutOverride) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_F5 && key->modifiers() == Qt::NoModifier) {
+            event->accept();
+            return true;
+        }
+    }
+    return QWidget::event(event);
+}
+
+void ReviewPane::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_F5 && event->modifiers() == Qt::NoModifier) {
+        if (m_refreshButton->isEnabled())
+            emit refreshRequested();
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
+
+void ReviewPane::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    arrangePhotos();
+    m_checkTimer->start();
+}
+
+void ReviewPane::arrangePhotos()
+{
+    const bool stacked = m_rightStack->width() < kSideBySide && height() > 620;
+    m_photosLayout->setDirection(stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+}
+
 bool ReviewPane::eventFilter(QObject *watched, QEvent *event)
 {
     // Single keys on the queue (they take over its type-ahead; the filter box does that).
     if (watched == m_queueView && event->type() == QEvent::KeyPress)
         return queueKey(static_cast<QKeyEvent *>(event)) || QWidget::eventFilter(watched, event);
-    if (watched == m_search && event->type() == QEvent::KeyPress
-        && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-        m_queueView->setFocus(Qt::ShortcutFocusReason);
-        return true;
-    }
-    // The panel's column: its width, and the scroll bar's when it shows.
-    if (m_panelScroll
-        && ((watched == m_panel && event->type() == QEvent::Resize)
-            || (watched == m_panelScroll->verticalScrollBar()
-                && (event->type() == QEvent::Show || event->type() == QEvent::Hide)))) {
-        QScrollBar *bar = m_panelScroll->verticalScrollBar();
-        m_panelScroll->setFixedWidth(m_panel->width() + (bar->isVisibleTo(m_panelScroll) ? bar->width() : 0));
-    }
     if ((watched == m_thumb || watched == m_refThumb) && event->type() == QEvent::Resize)
         QTimer::singleShot(0, this, &ReviewPane::rescalePhotos);   // the column moved
     if (watched == m_thumb && event->type() == QEvent::ContextMenu) {
         const QModelIndex cur = m_queueView->currentIndex();
-        if (cur.isValid() && !m_queueGroup->isGroup(cur))
+        if (m_queueGroup->isGroup(cur))
+            groupMenu(cur, static_cast<QContextMenuEvent *>(event)->globalPos());
+        else if (cur.isValid())
             photoMenu(cur, static_cast<QContextMenuEvent *>(event)->globalPos());
         return true;
     }
@@ -843,16 +1148,19 @@ bool ReviewPane::eventFilter(QObject *watched, QEvent *event)
 
 void ReviewPane::openViewerAt(const QModelIndex &groupIndex)
 {
-    if (!groupIndex.isValid() || m_queueGroup->isGroup(groupIndex))
+    if (!groupIndex.isValid())
         return;
-    const qint64 targetId = groupIndex.data(ReviewQueueModel::CaptureIdRole).toLongLong();
+    const qint64 targetId = groupIndex == m_queueView->currentIndex()
+                                ? currentCaptureId()
+                                : groupIndex.data(ReviewQueueModel::CaptureIdRole).toLongLong();
 
     QVector<ImageViewer::Item> items;
     QList<qint64> ids;
     int start = 0;
-    const int rows = visibleQueueCount();
-    for (int r = 0; r < rows; ++r) {
-        const QModelIndex idx = visibleQueueIndex(r);
+    QModelIndexList photos;
+    for (int r = 0, rows = visibleQueueCount(); r < rows; ++r)
+        photos << m_queueGroup->photos(visibleQueueIndex(r));
+    for (const QModelIndex &idx : std::as_const(photos)) {
         ImageViewer::Item item;
         item.path = idx.data(ReviewQueueModel::PreviewPathRole).toString();
         item.caption = idx.data(ReviewQueueModel::BaseNameRole).toString();
@@ -914,6 +1222,7 @@ void ReviewPane::openViewerAt(const QModelIndex &groupIndex)
                 if (cid <= 0 || !editAllowed())
                     return;
                 m_ensureKnown(taxon, [this, cid, taxon] {
+                    rememberName({taxon.inatId, taxon.name, taxon.commonName, taxon.rank, {}, 0});
                     decideEach({cid}, [this, taxon](qint64 id) { return m_reviewer.confirm(id, taxon.inatId); });
                 });
             });
@@ -935,98 +1244,75 @@ QModelIndex ReviewPane::visibleQueueIndex(int row) const
     return m_queueGroup->captureAt(row);
 }
 
+QModelIndex ReviewPane::currentPhoto() const
+{
+    const QModelIndexList photos = m_queueGroup->photos(m_queueView->currentIndex());
+    for (const QModelIndex &p : photos)
+        if (p.data(ReviewQueueModel::CaptureIdRole).toLongLong() == m_shownId)
+            return p;
+    return photos.value(0);
+}
+
 qint64 ReviewPane::currentCaptureId() const
 {
-    const QModelIndex idx = m_queueView->currentIndex();
-    return idx.isValid() ? idx.data(ReviewQueueModel::CaptureIdRole).toLongLong() : 0;
+    return currentPhoto().data(ReviewQueueModel::CaptureIdRole).toLongLong();
 }
 
 int ReviewPane::currentFolderId() const
 {
-    const QModelIndex idx = m_queueView->currentIndex();
-    return idx.isValid() ? idx.data(ReviewQueueModel::FolderIdRole).toInt() : 0;
+    return currentPhoto().data(ReviewQueueModel::FolderIdRole).toInt();
 }
 
 qint64 ReviewPane::chosenTaxonInatId() const
 {
-    const QListWidgetItem *item = m_candidates->currentItem();
-    return item ? item->data(Qt::UserRole).toLongLong() : 0;
+    return m_bar->chosen().inatId;
 }
 
 void ReviewPane::showCurrent()
 {
+    if (m_keepingPlace)
+        return;   // it does this once, at the end
     updateBucketButtons();
     if (m_identify) {
         m_identify->clear();
         m_identify->hide();
     }
+    m_bar->endSearch();
+    syncStrip();
 
-    const QModelIndex idx = m_queueView->currentIndex();
-    const bool have = idx.isValid() && !m_queueGroup->isGroup(idx);
-
-    if (!have) {
+    const QModelIndex idx = currentPhoto();
+    if (!idx.isValid()) {
         updateEmptyCard();
         m_rightStack->setCurrentIndex(0);
         m_captureName.clear();
         m_captureFolder.clear();
-        renderCaptureInfo();
-        m_guess->clear();
-        m_candidates->clear();
-        m_confirmButton->setEnabled(false);
         m_capturePixmapSrc = QPixmap();
         m_thumb->setPixmap(QPixmap());
-        m_bulkLabel->clear();
-        m_bulkButton->setEnabled(false);
-        m_ignoreFolderButton->setEnabled(false);
-        m_organiseButton->setEnabled(false);
+        m_bar->setChoices({}, 0);
         clearReferencePhoto();
-        updateTreeTaxonButton();
         return;
     }
     m_rightStack->setCurrentIndex(1);
 
-    const QString folder = idx.data(ReviewQueueModel::FolderPathRole).toString();
     const QString nameText = idx.data(ReviewQueueModel::NameTextRole).toString();
     const QString baseName = idx.data(ReviewQueueModel::BaseNameRole).toString();
     m_captureName = nameText.isEmpty() ? baseName : nameText;
-    m_captureFolder = folder;
+    m_captureFolder = idx.data(ReviewQueueModel::FolderPathRole).toString();
     m_captureTaken.clear();
     m_captureWhere.clear();
+    if (const QDateTime at = idx.data(ReviewQueueModel::CapturedAtRole).toDateTime(); at.isValid())
+        m_captureTaken = QLocale().toString(at, QLocale::ShortFormat);
+    else if (const QDate on = idx.data(ReviewQueueModel::CapturedOnRole).toDate(); on.isValid())
+        m_captureTaken = QLocale().toString(on, QLocale::ShortFormat);
     {
         QSqlQuery q(QSqlDatabase::database(m_db.connectionName(), false));
-        q.prepare(QStringLiteral("SELECT captured_on, latitude, longitude FROM capture WHERE id = ?"));
+        q.prepare(QStringLiteral("SELECT latitude, longitude FROM capture WHERE id = ?"));
         q.addBindValue(currentCaptureId());
-        if (q.exec() && q.next()) {
-            QString when = q.value(0).toString().left(19);
-            when.replace(QLatin1Char(' '), QLatin1Char('T'));
-            if (const QDateTime dt = QDateTime::fromString(when, Qt::ISODate); dt.isValid())
-                m_captureTaken = QLocale().toString(dt, QLocale::ShortFormat);
-            else if (const QDate d = QDate::fromString(when.left(10), Qt::ISODate); d.isValid())
-                m_captureTaken = QLocale().toString(d, QLocale::ShortFormat);
-            if (!q.value(1).isNull() && !q.value(2).isNull())
-                m_captureWhere = QStringLiteral("%1, %2").arg(q.value(1).toDouble(), 0, 'f', 5)
-                                     .arg(q.value(2).toDouble(), 0, 'f', 5);
-        }
+        if (q.exec() && q.next() && !q.value(0).isNull() && !q.value(1).isNull())
+            m_captureWhere = QStringLiteral("%1, %2").arg(q.value(0).toDouble(), 0, 'f', 5)
+                                 .arg(q.value(1).toDouble(), 0, 'f', 5);
     }
     renderCaptureInfo();
-
-    const QString guessName = idx.data(ReviewQueueModel::GuessNameRole).toString();
-    const double conf = idx.data(ReviewQueueModel::ConfidenceRole).toDouble();
-    const QString note = idx.data(ReviewQueueModel::NoteRole).toString();
-    if (!guessName.isEmpty() && idx.data(ReviewQueueModel::SuggestedRole).toBool())
-        m_guess->setText(tr("iNaturalist suggests: <b>%1</b>  ·  %2%")
-                             .arg(guessName.toHtmlEscaped())
-                             .arg(qRound(conf * 100)));
-    else if (!guessName.isEmpty())
-        m_guess->setText(tr("Engine's guess: <b>%1</b>  ·  %2% confidence")
-                             .arg(guessName.toHtmlEscaped())
-                             .arg(int(conf * 100)));
-    else
-        m_guess->setText(
-            QStringLiteral("<span style='color:%1'>%2</span>")
-                .arg(pl::themeColors(pl::currentThemeVariant()).mutedText.name(),
-                     (note.isEmpty() ? tr("No engine guess for this photo.") : note)
-                         .toHtmlEscaped()));
 
     const QString path = idx.data(ReviewQueueModel::PreviewPathRole).toString();
     m_capturePixmapSrc = path.isEmpty()
@@ -1035,82 +1321,41 @@ void ReviewPane::showCurrent()
     m_thumb->setText(m_capturePixmapSrc.isNull() ? tr("(preview loading)") : QString());
     rescalePhotos();
 
-    const auto guessInat = idx.data(ReviewQueueModel::GuessInatIdRole).toLongLong();
-    QList<pl::match::TaxonCandidate> candidates = m_finder.forCapture(currentCaptureId());
-    // iNaturalist's suggestion isn't from the name, so it's not among them: on top.
-    if (guessInat > 0 && std::none_of(candidates.cbegin(), candidates.cend(),
-                                      [&](const auto &c) { return c.inatId == guessInat; })) {
-        pl::match::TaxonCandidate c;
-        c.inatId = guessInat;
-        c.name = guessName;
-        QSqlQuery t(QSqlDatabase::database(m_db.connectionName(), false));
-        t.prepare(QStringLiteral("SELECT rank, common_name FROM taxon WHERE inat_id = ?"));
-        t.addBindValue(guessInat);
-        if (t.exec() && t.next()) {
-            c.rank = t.value(0).toString();
-            c.commonName = t.value(1).toString();
-        }
-        c.matchedVia = idx.data(ReviewQueueModel::SuggestedRole).toBool() ? tr("iNaturalist suggestion")
-                                                                          : QString();
-        c.score = conf;
-        candidates.prepend(c);
-    }
-    populateCandidates(candidates, guessInat);
-    m_confirmButton->setEnabled(m_candidates->count() > 0 || guessInat > 0);
-
-    const bool recursive = m_recursiveCheck->isChecked();
-    const int inFolder = recursive ? m_queue->pendingUnderFolder(folder)
-                                    : m_queue->pendingInFolder(currentFolderId());
-    m_bulkLabel->setText(inFolder > 1
-                             ? (recursive ? tr("%1 more pending in this folder and its subfolders")
-                                                .arg(inFolder - 1)
-                                          : tr("%1 more pending in this folder").arg(inFolder - 1))
-                             : QString());
-    m_bulkButton->setEnabled(inFolder > 1);
-    m_ignoreFolderButton->setEnabled(currentFolderId() > 0);
-    m_organiseButton->setEnabled(!folder.isEmpty());
-    m_search->clear();
-    updateTreeTaxonButton();
-    updateDecisionButtons();
+    const bool identifying = m_queueProxy->bucket() == ReviewQueueFilterProxy::Bucket::NoCandidate;
+    m_bar->setRecent(identifying ? m_recent : QList<Choice>());
+    populateCandidates();
 }
 
-void ReviewPane::populateCandidates(const QList<pl::match::TaxonCandidate> &candidates,
-                                    qint64 preselectInatId)
+void ReviewPane::populateCandidates()
 {
-    m_candidates->clear();
-    for (const auto &c : candidates) {
-        QString label = c.name;
-        if (!c.commonName.isEmpty() && c.commonName != c.name)
-            label += QStringLiteral("  ·  %1").arg(c.commonName);
-        label += QStringLiteral("   [%1").arg(c.rank);
-        if (!c.matchedVia.isEmpty())
-            label += QStringLiteral(", %1").arg(c.matchedVia);
-        if (c.score > 0.0)
-            label += QStringLiteral(" %1%").arg(int(c.score * 100));
-        label += QLatin1Char(']');
-
-        auto *item = new QListWidgetItem(label, m_candidates);
-        item->setToolTip(label);
-        item->setData(Qt::UserRole, c.inatId);
-        if (c.inatId == preselectInatId)
-            m_candidates->setCurrentItem(item);
+    const QModelIndex idx = currentPhoto();
+    const qint64 guess = idx.data(ReviewQueueModel::GuessInatIdRole).toLongLong();
+    QList<Choice> choices;
+    for (const pl::match::TaxonCandidate &c : m_finder.forCapture(currentCaptureId()))
+        choices << toChoice(c);
+    // The guess first, among them or not (iNaturalist's isn't from the name).
+    if (guess > 0) {
+        Choice first{guess, idx.data(ReviewQueueModel::GuessNameRole).toString(),
+                     idx.data(ReviewQueueModel::GuessCommonNameRole).toString(), {},
+                     idx.data(ReviewQueueModel::SuggestedRole).toBool() ? tr("iNaturalist suggestion") : QString(),
+                     idx.data(ReviewQueueModel::ConfidenceRole).toDouble()};
+        for (const Choice &c : std::as_const(choices))
+            if (c.inatId == guess)
+                first = c;
+        choices.removeIf([guess](const Choice &c) { return c.inatId == guess; });
+        choices.prepend(first);
     }
-    if (!m_candidates->currentItem() && m_candidates->count() > 0)
-        m_candidates->setCurrentRow(0);
+    m_bar->setChoices(choices, guess);   // no guess: nothing chosen, so nothing confirmed by mistake
 }
 
 void ReviewPane::runSearch(const QString &text)
 {
-    if (text.trimmed().size() < 3) {
-        // Restore the auto-suggested candidates without disturbing the search box
-        // or the queue selection.
-        const QModelIndex idx = m_queueView->currentIndex();
-        if (idx.isValid())
-            populateCandidates(m_finder.forCapture(currentCaptureId()),
-                               idx.data(ReviewQueueModel::GuessInatIdRole).toLongLong());
-        return;
-    }
-    populateCandidates(m_finder.search(text), 0);
+    QList<Choice> found;
+    const bool searching = text.trimmed().size() >= 3;
+    if (searching)
+        for (const pl::match::TaxonCandidate &c : m_finder.search(text))
+            found << toChoice(c);
+    m_bar->setResults(found, searching);
 }
 
 void ReviewPane::rescalePhotos()
@@ -1131,36 +1376,24 @@ void ReviewPane::rescalePhotos()
 
 void ReviewPane::renderCaptureInfo()
 {
-    if (m_captureName.isEmpty() && m_captureFolder.isEmpty()) {
-        m_panel->showEmpty(tr("Select a photo in the queue"));
-        return;
-    }
-    using Tone = PhotoPanel::Tone;
-    const bool identifying = m_queueProxy->bucket() == ReviewQueueFilterProxy::Bucket::NoCandidate;
-    QList<PhotoPanel::Badge> badges{{identifying ? Tone::Warn : Tone::Accent,
-                                     identifying ? tr("Needs identifying") : tr("To confirm")}};
-    if (const int n = int(selectedCaptureIds().size()); n > 1)
-        badges.append({Tone::Muted, tr("%1 selected").arg(n)});
-    m_panel->setHeader(m_captureName, {}, badges);
-    const int w = qMax(80, m_panel->width() - 32);
-    const QString shortFolder = m_panel->fontMetrics().elidedText(m_captureFolder, Qt::ElideLeft, w);
-    m_panel->setRows({
-        {tr("Taken"), m_captureTaken.isEmpty() ? PhotoPanel::muted(tr("Not known")) : m_captureTaken.toHtmlEscaped(), {}},
-        {tr("Where"), m_captureWhere.isEmpty() ? PhotoPanel::muted(tr("No location")) : m_captureWhere.toHtmlEscaped(), {}},
-        {tr("Folder"), shortFolder.toHtmlEscaped(), m_captureFolder},
-    });
+    QStringList parts{m_captureName, m_captureTaken.isEmpty() ? tr("Date not known") : m_captureTaken};
+    parts << QFileInfo(m_captureFolder).fileName();
+    parts << (m_captureWhere.isEmpty() ? tr("No location") : m_captureWhere);
+    m_photoInfo->setText(parts.join(QStringLiteral(" \u00B7 ")));
+    m_photoInfo->setToolTip(m_captureFolder);
 }
 
 void ReviewPane::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    arrangePhotos();
     rescalePhotos();
-    renderCaptureInfo();
 }
 
 void ReviewPane::clearReferencePhoto()
 {
     m_refDebounce->stop();
+    m_refColumn->hide();   // no name chosen: your photo has the room
     m_refTaxonInatId = 0;
     m_refPendingUrl.clear();
     m_refPixmapSrc = QPixmap();
@@ -1177,6 +1410,7 @@ void ReviewPane::updateReferencePhoto()
         clearReferencePhoto();
         return;
     }
+    m_refColumn->show();
     if (inat == m_refTaxonInatId)
         return;   // already resolved for this taxon
 
@@ -1278,14 +1512,21 @@ void ReviewPane::afterDecisions(const QList<qint64> &captureIds,
     m_sessionDecided += int(captureIds.size());
     int pos = m_queueGroup->captureNumberOf(m_queueView->currentIndex());
     // Several decided: carry on from the first of them in the list.
-    for (int r = 0; r < visibleQueueCount() && captureIds.size() > 1; ++r) {
-        if (captureIds.contains(visibleQueueIndex(r).data(ReviewQueueModel::CaptureIdRole).toLongLong())) {
+    const QSet<qint64> decided(captureIds.cbegin(), captureIds.cend());
+    for (int r = 0, n = visibleQueueCount(); r < n && decided.size() > 1; ++r) {
+        const QModelIndexList photos = m_queueGroup->photos(visibleQueueIndex(r));
+        if (std::any_of(photos.cbegin(), photos.cend(), [&](const QModelIndex &p) {
+                return decided.contains(p.data(ReviewQueueModel::CaptureIdRole).toLongLong());
+            })) {
             pos = r;
             break;
         }
     }
+    m_shownId = 0;
     // By id on the source; proxy + group model follow.
-    m_queue->dropCaptures(QSet<qint64>(captureIds.cbegin(), captureIds.cend()));
+    m_keepingPlace = true;
+    m_queue->dropCaptures(decided);
+    m_keepingPlace = false;
     if (visibleQueueCount() > 0) {
         const int row = qBound(0, pos < 0 ? 0 : pos, visibleQueueCount() - 1);
         selectCapture(visibleQueueIndex(row));
@@ -1310,13 +1551,10 @@ void ReviewPane::undo()
     }
     m_sessionDecided = qMax(0, m_sessionDecided - back);
     const qint64 cid = entry.first().captureId;
-    m_queue->reload();
-    for (int r = 0; r < visibleQueueCount(); ++r) {
-        const QModelIndex idx = visibleQueueIndex(r);
-        if (idx.data(ReviewQueueModel::CaptureIdRole).toLongLong() == cid) {
-            selectCapture(idx);
-            break;
-        }
+    keepPlace([this] { m_queue->reload(); });
+    if (const QModelIndex leaf = leafOf(cid); leaf.isValid()) {
+        m_shownId = 0;
+        selectCapture(leaf);
     }
     showCurrent();
     emit queueChanged();
@@ -1325,16 +1563,17 @@ void ReviewPane::undo()
 void ReviewPane::updateUndoButton()
 {
     const int n = int(m_undoStack.size());
-    m_undoButton->setText(n > 1 ? tr("&Undo (%1)").arg(n) : tr("&Undo"));
-    m_undoButton->setEnabled(n > 0);
-    m_undoButton->setToolTip(
+    ReviewDecisionBar::setKeyed(m_bar->undo, n > 1 ? tr("&Undo (%1)").arg(n) : tr("&Undo"), QStringLiteral("U"));
+    m_bar->undo->setEnabled(n > 0);
+    m_bar->undo->setToolTip(
         n > 0 ? tr("Undo the last decision (U or Ctrl+Z): its photos go back as they were, with "
-                   "the engine's guess. %n decision(s) can be undone.", nullptr, n)
+                   "the engine's guess. %1 can be undone, one at a time.").arg(n)
               : tr("Undo the last decision (U or Ctrl+Z)"));
 }
 
 void ReviewPane::setBucket(int bucket)
 {
+    m_shownId = 0;
     m_queueProxy->setBucket(ReviewQueueFilterProxy::Bucket(bucket));
     m_queueGroup->setGroupBy(ReviewQueueFilterProxy::Bucket(bucket) == ReviewQueueFilterProxy::Bucket::NoCandidate
                                  ? ReviewQueueGroupModel::GroupBy::FolderAndDate
@@ -1384,8 +1623,8 @@ void ReviewPane::updateEmptyCard()
         m_emptyTitle->setText(tr("Nothing to review"));
         m_emptyText->setText(
             m_sessionDecided > 0
-                ? tr("You decided %n photo(s) this session, and every photo is decided. New photos join the "
-                     "queue once they're in the library and matched.", nullptr, m_sessionDecided)
+                ? tr("You decided %1 this session, and every photo is decided. New photos join the "
+                     "queue once they're in the library and matched.").arg(photosText(m_sessionDecided))
                 : tr("Every photo is decided. New photos join the queue once they're in the library and "
                      "matched."));
     } else if (filtered) {
@@ -1413,7 +1652,7 @@ void ReviewPane::updateProgress()
 {
     const int left = m_queue->queueCount();
     m_progressText->setText(m_sessionDecided > 0 ? tr("%1 decided this session \u00B7 %2 left").arg(m_sessionDecided).arg(left)
-                            : left > 0           ? tr("%n photo(s) left to review", nullptr, left)
+                            : left > 0           ? tr("%1 left to review").arg(photosText(left))
                                                  : tr("Nothing left to review"));
     m_progressBar->setRange(0, qMax(1, m_sessionDecided + left));
     m_progressBar->setValue(m_sessionDecided);
@@ -1435,13 +1674,11 @@ void ReviewPane::setIdentify(std::function<IdentifyPanel *()> makePanel, EnsureK
     m_identify = m_makePanel();
     m_identify->setParent(this);
     m_identify->hide();
-    auto *box = static_cast<QBoxLayout *>(m_candidates->parentWidget()->layout());
-    box->insertWidget(box->indexOf(m_candidates), m_identify, 2);
+    m_bar->insertPanel(m_identify);
     connect(m_identify, &IdentifyPanel::chosen, this, [this](const taxonomy::Taxon &taxon) {
         useIdentified(currentCaptureId(), taxon);
     });
-    m_identifyButton->setVisible(m_advanced);
-    updateKeyChips();
+    updateDecisionButtons();
 }
 
 pl::inat::IdentifyRequest ReviewPane::identifyRequest(qint64 captureId, const QString &path) const
@@ -1463,7 +1700,7 @@ pl::inat::IdentifyRequest ReviewPane::identifyRequest(qint64 captureId, const QS
 
 void ReviewPane::identifyCurrent()
 {
-    const QModelIndex idx = m_queueView->currentIndex();
+    const QModelIndex idx = currentPhoto();
     const qint64 cid = currentCaptureId();
     if (!m_identify || !m_advanced || cid <= 0 || !idx.isValid())
         return;
@@ -1481,23 +1718,8 @@ void ReviewPane::useIdentified(qint64 captureId, const taxonomy::Taxon &taxon)
     m_ensureKnown(taxon, [this, captureId, taxon] {
         if (captureId != currentCaptureId())
             return;   // moved on meanwhile
-        QListWidgetItem *item = nullptr;
-        for (int i = 0; i < m_candidates->count(); ++i) {
-            if (m_candidates->item(i)->data(Qt::UserRole).toLongLong() == taxon.inatId)
-                item = m_candidates->item(i);
-        }
-        if (!item) {
-            QString label = taxon.name;
-            if (!taxon.commonName.isEmpty() && taxon.commonName != taxon.name)
-                label += QStringLiteral("  ·  %1").arg(taxon.commonName);
-            label += QStringLiteral("   [%1, %2]").arg(taxon.rank, tr("iNaturalist suggestion"));
-            item = new QListWidgetItem(label);
-            item->setData(Qt::UserRole, taxon.inatId);
-            m_candidates->insertItem(0, item);
-        }
-        m_candidates->setCurrentItem(item);
-        m_confirmButton->setEnabled(true);
-        m_confirmButton->setFocus();
+        m_bar->choose({taxon.inatId, taxon.name, taxon.commonName, taxon.rank, tr("iNaturalist suggestion"), 0});
+        m_bar->confirm->setFocus();
     });
 }
 
@@ -1507,13 +1729,13 @@ void ReviewPane::confirm()
         return;
     const QList<qint64> ids = selectedCaptureIds();
     const qint64 taxon = chosenTaxonInatId();
-    if (ids.isEmpty())
+    if (ids.isEmpty() || taxon <= 0)
         return;
+    const Choice choice = m_bar->chosen();
+    rememberName(choice);
     // Several at once: no question first -- it's done, and the notice offers Undo.
     const int differing = ids.size() > 1 && taxon > 0 ? differingGuesses(taxon) : 0;
-    const QListWidgetItem *item = m_candidates->currentItem();
-    const QString name = item ? item->text().section(QStringLiteral("  ·  "), 0, 0).section(QStringLiteral("   ["), 0, 0)
-                              : QString();
+    const QString name = choice.name;
     const int depth = int(m_undoStack.size());
     decideEach(ids, [this, taxon](qint64 cid) { return m_reviewer.confirm(cid, taxon); });
     if (!m_notices || ids.size() < 2 || m_undoStack.size() == depth)
@@ -1522,7 +1744,7 @@ void ReviewPane::confirm()
     Notice n;
     n.key = QStringLiteral("review-confirm");
     n.timeoutMs = 10000;
-    n.text = tr("Confirmed %n photo(s) as %1.", nullptr, confirmed).arg(name);
+    n.text = tr("Confirmed %1 as %2.").arg(photosText(confirmed), name);
     if (differing > 0)
         n.text += QLatin1Char(' ') + tr("%n of them had a different guess, or none.", nullptr, differing);
     // Undo while it's still the last decision: later ones come off first, with U.
@@ -1537,24 +1759,20 @@ void ReviewPane::setTreeTaxon(qint64 inatId, const QString &name)
 {
     m_treeTaxonInatId = inatId;
     m_treeTaxonName = name;
-    updateTreeTaxonButton();
+    updateTreeTaxonAction();
 }
 
-void ReviewPane::updateTreeTaxonButton()
+void ReviewPane::updateTreeTaxonAction()
 {
     const bool haveTaxon = m_treeTaxonInatId > 0;
-    const QString text = haveTaxon && !m_treeTaxonName.isEmpty()
-                             ? tr("Use Selected Taxon on Tree — %1").arg(m_treeTaxonName)
-                             : tr("Use Selected Taxon on Tree");
-    // The panel is narrow: a long name is shortened, and in full on the tooltip.
-    const int room = qMax(120, m_panel->width() - 56);
-    m_useTreeTaxon->setText(m_useTreeTaxon->fontMetrics().elidedText(text, Qt::ElideRight, room));
-    m_useTreeTaxon->setToolTip(tr("Confirm this photo as the taxon currently selected in the Reference "
-                                  "Trees panel%1. (Ctrl+T; F9 shows the panel)")
-                                   .arg(haveTaxon && !m_treeTaxonName.isEmpty()
-                                            ? QStringLiteral(" (%1)").arg(m_treeTaxonName)
-                                            : QString()));
-    m_useTreeTaxon->setEnabled(haveTaxon && currentCaptureId() > 0);
+    m_bar->treeAction->setText((haveTaxon && !m_treeTaxonName.isEmpty()
+                                    ? tr("Use the Tree's Selected Name: %1")
+                                          .arg(QString(m_treeTaxonName).replace(QLatin1Char('&'), QStringLiteral("&&")))
+                                    : tr("Use the Tree's Selected Name"))
+                               + QStringLiteral("\tCtrl+T"));
+    m_bar->treeAction->setToolTip(tr("Confirm these photos as the taxon selected in the Reference Trees panel (F9 "
+                                     "shows it)"));
+    m_bar->treeAction->setEnabled(haveTaxon && !selectedCaptureIds().isEmpty());
 }
 
 void ReviewPane::useTreeTaxon()
@@ -1565,6 +1783,7 @@ void ReviewPane::useTreeTaxon()
     const qint64 taxon = m_treeTaxonInatId;
     if (ids.isEmpty() || taxon <= 0)
         return;
+    rememberName({taxon, m_treeTaxonName, {}, {}, {}, 0});
     decideEach(ids, [this, taxon](qint64 cid) { return m_reviewer.confirm(cid, taxon); });
 }
 
@@ -1610,19 +1829,18 @@ void ReviewPane::applyToFolder()
     if (folderId <= 0 || taxon <= 0)
         return;
 
-    const bool recursive = m_recursiveCheck->isChecked();
-    const QModelIndex idx = m_queueView->currentIndex();
+    const bool recursive = m_bar->subfoldersAction->isChecked();
+    const QModelIndex idx = currentPhoto();
     const QString folder = idx.data(ReviewQueueModel::FolderPathRole).toString();
     const int pending = recursive ? m_queue->pendingUnderFolder(folder)
                                   : m_queue->pendingInFolder(folderId);
     Confirm c;
     c.title = tr("Apply to Folder");
-    c.text = recursive ? tr("Apply the selected taxon to %1 pending photo(s) in \"%2\" and its subfolders?")
-                             .arg(pending)
-                             .arg(folder)
-                       : tr("Apply the selected taxon to %1 pending photo(s) in \"%2\"?").arg(pending).arg(folder);
+    c.text = recursive ? tr("Name %1 in \"%2\" and its subfolders %3?")
+                             .arg(photosText(pending), folder, m_bar->chosen().label())
+                       : tr("Name %1 in \"%2\" %3?").arg(photosText(pending), folder, m_bar->chosen().label());
     c.detail = tr("This can't be undone.");
-    c.accept = tr("Apply to %1 Photo(s)").arg(pending);
+    c.accept = tr("Apply to %1").arg(photosText(pending));
     c.risky = true;
     if (!ConfirmDialog::ask(this, c))
         return;
@@ -1632,10 +1850,7 @@ void ReviewPane::applyToFolder()
         return;
     m_sessionDecided += changed;
 
-    m_queue->reload();
-    if (visibleQueueCount() > 0)
-        selectCapture(visibleQueueIndex(0));
-    showCurrent();
+    keepPlace([this] { m_queue->reload(); });
     emit queueChanged();
 }
 
@@ -1647,13 +1862,13 @@ void ReviewPane::ignoreFolder()
     if (folderId <= 0)
         return;
 
-    const QModelIndex idx = m_queueView->currentIndex();
+    const QModelIndex idx = currentPhoto();
     const QString folder = idx.data(ReviewQueueModel::FolderPathRole).toString();
     const int pending = m_queue->pendingUnderFolder(folder);
     Confirm c;
     c.title = tr("Ignore Folder");
     c.text = tr("Mark \"%1\" and its subfolders as not-a-taxon?").arg(folder);
-    c.detail = tr("%1 pending photo(s) will leave the review queue. This can't be undone.").arg(pending);
+    c.detail = tr("Leaving Review: %1. This can't be undone.").arg(photosText(pending));
     c.accept = tr("Ignore Folder");
     c.risky = true;
     if (!ConfirmDialog::ask(this, c))
@@ -1664,10 +1879,7 @@ void ReviewPane::ignoreFolder()
         return;
     m_sessionDecided += ignored;
 
-    m_queue->reload();
-    if (visibleQueueCount() > 0)
-        selectCapture(visibleQueueIndex(0));
-    showCurrent();
+    keepPlace([this] { m_queue->reload(); });
     emit queueChanged();
 }
 

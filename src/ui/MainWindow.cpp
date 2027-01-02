@@ -6573,6 +6573,13 @@ void MainWindow::buildCentralWidget()
                                   m_app.photoCache(), this);
     connect(m_reviewPane, &ReviewPane::inatMatchRequested, this, &MainWindow::matchReviewPhotosWithInat);
     connect(m_reviewPane, &ReviewPane::suggestNamesRequested, this, &MainWindow::suggestNames);
+    m_reviewPane->setLibraryRoots([this] { return m_app.settings().watchedRoots(); });
+    connect(m_reviewPane, &ReviewPane::refreshRequested, this, &MainWindow::refreshReview);
+    connect(m_reviewPane, &ReviewPane::countChanged, this, &MainWindow::updateReviewTabText);
+    connect(m_reviewPane, &ReviewPane::lookForGoneRequested, this,
+            [this](const QList<int> &ids) { missingPhotos(ids, MissingStart::Look); });
+    connect(m_reviewPane, &ReviewPane::removeGoneRequested, this,
+            [this](const QList<int> &ids) { missingPhotos(ids, MissingStart::Remove); });
     // Nothing left to review: bring more in, match it, or organise new photos.
     m_reviewPane->setNextStepActions({m_scanAction, m_matchAction, m_viewOrganiseAction});
     m_reviewPane->setNoticeCenter(&m_app.notices());
@@ -6894,6 +6901,94 @@ QList<qint64> MainWindow::neverMatchedCaptures() const
         while (q.next())
             ids << q.value(0).toLongLong();
     return ids;
+}
+
+QList<qint64> MainWindow::renamedSinceMatched() const
+{
+    // In Review, matched under a name or folder they no longer have.
+    QList<qint64> ids;
+    QSqlQuery q(QSqlDatabase::database(m_app.database().connectionName(), false));
+    if (q.exec(QStringLiteral(
+            "SELECT DISTINCT c.id FROM capture c JOIN folder f ON f.id = c.folder_id "
+            "JOIN capture_match m ON m.capture_id = c.id "
+            "WHERE m.decided_by = 'engine' AND m.status = 'pending' AND m.decided_name_text IS NOT NULL "
+            "  AND m.decided_name_text <> COALESCE(c.name_text, '') || '|' || f.path")))
+        while (q.next())
+            ids << q.value(0).toLongLong();
+    return ids;
+}
+
+void MainWindow::refreshReview()
+{
+    const QList<qint64> before = m_reviewPane->queueIds();
+    m_reviewPane->setRefreshing(true);
+    // Last: the files, then what's changed since.
+    const auto finish = [this, before] {
+        m_reviewPane->reload();
+        m_reviewPane->checkFiles([this, before](int) {
+            m_reviewPane->setRefreshing(false);
+            updateReviewTabText();
+            const QList<qint64> now = m_reviewPane->queueIds(), all = m_reviewPane->queueIds(true);
+            const QSet<qint64> was(before.cbegin(), before.cend()), here(now.cbegin(), now.cend()),
+                known(all.cbegin(), all.cend());
+            int gone = 0;
+            QStringList left;
+            for (qint64 id : was) {
+                if (known.contains(id) && !here.contains(id))
+                    ++gone;
+                else if (!here.contains(id))
+                    left << QString::number(id);
+            }
+            int settled = 0;
+            QSqlQuery q(QSqlDatabase::database(m_app.database().connectionName(), false));
+            if (!left.isEmpty()
+                && q.exec(QStringLiteral("SELECT COUNT(DISTINCT capture_id) FROM capture_match "
+                                         "WHERE taxon_id IS NOT NULL AND status NOT IN ('pending', 'rejected') "
+                                         "AND capture_id IN (%1)").arg(left.join(QLatin1Char(','))))
+                && q.next())
+                settled = q.value(0).toInt();
+            const int others = int(left.size()) - settled;
+            const int added = int((QSet<qint64>(here) - was).size());
+            QStringList parts;
+            if (settled > 0)
+                parts << (settled == 1 ? tr("1 photo now has a name") : tr("%1 photos now have a name").arg(settled));
+            if (gone > 0)
+                parts << (gone == 1 ? tr("1 photo isn't where it was") : tr("%1 photos aren't where they were").arg(gone));
+            if (others > 0)
+                parts << (others == 1 ? tr("1 other photo left") : tr("%1 other photos left").arg(others));
+            if (added > 0)
+                parts << (added == 1 ? tr("1 photo was added") : tr("%1 photos were added").arg(added));
+            m_app.notices().ok(parts.isEmpty() ? tr("Review is up to date: nothing has changed.")
+                                               : tr("Review is up to date: %1.").arg(parts.join(QStringLiteral(", "))),
+                               QStringLiteral("review-refresh"));
+        });
+    };
+    // A shared catalogue this computer isn't editing: only its files are looked at.
+    if (!m_app.catalogueEditable() || m_app.settings().watchedRoots().isEmpty()) {
+        finish();
+        return;
+    }
+    requestScan([this, finish] {
+        // Once the scan has reported itself done (and its own match, for any renamed).
+        QTimer::singleShot(0, this, [this, finish] {
+            auto &matcher = m_app.matchService();
+            if (matcher.isRunning()) {
+                connect(&matcher, &match::MatchService::finished, this,
+                        [finish](const match::MatchEngine::Stats &) { finish(); }, Qt::SingleShotConnection);
+                return;
+            }
+            const QList<qint64> ids = m_reviewPane->queueIds();
+            if (ids.isEmpty() || !m_lastScanCompleted || m_matchAfterScanPending) {
+                finish();
+                return;
+            }
+            connect(&matcher, &match::MatchService::finished, this,
+                    [finish](const match::MatchEngine::Stats &) { finish(); }, Qt::SingleShotConnection);
+            m_groupMatchName.clear();
+            m_matchingDownload = false;
+            matcher.startForCaptures(ids);
+        });
+    });
 }
 
 void MainWindow::updateUnmatchedHint()
@@ -8914,8 +9009,23 @@ void MainWindow::onScanFinished(const scan::ScanSummary &summary)
         m_bestShotModel->reload();
         if (m_untreedModel)
             m_untreedModel->reload();
-        m_reviewPane->reload();
         refreshCoverage();
+    }
+    m_reviewPane->reload();   // keeps its place, and looks for its files again
+    updateReviewTabText();
+    // Photos in Review renamed or moved since they were matched: again, by
+    // their new names, unless a match that takes them is about to run.
+    if (summary.ok() && !summary.cancelled && m_app.catalogueEditable()) {
+        QTimer::singleShot(0, this, [this] {
+            if (m_app.scanService().isRunning() || m_app.matchService().isRunning() || m_matchAfterScanPending
+                || m_inatPipelineActive)
+                return;
+            if (const QList<qint64> renamed = renamedSinceMatched(); !renamed.isEmpty()) {
+                m_groupMatchName.clear();
+                m_matchingDownload = false;
+                m_app.matchService().startForCaptures(renamed);
+            }
+        });
     }
     updateEmptyState();
     m_app.libraryWatcher().refresh();

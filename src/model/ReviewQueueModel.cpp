@@ -12,6 +12,8 @@
 #include <QSqlQuery>
 #include <QStringList>
 
+#include <algorithm>
+
 namespace pl::model {
 namespace {
 
@@ -87,11 +89,14 @@ QVariant ReviewQueueModel::data(const QModelIndex &index, int role) const
     case NoteRole:           return row.note;
     case QualifierRole:      return row.qualifier;
     case SearchTextRole:
-        return QStringList{row.nameText, row.baseName, row.folderPath, row.guessName}
+        return QStringList{row.nameText, row.baseName, row.folderPath, row.guessName, row.guessCommon}
             .join(QLatin1Char(' '));
     case HasCandidateRole:   return row.guessInatId > 0;
     case CapturedOnRole:     return row.capturedOn;
     case SuggestedRole:      return row.suggested;
+    case CapturedAtRole:     return row.capturedAt;
+    case PreviewHashRole:    return row.previewHash;
+    case GuessCommonNameRole: return row.guessCommon;
     default:                 return {};
     }
 }
@@ -101,6 +106,7 @@ void ReviewQueueModel::reload()
     beginResetModel();
     m_rows.clear();
     m_rowsByHash.clear();
+    m_goneHere.clear();
 
     if (m_db.isOpen()) {
         QSqlQuery q(QSqlDatabase::database(m_db.connectionName(), false));
@@ -111,7 +117,7 @@ void ReviewQueueModel::reload()
             "     ORDER BY (r.kind='raw'), r.id LIMIT 1), "
             "  (SELECT r.content_hash FROM rendition r WHERE r.capture_id = c.id "
             "     ORDER BY (r.kind='raw'), r.id LIMIT 1), "
-            "  m.confidence, m.note, m.qualifier, t.name, t.inat_id, c.captured_on, m.decided_by "
+            "  m.confidence, m.note, m.qualifier, t.name, t.inat_id, c.captured_on, m.decided_by, t.common_name "
             "FROM capture c JOIN folder f ON f.id = c.folder_id "
             "LEFT JOIN capture_match m ON m.id = ("
             "   SELECT id FROM capture_match WHERE capture_id = c.id "
@@ -124,6 +130,10 @@ void ReviewQueueModel::reload()
         while (q.next()) {
             Row row;
             row.id = q.value(0).toLongLong();
+            if (m_gone.contains(row.id)) {
+                m_goneHere.insert(row.id);
+                continue;
+            }
             row.folderId = q.value(1).toInt();
             row.folderPath = q.value(2).toString();
             row.baseName = q.value(3).toString();
@@ -135,7 +145,11 @@ void ReviewQueueModel::reload()
             row.qualifier = q.value(9).toString();
             row.guessName = q.value(10).toString();
             row.guessInatId = q.value(11).toLongLong();
-            row.capturedOn = QDate::fromString(q.value(12).toString().left(10), Qt::ISODate);
+            QString when = q.value(12).toString().left(19);
+            row.capturedOn = QDate::fromString(when.left(10), Qt::ISODate);
+            if (when.size() > 10)   // a time, not just the day
+                row.capturedAt = QDateTime::fromString(when.replace(QLatin1Char(' '), QLatin1Char('T')), Qt::ISODate);
+            row.guessCommon = q.value(14).toString();
             row.suggested = q.value(13).toString() == QLatin1String("vision");
             if (!row.previewHash.isEmpty())
                 m_rowsByHash[row.previewHash].append(int(m_rows.size()));
@@ -144,6 +158,30 @@ void ReviewQueueModel::reload()
     }
 
     endResetModel();
+}
+
+bool ReviewQueueModel::setGone(const QSet<qint64> &captureIds)
+{
+    m_gone = captureIds;
+    // Any on show that are gone now, or left out that are back?
+    const bool changed = std::any_of(m_rows.cbegin(), m_rows.cend(),
+                                     [this](const Row &row) { return m_gone.contains(row.id); })
+                         || std::any_of(m_goneHere.cbegin(), m_goneHere.cend(),
+                                        [this](qint64 id) { return !m_gone.contains(id); });
+    if (changed)
+        reload();
+    return changed;
+}
+
+QList<qint64> ReviewQueueModel::captureIds(bool withGone) const
+{
+    QList<qint64> ids;
+    ids.reserve(m_rows.size());
+    for (const Row &row : m_rows)
+        ids << row.id;
+    if (withGone)
+        ids.append(QList<qint64>(m_goneHere.cbegin(), m_goneHere.cend()));
+    return ids;
 }
 
 void ReviewQueueModel::dropCapture(qint64 captureId)

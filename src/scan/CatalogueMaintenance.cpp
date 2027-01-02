@@ -2,6 +2,10 @@
 
 #include "raw/RawPreview.h"
 
+#include <QDir>
+#include <QHash>
+#include <QRegularExpression>
+#include <algorithm>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QSqlDatabase>
@@ -163,6 +167,94 @@ CatalogueMaintenance::capturesWithMissingFiles(const QSet<QString> &elsewhere) c
     }
     flush();
 
+    return out;
+}
+
+QList<CatalogueMaintenance::CaptureFiles> CatalogueMaintenance::filesOf(const QList<qint64> &captureIds) const
+{
+    m_error.clear();
+    QList<CaptureFiles> out;
+    QHash<qint64, int> at;
+    QSqlQuery q(QSqlDatabase::database(m_connectionName, false));
+    q.setForwardOnly(true);
+    constexpr int kChunk = 500;
+    for (int from = 0; from < captureIds.size(); from += kChunk) {
+        QStringList ids;
+        for (qint64 id : captureIds.mid(from, kChunk))
+            ids << QString::number(id);
+        if (!q.exec(QStringLiteral("SELECT c.id, f.path, r.path FROM capture c "
+                                   "JOIN folder f ON f.id = c.folder_id "
+                                   "LEFT JOIN rendition r ON r.capture_id = c.id "
+                                   "WHERE c.id IN (%1)")
+                        .arg(ids.join(QLatin1Char(','))))) {
+            m_error = q.lastError().text();
+            return {};
+        }
+        while (q.next()) {
+            const qint64 id = q.value(0).toLongLong();
+            auto it = at.constFind(id);
+            if (it == at.constEnd()) {
+                it = at.insert(id, int(out.size()));
+                out.append({id, q.value(1).toString(), {}});
+            }
+            if (const QString path = q.value(2).toString(); !path.isEmpty())
+                out[*it].paths << path;
+        }
+    }
+    return out;
+}
+
+namespace {
+
+// The folder a removable or network drive appears at ("/media/me/Photos",
+// "E:/"); empty when the path isn't on one.
+QString driveOf(const QString &path)
+{
+    static const QRegularExpression drive(
+        QStringLiteral("^(/media/[^/]+/[^/]+|/run/media/[^/]+/[^/]+|/mnt/[^/]+|/Volumes/[^/]+|[A-Za-z]:|//[^/]+/[^/]+)(/|$)"));
+    const QRegularExpressionMatch m = drive.match(path);
+    if (!m.hasMatch())
+        return {};
+    return m.captured(1).endsWith(QLatin1Char(':')) ? m.captured(1) + QLatin1Char('/') : m.captured(1);
+}
+
+// Not there, or an empty folder (where a drive would be, unplugged).
+bool isAway(const QString &dir)
+{
+    const QFileInfo info(dir);
+    return !info.isDir() || QDir(dir).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+}
+
+} // namespace
+
+CatalogueMaintenance::FileCheck CatalogueMaintenance::checkFiles(const QList<CaptureFiles> &captures,
+                                                                 const QStringList &roots,
+                                                                 const QSet<QString> &elsewhere)
+{
+    FileCheck out;
+    QHash<QString, bool> away;   // asked once per folder
+    const auto gone = [&away](const QString &dir) {
+        const auto it = away.constFind(dir);
+        return it != away.constEnd() ? *it : *away.insert(dir, isAway(dir));
+    };
+    for (const CaptureFiles &c : captures) {
+        if (std::any_of(c.paths.cbegin(), c.paths.cend(), [&elsewhere](const QString &path) {
+                return elsewhere.contains(path) || QFileInfo::exists(path);
+            }))
+            continue;
+        out.gone.insert(c.captureId);
+        const QString folder = QDir::cleanPath(QDir::fromNativeSeparators(c.folderPath));
+        bool unavailable = false;
+        for (const QString &r : roots) {
+            const QString root = QDir::cleanPath(QDir::fromNativeSeparators(r));
+            if (folder == root || folder.startsWith(root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/')))
+                unavailable = unavailable || gone(root);
+        }
+        if (const QString drive = driveOf(folder); !unavailable && !drive.isEmpty())
+            unavailable = gone(drive);
+        if (unavailable)
+            out.unavailable.insert(c.captureId);
+    }
     return out;
 }
 

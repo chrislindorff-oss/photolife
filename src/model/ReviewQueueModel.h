@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QDate>
+#include <QDateTime>
 #include <QHash>
 #include <QIcon>
 #include <QList>
@@ -40,6 +41,9 @@ public:
         HasCandidateRole, // true if the engine found any taxon candidate at all
         CapturedOnRole,   // QDate the photo was taken (invalid when unknown)
         SuggestedRole,    // true when the guess is iNaturalist's (Suggest Names)
+        CapturedAtRole,   // QDateTime it was taken (invalid when only the day, or nothing, is known)
+        PreviewHashRole,
+        GuessCommonNameRole,
     };
 
     ReviewQueueModel(pl::Database &db, pl::thumb::ThumbnailCache &thumbs,
@@ -51,6 +55,15 @@ public:
     void reload();
     void dropCapture(qint64 captureId);
     void dropCaptures(const QSet<qint64> &captureIds);   // several at once: one reset
+
+    // Photos whose files aren't where the catalogue has them: left out of the
+    // queue and its counts, by every reload() too, until they're back. True
+    // when that changed what's in the queue.
+    bool setGone(const QSet<qint64> &captureIds);
+    // Those of them that would be in the queue.
+    const QSet<qint64> &goneIds() const { return m_goneHere; }
+    // Everything in the queue, the gone ones too when asked.
+    QList<qint64> captureIds(bool withGone = false) const;
 
     int queueCount() const { return int(m_rows.size()); }
     int noCandidateCount() const;
@@ -68,11 +81,13 @@ private:
         QString previewPath;
         QString previewHash;
         QString guessName;
+        QString guessCommon;
         qint64 guessInatId = 0;
         double confidence = 0.0;
         QString note;
         QString qualifier;
         QDate capturedOn;
+        QDateTime capturedAt;
         bool suggested = false;
     };
 
@@ -81,6 +96,8 @@ private:
     pl::Database &m_db;
     pl::thumb::ThumbnailCache &m_thumbs;
     QList<Row> m_rows;
+    QSet<qint64> m_gone;        // as last checked
+    QSet<qint64> m_goneHere;    // those left out of m_rows
     QHash<QString, QList<int>> m_rowsByHash;
     QIcon m_placeholder;
 };

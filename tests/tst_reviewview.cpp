@@ -17,7 +17,9 @@
 #include "taxonomy/TaxonomyStore.h"
 #include "ui/KeysDialog.h"
 #include "app/NoticeCenter.h"
+#include "ui/ReviewDecisionBar.h"
 #include "ui/ReviewPane.h"
+#include "ui/ReviewRunStrip.h"
 
 #include <QAction>
 #include <QApplication>
@@ -28,7 +30,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QListView>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
@@ -200,7 +205,6 @@ private slots:
         QCOMPARE(transport->received.size() >= 1, true);
         QCOMPARE(transport->received.first().bearerToken, QStringLiteral("eyJ.token"));
 
-        // Among the candidates, not over them: both are on show.
         auto *suggestions = identify->findChild<QListWidget *>();
         QVERIFY(suggestions && suggestions->isVisible());
         QListWidgetItem *carnea = nullptr;
@@ -208,21 +212,13 @@ private slots:
             if (suggestions->item(i)->text().contains(QStringLiteral("Caladenia carnea")))
                 carnea = suggestions->item(i);
         QVERIFY(carnea);
-        QListWidget *candidates = nullptr;
-        for (QListWidget *l : pane->findChildren<QListWidget *>())
-            if (l != suggestions && !identify->isAncestorOf(l) && l->isVisible())
-                candidates = l;
-        QVERIFY(candidates);
         QVERIFY(identify->height() > 100);
-        QVERIFY(candidates->height() > 40);
-        QVERIFY(!identify->geometry().intersects(candidates->geometry()));
 
-        // Picking it makes it the chosen candidate, ready to confirm.
+        // Picking it makes it the chosen name, ready to confirm.
         emit suggestions->itemClicked(carnea);
         QCoreApplication::processEvents();
         QVERIFY(ensured);
-        QVERIFY(candidates->currentItem());
-        QCOMPARE(candidates->currentItem()->data(Qt::UserRole).toLongLong(), 101);
+        QCOMPARE(pane->findChild<ReviewDecisionBar *>()->chosen().inatId, 101);
         QVERIFY(confirmButton->isEnabled());
     }
 
@@ -308,7 +304,7 @@ private slots:
         QVERIFY(!QApplication::activeModalWidget());
         QCOMPARE(pane->queueCount(), before - 3);
         QCOMPARE(notices.postedCount(), 1);
-        QCOMPARE(notices.last().text, QStringLiteral("Confirmed 3 photo(s) as Caladenia carnea."));
+        QCOMPARE(notices.last().text, QStringLiteral("Confirmed 3 photos as Caladenia carnea."));
         QCOMPARE(notices.last().actions.size(), 1);
         QCOMPARE(notices.last().actions.first().label, QStringLiteral("Undo"));
 
@@ -317,6 +313,192 @@ private slots:
         QCOMPARE(pane->queueCount(), before);
         QCOMPARE(chipCount(pane.get(), QStringLiteral("To Confirm")), 3);
         QCOMPARE(pane->undoCount(), 0);
+    }
+
+    // The guess is the question and already chosen; without one nothing is,
+    // and C does nothing.
+    void theQuestionAndTheSearch()
+    {
+        auto pane = makePane();
+        auto *bar = pane->findChild<ReviewDecisionBar *>();
+        auto *queue = pane->findChild<QTreeView *>();
+        QVERIFY(bar && queue);
+        QCOMPARE(bar->chosen().inatId, 101);
+        QVERIFY(labelContaining(bar, QStringLiteral("Is this <b>Caladenia carnea</b>?")));
+        QCOMPARE(bar->noMatch->text(), QStringLiteral("No Match  (R)"));
+        QVERIFY(bar->genusAction->text().contains(QStringLiteral("Caladenia")));
+        QVERIFY(bar->genusAction->isEnabled());
+
+        for (QToolButton *b : pane->findChildren<QToolButton *>())
+            if (b->text().startsWith(QStringLiteral("Needs Identifying")))
+                b->click();
+        QCoreApplication::processEvents();
+        QVERIFY(labelContaining(bar, QStringLiteral("What is this?")));
+        QCOMPARE(bar->chosen().inatId, 0);
+        QVERIFY(!bar->confirm->isEnabled());
+        queue->setFocus();
+        press(queue, Qt::Key_C);
+        QCOMPARE(pane->queueCount(), 5);
+
+        // Searched for, and Enter takes the first found.
+        bar->search->setFocus();
+        QTest::keyClicks(bar->search, QStringLiteral("carnea"));
+        press(bar->search, Qt::Key_Return);
+        QCOMPARE(bar->chosen().inatId, 101);
+        QVERIFY(bar->search->text().isEmpty());
+        QVERIFY(bar->confirm->isEnabled());
+
+        // A refresh that changes nothing leaves the name chosen alone.
+        const qint64 shown = currentId(queue);
+        pane->reload();
+        QCOMPARE(currentId(queue), shown);
+        QCOMPARE(bar->chosen().inatId, 101);
+
+        // Confirmed, it's a name used lately: 1 chooses it for the next.
+        queue->setFocus();
+        press(queue, Qt::Key_C);
+        QCOMPARE(pane->queueCount(), 4);
+        QCOMPARE(bar->chosen().inatId, 0);
+        press(queue, Qt::Key_1);
+        QCOMPARE(bar->chosen().inatId, 101);
+        QCOMPARE(pane->queueCount(), 4);
+        press(queue, Qt::Key_U);
+        QCOMPARE(pane->queueCount(), 5);
+    }
+
+    // Photos taken together are one row; the ticked ones are decided, and
+    // the rest stay.
+    void runsAndTicks()
+    {
+        QSqlQuery q(QSqlDatabase::database(m_app->database().connectionName(), false));
+        QVERIFY(q.exec(QStringLiteral("SELECT id FROM capture WHERE base_name LIKE 'Caladenia%' ORDER BY base_name")));
+        QList<qint64> ids;
+        while (q.next())
+            ids << q.value(0).toLongLong();
+        QCOMPARE(ids.size(), 3);
+        const auto take = [&](int i, const QString &when) {
+            QVERIFY(q.exec(QStringLiteral("UPDATE capture SET captured_on = '%1' WHERE id = %2").arg(when).arg(ids.at(i))));
+        };
+        take(0, QStringLiteral("2025-10-01T10:00:00"));
+        take(1, QStringLiteral("2025-10-01T10:00:20"));
+        take(2, QStringLiteral("2025-10-01T10:00:45"));
+
+        auto pane = makePane();
+        auto *bar = pane->findChild<ReviewDecisionBar *>();
+        auto *strip = pane->findChild<ReviewRunStrip *>();
+        auto *queue = pane->findChild<QTreeView *>();
+        QCOMPARE(queue->model()->rowCount(queue->model()->index(0, 0)), 1);
+        QVERIFY(strip->isVisible());
+        QCOMPARE(strip->chosen(), ids);
+        QCOMPARE(bar->confirm->text(), QStringLiteral("&Confirm 3  (C)"));
+
+        // Unticked with a click on its tick; a click elsewhere shows it.
+        QListView *view = strip->view();
+        const QRect second = view->visualRect(view->model()->index(1, 0));
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, second.topLeft() + QPoint(12, 12));
+        QCOMPARE(strip->chosen(), (QList<qint64>{ids.at(0), ids.at(2)}));
+        QCOMPARE(bar->confirm->text(), QStringLiteral("&Confirm 2  (C)"));
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, second.center() + QPoint(10, 10));
+        QCOMPARE(strip->chosen().size(), 2);
+        QVERIFY(labelContaining(pane.get(), QStringLiteral("10:00")));
+        QCOMPARE(strip->count(), 3);
+
+        // Kept through a reload, and decisions leave it out.
+        pane->reload();
+        QCOMPARE(strip->chosen().size(), 2);
+        queue->setFocus();
+        press(queue, Qt::Key_C);
+        QCOMPARE(pane->queueCount(), 3);
+        QCOMPARE(currentId(queue), ids.at(1));
+        QVERIFY(!strip->isVisible());
+        press(queue, Qt::Key_U);
+        QCOMPARE(pane->queueCount(), 5);
+        QCOMPARE(strip->count(), 3);
+
+        // All unticked: nothing to decide.
+        for (qint64 id : ids)
+            strip->setChosen(id, false);
+        QVERIFY(!bar->confirm->isEnabled());
+        press(queue, Qt::Key_C);
+        press(queue, Qt::Key_R);
+        QCOMPARE(pane->queueCount(), 5);
+        QVERIFY(q.exec(QStringLiteral("UPDATE capture SET captured_on = NULL")));
+    }
+
+    // A photo whose file is gone leaves the list, the next is shown, and it's
+    // back when the file is. Undo doesn't bring it back before.
+    void goneFilesLeaveAndReturn()
+    {
+        auto pane = makePane();
+        auto *queue = pane->findChild<QTreeView *>();
+        const QString root = m_home.filePath(QStringLiteral("Lib"));
+        pane->setLibraryRoots([root] { return QStringList{root}; });
+        QSignalSpy counted(pane.get(), &ReviewPane::countChanged);
+        queue->setFocus();
+        press(queue, Qt::Key_Down);
+        const qint64 second = currentId(queue);
+        press(queue, Qt::Key_Down);
+        const qint64 third = currentId(queue);
+        press(queue, Qt::Key_Up);
+        QCOMPARE(currentId(queue), second);
+        const QString path = queue->currentIndex().data(ReviewQueueModel::PreviewPathRole).toString();
+        QVERIFY(QFile::rename(path, path + QStringLiteral(".away")));
+
+        int newly = -1;
+        const auto check = [&] {
+            newly = -1;
+            pane->checkFiles([&newly](int n) { newly = n; });
+            QTRY_VERIFY(newly >= 0);
+        };
+        check();
+        QCOMPARE(newly, 1);
+        QCOMPARE(pane->queueCount(), 4);
+        QCOMPARE(pane->goneCount(), 1);
+        QCOMPARE(pane->unavailableCount(), 0);
+        QCOMPARE(currentId(queue), third);
+        QCOMPARE(counted.count(), 1);
+        QPushButton *look = button(pane.get(), QStringLiteral("Look for It…"));
+        QPushButton *remove = button(pane.get(), QStringLiteral("Remove…"));
+        QVERIFY(look && look->isVisible() && remove && remove->isVisible());
+        QSignalSpy asked(pane.get(), &ReviewPane::lookForGoneRequested);
+        look->click();
+        QCOMPARE(asked.first().first().value<QList<int>>(), QList<int>{int(second)});
+
+        press(queue, Qt::Key_R);
+        press(queue, Qt::Key_U);
+        QCOMPARE(pane->queueCount(), 4);
+
+        QVERIFY(QFile::rename(path + QStringLiteral(".away"), path));
+        check();
+        QCOMPARE(newly, 0);
+        QCOMPARE(pane->queueCount(), 5);
+        QVERIFY(!look->isVisible());
+
+        // The whole library folder away: said so, and nothing to remove.
+        QVERIFY(QDir().rename(root, root + QStringLiteral("-away")));
+        check();
+        QCOMPARE(pane->queueCount(), 0);
+        QCOMPARE(pane->unavailableCount(), 5);
+        QCOMPARE(pane->goneCount(), 0);
+        QVERIFY(labelContaining(pane.get(), QStringLiteral("5 photos are on a drive")));
+        QVERIFY(!remove->isVisible());
+        QVERIFY(QDir().rename(root + QStringLiteral("-away"), root));
+        check();
+        QCOMPARE(pane->queueCount(), 5);
+    }
+
+    // F5 in Review is Refresh, whatever the window's own F5 does.
+    void f5Refreshes()
+    {
+        auto pane = makePane();
+        QSignalSpy refresh(pane.get(), &ReviewPane::refreshRequested);
+        auto *queue = pane->findChild<QTreeView *>();
+        queue->setFocus();
+        press(queue, Qt::Key_F5);
+        QCOMPARE(refresh.count(), 1);
+        pane->setRefreshing(true);
+        press(queue, Qt::Key_F5);
+        QCOMPARE(refresh.count(), 1);
     }
 
     void keysProgressAndTheEmptyCard()
@@ -339,7 +521,7 @@ private slots:
         }
         QVERIFY(queue && card && search && filter);
         QVERIFY(!card->isVisible());
-        QCOMPARE(progress(pane.get()), QStringLiteral("5 photo(s) left to review"));
+        QCOMPARE(progress(pane.get()), QStringLiteral("5 photos left to review"));
         QVERIFY(currentId(queue) > 0);
 
         // S skips: another photo, nothing decided.
@@ -365,19 +547,19 @@ private slots:
         QCOMPARE(pane->sessionDecided(), 1);
         QCOMPARE(progress(pane.get()), QStringLiteral("1 decided this session \u00B7 4 left"));
         QVERIFY(undo->isEnabled());
-        QCOMPARE(undo->text(), QStringLiteral("&Undo"));
+        QCOMPARE(undo->text(), QStringLiteral("&Undo  (U)"));
 
         // A second decision: Undo counts them.
         press(queue, Qt::Key_N);
         QCOMPARE(pane->queueCount(), 3);
         QCOMPARE(pane->undoCount(), 2);
-        QCOMPARE(undo->text(), QStringLiteral("&Undo (2)"));
+        QCOMPARE(undo->text(), QStringLiteral("&Undo (2)  (U)"));
 
         // U puts them back one at a time, each with its guess.
         press(queue, Qt::Key_U);
         QCOMPARE(pane->queueCount(), 4);
         QCOMPARE(pane->sessionDecided(), 1);
-        QCOMPARE(undo->text(), QStringLiteral("&Undo"));
+        QCOMPARE(undo->text(), QStringLiteral("&Undo  (U)"));
         press(queue, Qt::Key_U);
         QCOMPARE(pane->queueCount(), 5);
         QCOMPARE(pane->sessionDecided(), 0);
@@ -428,7 +610,7 @@ private slots:
         QCOMPARE(pane->queueCount(), 0);
         QVERIFY(card->isVisible());
         QVERIFY(labelContaining(card, QStringLiteral("Nothing to review")));
-        QVERIFY(labelContaining(card, QStringLiteral("You decided 5 photo(s) this session")));
+        QVERIFY(labelContaining(card, QStringLiteral("You decided 5 photos this session")));
         QCOMPARE(progress(pane.get()), QStringLiteral("5 decided this session \u00B7 0 left"));
         QPushButton *next = button(card, QStringLiteral("Rescan Library"));
         QVERIFY(next && next->isVisible());
