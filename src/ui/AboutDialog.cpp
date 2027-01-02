@@ -53,7 +53,7 @@ AboutDialog::AboutDialog(QWidget *parent)
            "reference photos, observations and identification suggestions. Each reference photo is credited to "
            "its photographer where it's shown.</p>"
            "<p><a href=\"https://ebird.org\">eBird</a>, from the Cornell Lab of Ornithology, and its birders, for "
-           "the birding hotspots and sightings being added to the Trip Planner.</p>"
+           "the birding hotspots in the Trip Planner.</p>"
            "<p><a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors, for the street "
            "map and place names, and <a href=\"https://www.esri.com\">Esri</a>, for the satellite map.</p>"),
         "aboutThanks"));

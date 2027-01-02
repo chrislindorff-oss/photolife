@@ -1,5 +1,7 @@
 #include "plan/TripPlan.h"
 
+#include "net/EbirdClient.h"
+
 #include <QStringList>
 #include <QtMath>
 
@@ -58,17 +60,21 @@ std::optional<Hotspot> parseHotspot(const QString &text)
         h.radiusKm = 2;
     h.day = QDate::fromString(f.value(3), Qt::ISODate);
     h.pinned = parseIds(f.value(4));
+    if (net::isEbirdLocation(f.value(5)))
+        h.ebirdId = f.value(5);
     return h;
 }
 
 QString formatHotspot(const Hotspot &h)
 {
-    return QStringList{cleanName(h.name), QString::number(std::max<qint64>(0, h.placeId)),
-                       QStringLiteral("%1,%2,%3")
-                           .arg(QString::number(h.latitude, 'f', 5), QString::number(h.longitude, 'f', 5))
-                           .arg(std::max(1, h.radiusKm)),
-                       h.day.toString(Qt::ISODate), idList(h.pinned)}
-        .join(QLatin1Char('|'));
+    QStringList f{cleanName(h.name), QString::number(std::max<qint64>(0, h.placeId)),
+                  QStringLiteral("%1,%2,%3")
+                      .arg(QString::number(h.latitude, 'f', 5), QString::number(h.longitude, 'f', 5))
+                      .arg(std::max(1, h.radiusKm)),
+                  h.day.toString(Qt::ISODate), idList(h.pinned)};
+    if (h.isEbird())
+        f << h.ebirdId;
+    return f.join(QLatin1Char('|'));
 }
 } // namespace
 

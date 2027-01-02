@@ -22,6 +22,10 @@ struct Candidate
     int observations = 0;      // a busy spot's, in the grid
     int species = -1;          // recorded there in the search months (-1: not asked yet)
     QString outline;           // a place's geometry_geojson
+    QString ebirdId;           // an eBird hotspot ("L123"; empty: not one)
+    int ebirdSpecies = 0;      // birds ever recorded there, all months
+    int toPhotograph = -1;     // those you have no photo of (-1: not asked yet)
+    bool isEbird() const { return !ebirdId.isEmpty(); }
     bool isPlace() const { return placeId > 0; }
 };
 

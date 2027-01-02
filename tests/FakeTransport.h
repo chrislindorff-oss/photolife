@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QList>
+#include <QObject>
 #include <QTimer>
 
 #include <functional>
@@ -20,7 +21,7 @@ public:
         const int index = received.size();
         received.append(request);
         Reply reply = responder ? responder(request, index) : Reply{};
-        QTimer::singleShot(0, [callback = std::move(callback), reply = std::move(reply)] {
+        QTimer::singleShot(0, &m_context, [callback = std::move(callback), reply = std::move(reply)] {
             callback(reply);
         });
     }
@@ -41,4 +42,7 @@ public:
         r.body = body;
         return r;
     }
+
+private:
+    QObject m_context;   // no answers once it's gone, as with the real one
 };

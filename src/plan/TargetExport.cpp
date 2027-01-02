@@ -1,5 +1,7 @@
 #include "plan/TargetExport.h"
 
+#include "net/EbirdClient.h"
+
 #include <QCoreApplication>
 #include <QFile>
 #include <QPageLayout>
@@ -35,6 +37,19 @@ QString yesNo(bool on)
 {
     return on ? tr("yes") : QString();
 }
+// What eBird's terms ask to go with its data.
+QString ebirdNote(const TargetSheet &sheet)
+{
+    const QString when = sheet.ebirdFetched.isEmpty() ? QString() : tr(", fetched %1").arg(sheet.ebirdFetched);
+    return tr("Includes data from eBird.org (eBird, Cornell Lab of Ornithology, Ithaca, New York)%1. For "
+              "non-commercial use only, under the eBird Data Access Terms of Use:")
+        .arg(when);
+}
+
+QString km(double distance)
+{
+    return distance < 1 ? tr("under 1 km") : tr("%1 km").arg(qRound(distance));
+}
 } // namespace
 
 QString targetsCsv(const TargetSheet &sheet)
@@ -42,6 +57,8 @@ QString targetsCsv(const TargetSheet &sheet)
     QStringList lines;
     QStringList header{tr("Pinned"), tr("Common name"), tr("Scientific name"), tr("Records nearby"),
                        tr("Best months"), tr("Seen"), tr("Your photos"), tr("On the trip")};
+    if (sheet.ebirdReports)
+        header << tr("Last seen on eBird") << tr("Where") << tr("Distance (km)") << tr("Rare there");
     // A column for each hotspot, headed by its number and name.
     for (const SheetHotspot &h : sheet.hotspots)
         header << csvField(QStringLiteral("%1. %2").arg(h.number).arg(h.name));
@@ -50,10 +67,18 @@ QString targetsCsv(const TargetSheet &sheet)
         QStringList fields{yesNo(r.pinned), csvField(r.commonName), csvField(r.scientificName),
                            QString::number(r.records), csvField(r.bestMonths), yesNo(r.seen),
                            QString::number(r.yourPhotos), yesNo(r.onTrip)};
+        if (sheet.ebirdReports) {
+            const bool lately = !r.ebirdDay.isEmpty();
+            fields << csvField(r.ebirdDay)
+                   << (lately ? csvField(r.ebirdWhere.isEmpty() ? tr("a personal location") : r.ebirdWhere) : QString())
+                   << (lately && r.ebirdKm >= 0 ? QString::number(r.ebirdKm, 'f', 1) : QString()) << yesNo(r.rare);
+        }
         for (int i = 0; i < sheet.hotspots.size(); ++i)
             fields << yesNo(r.atHotspot.value(i));
         lines << fields.join(QLatin1Char(','));
     }
+    if (sheet.fromEbird)
+        lines << QString() << csvField(ebirdNote(sheet) + QLatin1Char(' ') + QLatin1String(net::kEbirdDataTermsUrl));
     return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
@@ -110,6 +135,11 @@ QString targetsHtml(const TargetSheet &sheet)
             notes << tr("seen, but yet to photograph");
         if (r.onTrip)
             notes << tr("got it on the trip");
+        if (r.rare)
+            notes << tr("rare there");
+        if (!r.ebirdDay.isEmpty())
+            notes << (r.ebirdWhere.isEmpty() ? tr("last seen %1, %2 away").arg(r.ebirdDay, km(r.ebirdKm))
+                                             : tr("last seen %1, %2, %3").arg(r.ebirdDay, r.ebirdWhere, km(r.ebirdKm)));
         const QString name =
             r.commonName.isEmpty()
                 ? QStringLiteral("<i>%1</i>").arg(r.scientificName.toHtmlEscaped())
@@ -130,10 +160,14 @@ QString targetsHtml(const TargetSheet &sheet)
                                "%7<td>%5</td><td>%6</td></tr>")
                     .arg(i++ % 2 ? QStringLiteral(" style=\"background: #f6f6f6;\"") : QString(),
                          r.onTrip ? QStringLiteral("\u2611") : QStringLiteral("\u2610"), name)
-                    .arg(r.records)
+                    .arg(r.ebirdOnly ? tr("eBird") : QString::number(r.records))
                     .arg(r.bestMonths.toHtmlEscaped(), notes.join(QStringLiteral(", ")).toHtmlEscaped(), spotCells);
     }
-    html += QStringLiteral("</table></body></html>");
+    html += QStringLiteral("</table>");
+    if (sheet.fromEbird)
+        html += QStringLiteral("<p style=\"color: #555; font-size: 8pt;\">%1 <a href=\"%2\">%2</a></p>")
+                    .arg(ebirdNote(sheet).toHtmlEscaped(), QLatin1String(net::kEbirdDataTermsUrl));
+    html += QStringLiteral("</body></html>");
     return html;
 }
 

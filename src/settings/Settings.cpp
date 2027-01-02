@@ -43,6 +43,7 @@ constexpr auto kViewerCanvasTone = "ui/viewerCanvasTone";
 constexpr auto kShowMapLocality = "ui/showMapLocality";
 constexpr auto kInatUsername = "inat/username";
 constexpr auto kInatApiToken = "inat/apiToken";
+constexpr auto kEbirdApiKey = "ebird/apiKey";
 constexpr auto kExportDestFolder = "export/destFolder";
 constexpr auto kExportCollectionFolder = "export/collectionFolder";
 constexpr auto kExportIncludeRaw = "export/includeRaw";
@@ -169,7 +170,7 @@ void Settings::setSecretValue(const QString &key, const QString &value)
 
 QStringList Settings::secretKeys() const
 {
-    QStringList keys{QLatin1String(kInatApiToken), QLatin1String(kPgPassword)};
+    QStringList keys{QLatin1String(kInatApiToken), QLatin1String(kEbirdApiKey), QLatin1String(kPgPassword)};
     m_settings.beginGroup(QLatin1String(kServersGroup));
     const QStringList ids = m_settings.childGroups();
     m_settings.endGroup();
@@ -944,6 +945,16 @@ void Settings::setSourceSyncedAt(const QString &source, const QDateTime &when)
 void Settings::setInatApiToken(const QString &token)
 {
     setSecretValue(QLatin1String(kInatApiToken), token);
+}
+
+QString Settings::ebirdApiKey() const
+{
+    return secretValue(QLatin1String(kEbirdApiKey));
+}
+
+void Settings::setEbirdApiKey(const QString &key)
+{
+    setSecretValue(QLatin1String(kEbirdApiKey), key);
 }
 
 QString Settings::exportDestFolder() const

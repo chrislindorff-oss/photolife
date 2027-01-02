@@ -21,6 +21,7 @@ struct MapOverlay
     QList<QList<QPointF>> rings;   // (longitude, latitude); empty: the circle
     QString label;
     bool strong = false;
+    bool dot = false;   // just a spot (a bird reported on eBird), smaller
 };
 
 // Draws `overlay` with `toScreen(longitude, latitude)` placing its points.

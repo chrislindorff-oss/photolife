@@ -2,6 +2,7 @@
 
 #include "geo/GeoShape.h"
 #include "net/INatClient.h"
+#include "plan/EbirdSightings.h"
 #include "plan/TripPlan.h"
 #include "ui/MapOverlay.h"
 #include "ui/TaxonPanel.h"
@@ -27,6 +28,7 @@ class QPushButton;
 class QSpinBox;
 class QToolButton;
 class QStringListModel;
+class QTimer;
 class QTreeWidget;
 
 namespace pl {
@@ -43,6 +45,12 @@ class TabHeader;
 // the place in the trip's months, the most recorded first; those you've
 // photographed are left out unless asked for, and after the trip a column
 // ticks the ones you photographed on it. Only reads from iNaturalist.
+//
+// For birds, eBird too (with the user's own key): when each was last reported
+// nearby, which are rare there, and the birds iNaturalist has no records of.
+// It's asked by itself when the trip is near (plan::checksEbirdItself()), else
+// with Check eBird, and only while the page is on show. Its answers are kept
+// in memory only.
 class TargetsPage : public QWidget
 {
     Q_OBJECT
@@ -77,10 +85,19 @@ public:
     // Ticked as seen in the Reference Tree, and not photographed yet: said
     // beside the name.
     static constexpr int kSeenRole = Qt::UserRole + 6;
+    static constexpr int kRareRole = Qt::UserRole + 7;
+    static constexpr int kEbirdCodeRole = Qt::UserRole + 8;   // a bird's, once eBird's been asked
+    static constexpr int kEbirdOnlyRole = Qt::UserRole + 9;   // iNaturalist has none there
     static constexpr int kNameColumn = 1;
-    enum Column { CountColumn, NameColumn, YouColumn, TripColumn, HotspotColumn, PinColumn };
+    enum Column { CountColumn, NameColumn, YouColumn, TripColumn, LatelyColumn, HotspotColumn, PinColumn };
     // The season chart for the target chosen (the window puts it in the panel).
     MonthBars *monthBars() const { return m_monthBars; }
+    // The bird chosen's reports on eBird (the window puts it in the panel).
+    QLabel *ebirdReports() const { return m_reports; }
+    // Asks eBird what's been reported there lately; `again`: even if it was
+    // asked less than half an hour ago.
+    void checkEbird(bool again = false);
+    bool isCheckingEbird() const { return m_ebirdRun > 0; }
     LocationPickerMap *map() const { return m_map; }
     // Whether a taxon is in the tree open on the left (Show in the Reference Tree).
     void setInOpenTree(std::function<bool(qint64)> inTree) { m_inOpenTree = std::move(inTree); }
@@ -99,6 +116,8 @@ public:
         bool onTrip = false;
         QList<int> bestMonths;   // when its season chart was fetched
         QList<bool> atHotspot;   // recorded at each hotspot, in visiting order (the trip's list)
+        bool ebirdOnly = false;  // iNaturalist has no records of it there
+        std::optional<plan::EbirdSighting> lately;
     };
     QList<Row> shownRows() const;
     // CSV (.csv) or a PDF checklist (anything else), of what's listed.
@@ -162,6 +181,14 @@ private:
     {
         net::SpeciesCount count;
         qint64 species = 0;   // its species (itself, or the species above a subspecies)
+        QString ebirdCode;    // set for the birds only eBird has there
+    };
+    // What eBird answered about an area.
+    struct EbirdCheck
+    {
+        QList<net::EbirdReport> recent;
+        QList<net::EbirdReport> rare;
+        QDateTime at;
     };
 
     void findPlace();
@@ -190,6 +217,26 @@ private:
     QList<qint64> &pins();   // the trip's or the hotspot's
     bool isPinned(qint64 id) const;
     QList<MapOverlay> hotspotOverlays() const;
+    QList<MapOverlay> mapOverlays() const;   // and the chosen bird's reports
+    // eBird's side.
+    bool canAskEbird() const;   // birds looked for, and a key
+    void afterFind();           // iNaturalist answered (or the page is shown again)
+    QString ebirdAreaKey() const;
+    const EbirdCheck *ebirdCheck() const;
+    QStringList ebirdHotspotIds() const;   // whose lists count here
+    void ebirdNames(int run);
+    void ebirdRecent(int run, bool again);
+    void ebirdLists(int run);
+    void ebirdBirdsAlone(int run, int page);
+    void finishEbird(const QString &problem = {});
+    void joinEbird();           // its answers with iNaturalist's, into m_extras
+    bool inatListComplete() const;
+    void updateEbirdLine(const QString &doing = {});
+    void birdChosen();          // its reports, a moment after it's chosen
+    void showReports();
+    QString reportsKey(const QString &code) const;
+    QString lastSeenText(const plan::EbirdSighting &s) const;
+    QList<int> hotspotsWith(qint64 species, const QString &code) const;   // in visiting order
     // A park's outline: kept on disk, or asked for (then the photos counted again).
     const geo::GeoShape *outlineOf(qint64 placeId);
     void updateHotspotColumn();
@@ -228,6 +275,32 @@ private:
     QAbstractButton *m_pinnedOnly = nullptr;
     QAbstractButton *m_showMap = nullptr;
     QAbstractButton *m_atHotspots = nullptr;
+    QAbstractButton *m_lately = nullptr;
+    QAbstractButton *m_rare = nullptr;
+    QAbstractButton *m_ebirdToo = nullptr;
+    QWidget *m_ebirdRow = nullptr;
+    QLabel *m_ebirdLine = nullptr;
+    QPushButton *m_ebirdButton = nullptr;
+    QLabel *m_reports = nullptr;
+    QTimer *m_birdTimer = nullptr;
+    plan::EbirdNames m_names;
+    std::optional<bool> m_birds;    // whether what's looked for has birds (unset: not known yet)
+    qint64 m_birdsRoot = -1;        // the root m_birds is for
+    bool m_ebirdReady = false;      // shown, and the key read since
+    int m_ebirdRun = 0;             // the check running (0: none)
+    int m_ebirdRuns = 0;
+    QString m_ebirdProblem;
+    bool m_ebirdKeyRefused = false;
+    QHash<QString, EbirdCheck> m_ebirdChecks;                  // by ebirdAreaKey()
+    QHash<QString, QStringList> m_ebirdLists;                  // by hotspot id
+    QHash<QString, QList<taxonomy::Taxon>> m_birdsAlone;       // iNaturalist's, by searchKey()
+    QList<taxonomy::Taxon> m_birdsSoFar;
+    QHash<QString, QList<net::EbirdReport>> m_birdReports;     // by reportsKey()
+    QHash<QString, taxonomy::Taxon> m_lookedUp;                // by code; no id: iNaturalist has no such name
+    QHash<qint64, QString> m_codes;                            // the targets' codes
+    QHash<QString, plan::EbirdSighting> m_sightings;
+    QList<Target> m_extras;         // the birds only eBird has there
+    int m_latelyShown = 0;
     QPushButton *m_export = nullptr;
     int m_monthsRun = 0;        // the fetch running for export (0: none)
     int m_monthsRuns = 0;       // runs started, so a stopped one's replies are dropped

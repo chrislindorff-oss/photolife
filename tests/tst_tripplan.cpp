@@ -146,6 +146,15 @@ private slots:
         QVERIFY(!back.hotspots.at(1).day.isValid());
         QVERIFY(back.hotspots.at(1).pinned.isEmpty());
         QCOMPARE(back.hotspots.at(2).radiusKm, 1);
+        QVERIFY(!back.hotspots.at(2).isEbird());
+        QVERIFY(line.endsWith(QStringLiteral("2027-03-02|")));   // as before without an eBird id
+
+        // An eBird hotspot keeps its id; one that isn't a location's is dropped.
+        TripPlan birds = p;
+        birds.hotspots[2].ebirdId = QStringLiteral("L987");
+        QCOMPARE(parseTrip(formatTrip(birds)).hotspots.at(2).ebirdId, QStringLiteral("L987"));
+        birds.hotspots[2].ebirdId = QStringLiteral("x/../y");
+        QVERIFY(!parseTrip(formatTrip(birds)).hotspots.at(2).isEbird());
 
         // Visiting order: by day, then those without one as added.
         QCOMPARE(back.itinerary(), (QList<int>{2, 0, 1}));

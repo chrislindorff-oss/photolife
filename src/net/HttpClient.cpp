@@ -23,6 +23,15 @@ void HttpClient::get(const QUrl &url, Handler handler, const QString &bearerToke
     pump();
 }
 
+void HttpClient::getWithHeader(const QUrl &url, const QByteArray &name, const QByteArray &value, Handler handler)
+{
+    Job job{url, std::move(handler), 0, QString(), Priority::Normal};
+    job.headerName = name;
+    job.headerValue = value;
+    queueFor(job.priority).enqueue(std::move(job));
+    pump();
+}
+
 void HttpClient::post(const QUrl &url, const QByteArray &body, const QByteArray &contentType,
                       Handler handler, const QString &bearerToken, Priority priority, Retry retry)
 {
@@ -84,7 +93,7 @@ void HttpClient::dispatch(Job job)
     m_lastDispatchMs = QDateTime::currentMSecsSinceEpoch();
 
     const QString urlKey = job.url.toString(QUrl::FullyEncoded);
-    const bool authenticated = !job.bearerToken.isEmpty();
+    const bool authenticated = !job.bearerToken.isEmpty() || !job.headerName.isEmpty();
     const bool useCache = m_cache && !authenticated && job.verb == "GET"
                           && HttpCache::isCacheable(job.url);
 
@@ -92,6 +101,8 @@ void HttpClient::dispatch(Job job)
     req.url = job.url;
     req.userAgent = m_userAgent;
     req.bearerToken = job.bearerToken;
+    req.headerName = job.headerName;
+    req.headerValue = job.headerValue;
     req.verb = job.verb;
     req.body = job.body;
     req.contentType = job.contentType;

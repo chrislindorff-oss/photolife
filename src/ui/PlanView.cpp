@@ -1,6 +1,7 @@
 #include "ui/PlanView.h"
 
 #include "app/Application.h"
+#include "net/EbirdClient.h"
 #include "settings/Settings.h"
 #include "ui/ConfirmDialog.h"
 #include "ui/DialogParts.h"
@@ -10,6 +11,7 @@
 
 #include <QAction>
 #include <QDate>
+#include <QDesktopServices>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -19,6 +21,7 @@
 #include <QSplitter>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace pl {
@@ -76,6 +79,13 @@ PlanView::PlanView(Application &app, TargetsPage *targets, QWidget *targetsTab, 
         QMenu menu(this);
         menu.addAction(m_addHotspot);
         menu.addAction(m_suggest);
+        if (const int row = currentTrip(); row >= 0 && row < m_trips.size()) {
+            const plan::TripPlan p = plan::parseTrip(m_trips.at(row));
+            if (const int spot = currentHotspot(); spot >= 0 && spot < p.hotspots.size() && p.hotspots.at(spot).isEbird())
+                menu.addAction(tr("Open on eBird"), this, [id = p.hotspots.at(spot).ebirdId] {
+                    QDesktopServices::openUrl(QUrl(net::ebirdHotspotUrl(id)));
+                });
+        }
         menu.addSeparator();
         menu.addAction(tr("Rename…"), this, &PlanView::renameChosen);
         menu.addAction(tr("Delete…"), this, &PlanView::deleteChosen);
@@ -202,10 +212,12 @@ void PlanView::reload()
                 child->setData(0, kTripRole, row);
                 child->setData(0, kHotspotRole, i);
                 child->setData(0, RowDelegate::DetailRole,
-                               h.isPlace() ? tr("park (iNaturalist place)") : tr("%n km circle", nullptr, h.radiusKm));
+                               h.isPlace()   ? tr("park (iNaturalist place)")
+                               : h.isEbird() ? tr("eBird hotspot, %n km circle", nullptr, h.radiusKm)
+                                             : tr("%n km circle", nullptr, h.radiusKm));
                 child->setData(0, RowDelegate::CountRole,
                                h.day.isValid() ? locale.toString(h.day, QStringLiteral("d MMM")) : QString());
-                child->setToolTip(0, h.name);
+                child->setToolTip(0, h.isEbird() ? tr("%1\nFrom eBird.org").arg(h.name) : h.name);
                 if (chosenTrip && i == hotspot)
                     select = child;
             }
@@ -377,6 +389,7 @@ void PlanView::suggestHotspots()
     if (!p.hasPlace)
         return;
     choosePlan(row);   // its targets, under the dialog
+    m_app.ebird();   // its key read now, not while the window is being shown
     HotspotSuggestDialog dialog(m_app, p, m_targets->lookForRoot(), this);
     if (dialog.exec() == QDialog::Accepted)
         addHotspots(dialog.chosen());

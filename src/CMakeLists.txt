@@ -36,6 +36,8 @@ qt_add_library(photolife_core STATIC
     plan/TripPlan.h         plan/TripPlan.cpp
     plan/TargetExport.h     plan/TargetExport.cpp
     plan/HotspotFinder.h    plan/HotspotFinder.cpp
+    plan/EbirdNames.h       plan/EbirdNames.cpp
+    plan/EbirdSightings.h   plan/EbirdSightings.cpp
     plan/PlaceOutlines.h    plan/PlaceOutlines.cpp
     geo/LatLon.h            geo/LatLon.cpp
     geo/GeoShape.h          geo/GeoShape.cpp
@@ -103,6 +105,7 @@ qt_add_library(photolife_core STATIC
     model/ReviewQueueModel.h model/ReviewQueueModel.cpp
     model/TaxonomyTreeModel.h model/TaxonomyTreeModel.cpp
     net/GeocodeClient.h     net/GeocodeClient.cpp
+    net/EbirdClient.h       net/EbirdClient.cpp
     net/GeocodeParse.h      net/GeocodeParse.cpp
     net/HttpCache.h         net/HttpCache.cpp
     net/HttpClient.h        net/HttpClient.cpp
@@ -154,6 +157,7 @@ qt_add_library(photolife_core STATIC
     ui/AppearancePage.h    ui/AppearancePage.cpp
     ui/SettingsDialog.h    ui/SettingsDialog.cpp
     ui/InatSettingsPage.h  ui/InatSettingsPage.cpp
+    ui/EbirdKeyBox.h       ui/EbirdKeyBox.cpp
     ui/CardImportDialog.h   ui/CardImportDialog.cpp
     ui/CardImportJob.h      ui/CardImportJob.cpp
     ui/StatusTaskWidget.h   ui/StatusTaskWidget.cpp

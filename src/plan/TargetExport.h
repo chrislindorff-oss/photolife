@@ -19,6 +19,11 @@ struct TargetRow
     int yourPhotos = 0;     // anywhere
     bool onTrip = false;    // photographed on the trip
     QList<bool> atHotspot;  // recorded at each of the sheet's hotspots, in their order
+    bool ebirdOnly = false; // iNaturalist has no records of it there
+    bool rare = false;      // notable there, says eBird
+    QString ebirdDay;       // last reported on eBird (empty: not lately), as shown
+    QString ebirdWhere;     // empty: a personal location
+    double ebirdKm = -1;    // from the middle
 };
 
 // One of the trip's hotspots, for the sheet's list of them.
@@ -38,6 +43,9 @@ struct TargetSheet
     QList<TargetRow> rows;
     QImage map;   // the place on a street map, the circle searched (the PDF only); null: none
     QList<SheetHotspot> hotspots;   // the trip's, in visiting order
+    bool fromEbird = false;   // something's eBird's: credited, with its terms, at the end
+    bool ebirdReports = false;   // the rows' last reports were asked for
+    QString ebirdFetched;     // when they were (a date, as shown)
 };
 
 // One header row, then one row per target. Fields with a comma, quote or

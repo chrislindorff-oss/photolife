@@ -35,6 +35,10 @@ void QtNetworkTransport::send(const Request &request, Callback callback)
         req.setRawHeader("If-Modified-Since", request.ifModifiedSince.toUtf8());
     if (!request.bearerToken.isEmpty())
         req.setRawHeader("Authorization", "Bearer " + request.bearerToken.toUtf8());
+    if (!request.headerName.isEmpty()) {
+        req.setRawHeader(request.headerName, request.headerValue);
+        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+    }
 
     QNetworkReply *reply = nullptr;
     if (request.verb == "GET") {

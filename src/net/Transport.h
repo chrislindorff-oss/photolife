@@ -24,6 +24,10 @@ public:
         QString ifNoneMatch;      // -> If-None-Match
         QString ifModifiedSince;  // -> If-Modified-Since
         QString bearerToken;      // -> Authorization: Bearer <token>, when set
+        // One more header, for a service whose key has its own (eBird's). Such a
+        // request never follows a redirect to another server.
+        QByteArray headerName;
+        QByteArray headerValue;
         QByteArray verb = "GET";
         QByteArray body;          // sent with any verb but GET
         QByteArray contentType;   // -> Content-Type, with the body

@@ -1093,6 +1093,38 @@ each target has been recorded (hover over it for their names), and the map shows
 hotspot, numbered. The <b>At hotspots</b> chip lists only those targets. The export
 has a table of the hotspots under the map, and a column to tick for each hotspot (with more
 than eight, one column of their numbers). The spreadsheet has a column per hotspot.</p>
+<h3 id="plan-ebird">eBird, for birds</h3>
+<p>When what you look for has birds in it, the Trip Planner can also ask
+<a href="https://ebird.org">eBird</a>, from the Cornell Lab of Ornithology. eBird needs a free
+<b>key of your own</b>: press <b>Connect eBird&hellip;</b>, open eBird's key page, paste the
+key in, and press <b>Check and Save</b>. It's kept in your computer's keychain, never in the
+catalogue, on a server or in an export. Change or remove it in <b>File &rarr; Settings &rarr;
+eBird</b>. Don't share it: eBird gives each person their own.</p>
+<ul>
+<li><b>Birding hotspots.</b> <b>Suggest Hotspots&hellip;</b> lists eBird's hotspots inside the
+circle too, those with the most birds first (<b>Show More</b> for the rest).
+<b>To photograph</b> is how many of the birds on a hotspot's list you have no photo of.
+eBird counts the birds of all years and months, iNaturalist the species of your Search months,
+so don't compare the two.</li>
+<li><b>Seen lately.</b> This column says when each bird was last reported near there in the last
+30 days, and how far from the middle. The <b>Seen lately</b> chip lists only those.</li>
+<li><b>Rare.</b> Marks the birds eBird calls notable there: rare, or out of season. The
+<b>Rare</b> chip lists only those. The panel says when a report hasn't been confirmed yet.</li>
+<li><b>eBird's too.</b> Birds iNaturalist has no records of there in those months come after
+the others, with <b>eBird</b> under Records nearby. They've been reported lately, or are on
+the list of one of the trip's eBird hotspots, which covers the whole year. Turn the chip off
+to leave them out; rare ones stay.</li>
+<li><b>Where it's been.</b> Choose a bird, and the panel lists its latest reports, with dots
+on the map (the newest is the largest). A report from someone's own place doesn't name it.</li>
+</ul>
+<p>eBird is asked by itself when a trip is under way or starts within 30 days. For a trip
+further off, press <b>Check eBird</b>, and remember its reports are from now, not from your
+dates. An answer is used again for half an hour, then <b>Check Again</b> is offered. eBird looks
+up to 50 km from the middle. It's told the place to about 1 km, and your key; nothing about you
+or your photos. Its reports are forgotten when PhotoLife closes.</p>
+<p>An export includes when and where each bird was last reported, with the credit and terms
+eBird asks for. eBird's data is for <b>non-commercial use</b>: take the list along, or give it
+to a companion, but don't publish it online.</p>
 
 <h2 id="untreed">Photos not in any tree</h2>
 <p><i>(Advanced features: see <a href="#basic-advanced">Basic and Advanced features</a>.)</i></p>
@@ -1832,6 +1864,8 @@ your photos. PhotoLife writes files only when you ask it to:</p>
       Identify suggests only taxa in your trees and names photos with common names, and the
       upload defaults: geoprivacy, the gap between photos of one observation and splitting
       by distance.</li>
+  <li><b>eBird</b> in Settings (Advanced) has your eBird key, for <a href="#plan-ebird">birds in
+      the Trip Planner</a>.</li>
   <li><b>Catalogues</b> in Settings lists your catalogues, each with <i>Local</i> or
       <i>Server</i>, <i>Open now</i>, where it is and what it holds; <b>Open</b>, <b>Add
       Server&hellip;</b>, <b>Edit&hellip;</b> and <b>Remove&hellip;</b> act on the one
@@ -2109,7 +2143,7 @@ isn't upgraded: choose another folder, or quit and keep using the previous versi
 To go back to a backup, quit PhotoLife and copy it over <tt>catalogue.db</tt> (it's a
 copy of the catalogue as it was). Server catalogues' working copies aren't backed up:
 they can be fetched again from the server.</p>
-<p><b>Passwords and tokens</b> &mdash; your iNaturalist token, server catalogue
+<p><b>Passwords and tokens</b> &mdash; your iNaturalist token, your eBird key, server catalogue
 passwords, and the photo storage's secret key and Google Drive sign-in &mdash; are kept
 in the system keychain (GNOME Keyring or KWallet on Linux, Credential Manager on
 Windows), not in PhotoLife's settings file. The first time this version starts, any it

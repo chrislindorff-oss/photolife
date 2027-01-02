@@ -294,6 +294,9 @@ public:
     // not a permanent login.
     QString inatApiToken() const;
     void setInatApiToken(const QString &token);
+    // The user's own eBird key (the Trip Planner's hotspots), a secret too.
+    QString ebirdApiKey() const;
+    void setEbirdApiKey(const QString &key);
 
     // When an external data source (e.g. "ala", "apc") was last synced into
     // the active catalogue; invalid if never.

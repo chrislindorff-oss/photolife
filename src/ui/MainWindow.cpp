@@ -144,6 +144,7 @@
 #include "ui/TreeChangesDialog.h"
 #include "ui/AboutDialog.h"
 #include "ui/AppearancePage.h"
+#include "ui/EbirdKeyBox.h"
 #include "ui/Icons.h"
 #include "ui/NavRail.h"
 #include "ui/Theme.h"
@@ -169,6 +170,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QGroupBox>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -2996,6 +2998,14 @@ void MainWindow::showSettings(int page)
         m_settingsDialog->addPage(SettingsDialog::Page::LearnedNames, tr("Learned Names"), m_learnedNamesPage);
         auto *inat = new InatSettingsPage(m_app);
         m_settingsDialog->addPage(SettingsDialog::Page::Inaturalist, tr("iNaturalist"), inat);
+        auto *ebird = new QWidget;
+        auto *ebirdGroup = new QGroupBox(tr("Connection"), ebird);
+        (new QVBoxLayout(ebirdGroup))->addWidget(new EbirdKeyBox(m_app, ebirdGroup));
+        auto *ebirdLayout = new QVBoxLayout(ebird);
+        ebirdLayout->setContentsMargins(0, 0, 0, 0);
+        ebirdLayout->addWidget(ebirdGroup);
+        ebirdLayout->addStretch(1);
+        m_settingsDialog->addPage(SettingsDialog::Page::Ebird, tr("eBird"), ebird);
         if (m_inatView) {   // the account chip's bar and this one keep in step
             connect(inat, &InatSettingsPage::accountChanged, m_inatView->accountBar(), &InatAccountBar::reload);
             connect(m_inatView->accountBar(), &InatAccountBar::usernameCommitted, inat, &InatSettingsPage::sync);
@@ -6718,7 +6728,10 @@ void MainWindow::buildCentralWidget()
     // The panel tells of a target from iNaturalist's answer: it needn't be in a tree.
     m_targetsTab->setInfoSource([this](qint64 inatId) { return m_targetsPage->info(inatId); });
     if (m_targetsTab->panel())
+    {
         m_targetsTab->panel()->addSection(m_targetsPage->monthBars(), tr("Records nearby, by month"));
+        m_targetsTab->panel()->addSection(m_targetsPage->ebirdReports());
+    }
     m_targetsPage->setInOpenTree([this](qint64 inatId) { return m_coverage.byTaxon.contains(inatId); });
     m_planView = new PlanView(m_app, m_targetsPage, m_targetsTab, this);
     m_targetsTab->setPanelSuppressed(m_targetsPage->isCardShown());

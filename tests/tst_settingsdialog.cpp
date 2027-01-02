@@ -89,6 +89,11 @@ private slots:
         QCOMPARE(dialog.currentPage(), SettingsDialog::Page::Appearance);
         dialog.sync(true);
         QVERIFY(dialog.isPageShown(SettingsDialog::Page::Inaturalist));
+        dialog.addPage(SettingsDialog::Page::Ebird, QStringLiteral("eBird"), new QWidget);
+        QCOMPARE(list->item(5)->text(), QStringLiteral("eBird"));
+        dialog.sync(false);
+        QVERIFY(!dialog.isPageShown(SettingsDialog::Page::Ebird));   // Advanced only
+        dialog.sync(true);
         QVERIFY(dialog.isPageShown(SettingsDialog::Page::Catalogues));
         dialog.showPage(SettingsDialog::Page::Inaturalist);
         QCOMPARE(dialog.currentPage(), SettingsDialog::Page::Inaturalist);

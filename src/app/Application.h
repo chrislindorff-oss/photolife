@@ -36,6 +36,7 @@ namespace net {
 class HttpClient;
 class INatClient;
 class GeocodeClient;
+class EbirdClient;
 class HttpCache;
 class PhotoCache;
 class TileCache;
@@ -114,6 +115,11 @@ public:
     net::HttpClient &http();
     net::GeocodeClient &geocoder();
     net::HttpClient &geocodeHttp();   // the geocoder's own (one request a second)
+    // eBird (the Trip Planner's birding hotspots), with the user's own key.
+    net::EbirdClient &ebird();
+    net::HttpClient &ebirdHttp();   // its own, asked one thing a second
+    // Settings::ebirdApiKey(): saved, given to ebird(), and announced.
+    void setEbirdApiKey(const QString &key);
     // Results and problems for the main window's notice strip.
     NoticeCenter &notices() { return m_notices; }
     net::PhotoCache &photoCache();
@@ -136,6 +142,7 @@ public:
 
 signals:
     void inatApiTokenChanged(const QString &token);
+    void ebirdApiKeyChanged();
 
 private:
     std::unique_ptr<SecretStore> m_secrets;   // before m_settings: it outlives it
@@ -159,6 +166,9 @@ private:
     std::unique_ptr<net::INatClient> m_inatBackground;
     std::unique_ptr<net::HttpClient> m_geocodeHttp;
     std::unique_ptr<net::GeocodeClient> m_geocoder;
+    std::unique_ptr<net::HttpClient> m_ebirdHttp;
+    std::unique_ptr<net::EbirdClient> m_ebird;
+    bool m_ebirdKeyRead = false;   // from the keychain, when eBird is first used
     std::unique_ptr<net::PhotoCache> m_photoCache;
     std::unique_ptr<net::TileCache> m_tileCache;
     NoticeCenter m_notices;

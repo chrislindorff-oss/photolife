@@ -603,7 +603,7 @@ void SettingsDialog::sync(bool advancedFeatures)
     for (int row = 0; row < m_pages->count(); ++row) {
         QListWidgetItem *item = m_pages->item(row);
         const auto page = Page(item->data(Qt::UserRole).toInt());
-        const bool shown = (page != Page::Inaturalist && page != Page::LearnedNames) || advancedFeatures;
+        const bool shown = (page != Page::Inaturalist && page != Page::Ebird && page != Page::LearnedNames) || advancedFeatures;
         item->setHidden(!shown);
         if (!shown && item == m_pages->currentItem())
             m_pages->setCurrentRow(0);

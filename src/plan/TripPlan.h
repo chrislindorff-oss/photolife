@@ -19,7 +19,8 @@ namespace pl::plan {
 //   7  flags, comma-separated: "anytime" (any month, not the trip's months),
 //      "also<n>" (month n searched too, besides the trip's)
 //   8  pinned targets' iNaturalist ids, comma-separated
-//   9  hotspots, ';' between them: "name|place id (0: a circle)|lat,lon,radiusKm|day|pinned ids"
+//   9  hotspots, ';' between them: "name|place id (0: a circle)|lat,lon,radiusKm|day|pinned ids|eBird id"
+//      (the eBird id only for an eBird hotspot)
 
 // A smaller place visited on the trip -- a park, a wetland, a busy spot --
 // searched as the trip is (its months, what to look for), over its own area:
@@ -34,7 +35,10 @@ struct Hotspot
     QDate day;             // when it's visited (optional): the itinerary's order
     QList<qint64> pinned;
 
+    QString ebirdId;       // an eBird hotspot's location ("L123"), or empty
+
     bool isPlace() const { return placeId > 0; }
+    bool isEbird() const { return !ebirdId.isEmpty(); }
 };
 
 struct TripPlan

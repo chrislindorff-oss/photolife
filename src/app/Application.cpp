@@ -19,6 +19,7 @@
 #include "inat/InatPhotoDownloader.h"
 #include "inat/PhotoIdentifier.h"
 #include "lightroom/LightroomImporter.h"
+#include "net/EbirdClient.h"
 #include "net/GeocodeClient.h"
 #include "net/HttpCache.h"
 #include "net/HttpClient.h"
@@ -216,6 +217,10 @@ bool Application::initialize(const Database::ProgressCallback &onProgress,
     m_geocodeHttp->setMinRequestIntervalMs(1000);
     m_geocoder = std::make_unique<net::GeocodeClient>(*m_geocodeHttp);
 
+    m_ebirdHttp = std::make_unique<net::HttpClient>(std::make_unique<net::QtNetworkTransport>(), nullptr);
+    m_ebirdHttp->setUserAgent(userAgent);
+    m_ebird = std::make_unique<net::EbirdClient>(*m_ebirdHttp);
+
     m_photoCache = std::make_unique<net::PhotoCache>(
         QDir(dataDir).filePath(QStringLiteral("reference-photos")), userAgent);
 
@@ -321,6 +326,28 @@ net::GeocodeClient &Application::geocoder()
 net::HttpClient &Application::geocodeHttp()
 {
     return *m_geocodeHttp;
+}
+
+net::EbirdClient &Application::ebird()
+{
+    if (!m_ebirdKeyRead) {
+        m_ebirdKeyRead = true;
+        m_ebird->setApiKey(m_settings->ebirdApiKey());
+    }
+    return *m_ebird;
+}
+
+net::HttpClient &Application::ebirdHttp()
+{
+    return *m_ebirdHttp;
+}
+
+void Application::setEbirdApiKey(const QString &key)
+{
+    m_settings->setEbirdApiKey(key.trimmed());
+    m_ebirdKeyRead = true;
+    m_ebird->setApiKey(key);
+    emit ebirdApiKeyChanged();
 }
 
 net::PhotoCache &Application::photoCache()

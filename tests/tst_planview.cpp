@@ -7,6 +7,7 @@
 #include "FakeTransport.h"
 #include "TestHome.h"
 
+#include "app/AppHome.h"
 #include "app/Application.h"
 #include "catalogue/SeenStore.h"
 #include "net/HttpClient.h"
@@ -14,6 +15,7 @@
 #include "plan/TripPlan.h"
 #include "scan/CatalogueWriter.h"
 #include "scan/FileScanner.h"
+#include "settings/SecretStore.h"
 #include "settings/Settings.h"
 #include "ui/LocationPickerMap.h"
 #include "ui/MainWindow.h"
@@ -35,6 +37,8 @@
 #include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -52,6 +56,8 @@
 #include <QTreeWidget>
 #include <QUrlQuery>
 #include <QtTest>
+
+#include <algorithm>
 
 using namespace pl;
 
@@ -330,7 +336,8 @@ private slots:
         targets->header()->filter()->clear();
         QVERIFY(row(tree, QStringLiteral("Acanthiza pusilla"))->data(TargetsPage::kNameColumn, TargetsPage::kSeenRole).toBool());
         QVERIFY(!row(tree, QStringLiteral("Corvus mellori"))->data(TargetsPage::kNameColumn, TargetsPage::kSeenRole).toBool());
-        QCOMPARE(tree->columnCount(), 6);   // no Seen column (Hotspots, hidden here, instead)
+        QCOMPARE(tree->columnCount(), 7);   // no Seen column (Hotspots and eBird's, hidden here, instead)
+        QVERIFY(tree->isColumnHidden(TargetsPage::LatelyColumn));
         QVERIFY(tree->isColumnHidden(TargetsPage::HotspotColumn));   // no hotspots yet
         QVERIFY(seen.setSeen(5555, false));
         QVERIFY(seen.setSeen(8000, false));
@@ -431,7 +438,9 @@ private slots:
         radius->setValue(30);
         emit radius->editingFinished();
         QTRY_COMPARE(tree->topLevelItemCount(), 2);
-        QVERIFY(targets->shownRows().first().bestMonths.isEmpty());
+        // (The one chosen stays chosen, so its chart may be in already.)
+        QVERIFY(std::ranges::any_of(targets->shownRows(),
+                            [](const TargetsPage::Row &r) { return r.bestMonths.isEmpty(); }));
         bool finished = false, complete = false;
         targets->fetchBestMonths([&](bool all) { finished = true; complete = all; });
         QVERIFY(targets->isFetchingMonths());
@@ -747,6 +756,425 @@ private slots:
         const QList<plan::Hotspot> chosen = dialog.chosen();
         QCOMPARE(chosen.size(), 2);
         QVERIFY(!plan::placeOutline(68795).isEmpty());   // kept for drawing and counting
+    }
+
+    // eBird's hotspots beside iNaturalist's, when birds are looked for.
+    // (Every eBird answer here is made up.)
+    void suggestEbirdHotspots()
+    {
+        plan::TripPlan trip;
+        trip.name = QStringLiteral("Birding");
+        trip.from = QDate(2027, 3, 1);
+        trip.to = QDate(2027, 3, 3);
+        trip.hasPlace = true;
+        trip.latitude = -37.9;
+        trip.longitude = 144.2;
+        trip.radiusKm = 25;
+        plan::Hotspot had;
+        had.name = QStringLiteral("Already Added");
+        had.latitude = -37.9;
+        had.longitude = 144.2;
+        had.ebirdId = QStringLiteral("L500");
+        trip.hotspots = {had};
+
+        QStringList paths;
+        bool refuse = false;
+        auto fake = std::make_unique<FakeTransport>();
+        fake->responder = [&](const net::Transport::Request &req, int) {
+            const QString path = req.url.path();
+            paths << path;
+            if (refuse)
+                return FakeTransport::httpStatus(403);
+            if (path.endsWith(QLatin1String("/ref/hotspot/geo"))) {
+                // 20 in the circle (the first inside the park), one outside, the one added.
+                QStringList spots{QStringLiteral(R"({"locId":"L500","locName":"Already Added","lat":-37.9,"lng":144.2,"numSpeciesAllTime":400})"),
+                                  QStringLiteral(R"({"locId":"L501","locName":"Too Far","lat":-38.3,"lng":144.2,"numSpeciesAllTime":300})")};
+                for (int i = 0; i < 20; ++i)
+                    spots << QStringLiteral(R"({"locId":"L%1","locName":"Pond %2","lat":%3,"lng":144.2,"numSpeciesAllTime":%4})")
+                                 .arg(i + 1).arg(i + 1).arg(i == 0 ? -37.85 : -37.95).arg(100 - i);
+                return FakeTransport::ok("[" + spots.join(QLatin1Char(',')).toUtf8() + "]");
+            }
+            if (path.endsWith(QLatin1String("/ref/taxonomy/ebird")))
+                return FakeTransport::ok(R"([{"speciesCode":"m1","sciName":"Petroica phoenicea","comName":"Flame Robin"},
+                    {"speciesCode":"m2","sciName":"Corvus mellori","comName":"Little Raven"},
+                    {"speciesCode":"m3","sciName":"Avis nova","comName":"New Bird"}])");
+            return FakeTransport::ok(R"(["m1","m2","m3","m4"])");   // a species list
+        };
+        m_app->ebirdHttp().setTransportForTesting(std::move(fake));
+        m_app->ebirdHttp().setMinRequestIntervalMs(0);
+        auto line = [](HotspotSuggestDialog &d) { return d.findChild<QLabel *>(QStringLiteral("ebirdLine")); };
+        auto button = [](HotspotSuggestDialog &d, const char *name) { return d.findChild<QPushButton *>(QLatin1String(name)); };
+
+        // No key: an offer, and nothing asked.
+        {
+            m_app->setEbirdApiKey(QString());
+            HotspotSuggestDialog dialog(*m_app, trip, 3);
+            dialog.start();
+            QTRY_VERIFY_WITH_TIMEOUT(!dialog.isRunning(), 10000);
+            QVERIFY(!line(dialog)->isHidden());
+            QVERIFY(!button(dialog, "ebirdConnect")->isHidden());
+            QVERIFY(dialog.list()->isColumnHidden(HotspotSuggestDialog::ToPhotographColumn));
+            QVERIFY(paths.isEmpty());
+        }
+        m_app->setEbirdApiKey(QStringLiteral("testkey"));
+        // Plants: no eBird at all.
+        {
+            QSqlQuery q(QSqlDatabase::database(m_app->database().connectionName()));
+            QVERIFY(q.exec(QStringLiteral("INSERT INTO taxon (inat_id, rank, rank_level, name, ancestry) VALUES "
+                                          "(47126, 'kingdom', 70, 'Plantae', '48460')")));
+            HotspotSuggestDialog dialog(*m_app, trip, 47126);
+            dialog.start();
+            QTRY_VERIFY_WITH_TIMEOUT(!dialog.isRunning(), 10000);
+            QVERIFY(line(dialog)->isHidden());
+            QVERIFY(paths.isEmpty());
+        }
+        {
+            HotspotSuggestDialog dialog(*m_app, trip, 3);
+            dialog.start();
+            QTRY_VERIFY_WITH_TIMEOUT(!dialog.isRunning(), 10000);
+            auto *list = dialog.list();
+            QCOMPARE(list->topLevelItemCount(), 15 + 2);   // and iNaturalist's two
+            QVERIFY(!list->isColumnHidden(HotspotSuggestDialog::ToPhotographColumn));
+            // For birds eBird's come first, the most birds at the top; the parks after, not mixed in.
+            QTreeWidgetItem *first = list->topLevelItem(0);
+            QCOMPARE(first->text(HotspotSuggestDialog::NameColumn), QStringLiteral("Pond 1"));
+            QCOMPARE(first->text(HotspotSuggestDialog::KindColumn), QStringLiteral("eBird hotspot"));
+            QVERIFY(first->text(HotspotSuggestDialog::SpeciesColumn).startsWith(QStringLiteral("100 ")));
+            QCOMPARE(first->toolTip(HotspotSuggestDialog::NameColumn), QStringLiteral("In Brisbane Ranges"));
+            QVERIFY(list->topLevelItem(1)->toolTip(HotspotSuggestDialog::NameColumn).isEmpty());
+            QCOMPARE(list->topLevelItem(15)->text(HotspotSuggestDialog::KindColumn), QStringLiteral("Park or reserve"));
+            // The robin and raven are photographed: two of the four to go.
+            QCOMPARE(first->text(HotspotSuggestDialog::ToPhotographColumn), QStringLiteral("2"));
+            list->sortByColumn(HotspotSuggestDialog::SpeciesColumn, Qt::AscendingOrder);
+            QCOMPARE(list->topLevelItem(0)->text(HotspotSuggestDialog::NameColumn), QStringLiteral("Pond 15"));
+            // Credited, and how many more there are.
+            QVERIFY(line(dialog)->text().contains(QStringLiteral("15 of eBird's 20")));
+            QVERIFY(line(dialog)->text().contains(QStringLiteral("href=\"https://ebird.org\"")));
+            QCOMPARE(paths.count(QStringLiteral("/v2/ref/taxonomy/ebird")), 1);
+            QVERIFY(!button(dialog, "ebirdMore")->isHidden());
+            button(dialog, "ebirdMore")->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!dialog.isRunning(), 10000);
+            QCOMPARE(list->topLevelItemCount(), 20 + 2);
+            QVERIFY(button(dialog, "ebirdMore")->isHidden());
+            QCOMPARE(paths.count(QStringLiteral("/v2/product/spplist/L1")), 1);   // each asked once
+            // Chosen: a 1 km circle that knows where it's from.
+            for (int i = 0; i < list->topLevelItemCount(); ++i)
+                if (list->topLevelItem(i)->text(HotspotSuggestDialog::NameColumn) == QLatin1String("Pond 1"))
+                    list->topLevelItem(i)->setCheckState(HotspotSuggestDialog::NameColumn, Qt::Checked);
+            const QList<plan::Hotspot> chosen = dialog.chosen();
+            QCOMPARE(chosen.size(), 1);
+            QCOMPARE(chosen.first().ebirdId, QStringLiteral("L1"));
+            QCOMPARE(chosen.first().radiusKm, 1);
+            QVERIFY(!chosen.first().isPlace());
+        }
+        // The names are kept: not asked for again. Stop stops both.
+        {
+            HotspotSuggestDialog dialog(*m_app, trip, 3);
+            dialog.start();
+            QTRY_VERIFY_WITH_TIMEOUT(!dialog.isRunning(), 10000);
+            QCOMPARE(paths.count(QStringLiteral("/v2/ref/taxonomy/ebird")), 1);
+            HotspotSuggestDialog stopped(*m_app, trip, 3);
+            stopped.start();
+            QVERIFY(stopped.isAskingEbird());
+            stopped.stop();
+            QVERIFY(!stopped.isRunning());
+            QTest::qWait(200);
+            QCOMPARE(stopped.list()->topLevelItemCount(), 0);
+        }
+        // A key eBird no longer takes: said, with iNaturalist's still listed.
+        {
+            refuse = true;
+            HotspotSuggestDialog dialog(*m_app, trip, 0);
+            dialog.start();
+            QTRY_VERIFY_WITH_TIMEOUT(!dialog.isRunning(), 10000);
+            QCOMPARE(dialog.list()->topLevelItemCount(), 2);
+            QVERIFY(line(dialog)->text().contains(QStringLiteral("didn't accept the key")));
+            QCOMPARE(button(dialog, "ebirdConnect")->text(), QStringLiteral("Change Key…"));
+            QVERIFY(!button(dialog, "ebirdConnect")->isHidden());
+        }
+        m_app->setEbirdApiKey(QString());
+    }
+
+    // eBird's reports in the list: when it's asked, what it adds, and what's
+    // said with no key or no answer. Every bird, place and date is made up.
+    void ebirdReportsInTheList()
+    {
+        const QDate today = QDate::currentDate();
+        auto report = [&](const char *code, const char *name, const char *place, int ago, double lat, double lng, bool personal) {
+            return QJsonDocument(QJsonObject{{QStringLiteral("speciesCode"), QLatin1String(code)},
+                                             {QStringLiteral("sciName"), QLatin1String(name)},
+                                             {QStringLiteral("locName"), QLatin1String(place)},
+                                             {QStringLiteral("locationPrivate"), personal},
+                                             {QStringLiteral("lat"), lat},
+                                             {QStringLiteral("lng"), lng},
+                                             {QStringLiteral("howMany"), 4},
+                                             {QStringLiteral("obsReviewed"), false},
+                                             {QStringLiteral("obsDt"),
+                                              today.addDays(-ago).toString(Qt::ISODate) + QStringLiteral(" 08:00")}})
+                .toJson(QJsonDocument::Compact);
+        };
+        plan::TripPlan trip;
+        trip.name = QStringLiteral("Bird trip");
+        trip.from = today.addDays(3);
+        trip.to = today.addDays(5);
+        trip.hasPlace = true;
+        trip.latitude = -37.9;
+        trip.longitude = 144.2;
+        trip.radiusKm = 60;
+        trip.lookFor = plan::TripPlan::taxonLookFor(3, QStringLiteral("Birds"));
+        plan::Hotspot pond;
+        pond.name = QStringLiteral("Made-up Pond");
+        pond.latitude = -37.95;
+        pond.longitude = 144.2;
+        pond.radiusKm = 1;
+        pond.ebirdId = QStringLiteral("L77");
+        trip.hotspots = {pond};
+
+        QFile::remove(QDir(AppHome::cacheDir()).filePath(QStringLiteral("ebird/names.json")));   // the last test's
+        QStringList paths;
+        bool down = false;
+        auto fake = std::make_unique<FakeTransport>();
+        fake->responder = [&](const net::Transport::Request &req, int) {
+            const QString path = req.url.path();
+            paths << path;
+            if (down)
+                return FakeTransport::httpStatus(403);
+            if (path.endsWith(QLatin1String("/ref/taxonomy/ebird")))
+                return FakeTransport::ok(R"([{"speciesCode":"m1","sciName":"Petroica phoenicea","comName":"Flame Robin"},
+                    {"speciesCode":"m2","sciName":"Corvus mellori","comName":"Little Raven"},
+                    {"speciesCode":"m3","sciName":"Avis nova","comName":"New Bird"},
+                    {"speciesCode":"m4","sciName":"Avis rara","comName":"Rare Bird"},
+                    {"speciesCode":"m5","sciName":"Acanthiza pusilla","comName":"Brown Thornbill"}])");
+            if (path.contains(QLatin1String("/product/spplist/")))
+                return FakeTransport::ok(R"(["m3","m5","mx"])");
+            const QByteArray rare = report("m4", "Avis rara", "Somebody's Garden", 0, -37.9, 144.3, true);
+            const QByteArray track = report("m5", "Acanthiza pusilla", "Made-up Track", 2, -37.95, 144.2, false);
+            if (path.endsWith(QLatin1String("/recent/notable")))
+                return FakeTransport::ok("[" + rare + "]");
+            if (path.endsWith(QLatin1String("/recent/m5")))
+                return FakeTransport::ok("[" + track + ","
+                                         + report("m5", "Acanthiza pusilla", "Made-up Ridge", 9, -37.99, 144.2, false) + "]");
+            return FakeTransport::ok("[" + track + "," + rare + "]");
+        };
+        m_app->ebirdHttp().setTransportForTesting(std::move(fake));
+        m_app->ebirdHttp().setMinRequestIntervalMs(0);
+        m_app->setEbirdApiKey(QString());
+
+        TargetsPage page(*m_app);
+        page.resize(1100, 800);
+        auto *tree = page.list();
+        auto *line = page.findChild<QLabel *>(QStringLiteral("planEbirdLine"));
+        auto *button = page.findChild<QPushButton *>(QStringLiteral("planEbirdButton"));
+        auto chip = [&](const char *name) { return page.findChild<QToolButton *>(QLatin1String(name)); };
+        auto settled = [&] { return tree->topLevelItemCount() > 0 && !page.isCheckingEbird(); };
+
+        // No key: an offer, and the list as ever.
+        page.show();
+        page.setPlan(trip);
+        QTRY_VERIFY(settled());
+        QCOMPARE(button->text(), QStringLiteral("Connect eBird…"));
+        QVERIFY(tree->isColumnHidden(TargetsPage::LatelyColumn));
+        QVERIFY(!chip("planSeenLately")->isVisible());
+        QVERIFY(paths.isEmpty());
+
+        // A trip months off: only when asked.
+        m_app->setEbirdApiKey(QStringLiteral("testkey"));
+        plan::TripPlan later = trip;
+        later.from = today.addDays(100);
+        later.to = today.addDays(102);
+        page.setPlan(later);
+        QTRY_VERIFY(settled());
+        QTest::qWait(50);
+        QVERIFY(paths.isEmpty());
+        QCOMPARE(button->text(), QStringLiteral("Check eBird"));
+        button->click();
+        QTRY_VERIFY(settled() && !tree->isColumnHidden(TargetsPage::LatelyColumn));
+        QVERIFY(line->text().contains(QStringLiteral("not your trip's dates")));
+        QCOMPARE(paths.filter(QStringLiteral("/recent")).size(), 2);
+
+        // A trip this week: by itself, and the answer just given used again.
+        paths.clear();
+        page.setPlan(trip);
+        QTRY_VERIFY(settled() && !tree->isColumnHidden(TargetsPage::LatelyColumn));
+        QTRY_VERIFY(row(tree, QStringLiteral("Avis nova")));
+        QVERIFY(paths.filter(QStringLiteral("/recent")).isEmpty());
+        QVERIFY(!line->text().contains(QStringLiteral("not your trip's dates")));
+        QVERIFY(line->text().contains(QStringLiteral("href=\"https://ebird.org\"")));
+        QVERIFY(line->text().contains(QStringLiteral("up to 50 km")));
+        QVERIFY(!button->isVisible());
+        QTreeWidgetItem *thornbill = row(tree, QStringLiteral("Acanthiza"));
+        QVERIFY(thornbill);
+        QCOMPARE(thornbill->text(TargetsPage::LatelyColumn), QStringLiteral("2 days ago, 6 km"));
+        QCOMPARE(row(tree, QStringLiteral("Avis nova"))->text(TargetsPage::LatelyColumn), QStringLiteral("\u2013"));
+        // On the pond's list, though iNaturalist's 2 km answer hasn't it.
+        QTRY_COMPARE(row(tree, QStringLiteral("Acanthiza"))->text(TargetsPage::HotspotColumn), QStringLiteral("1"));
+        // Only eBird has these: the rare one (at a personal location) and one of the pond's.
+        QTreeWidgetItem *rare = row(tree, QStringLiteral("Avis rara"));
+        QVERIFY(rare);
+        QCOMPARE(rare->text(TargetsPage::CountColumn), QStringLiteral("eBird"));
+        QVERIFY(rare->data(TargetsPage::NameColumn, TargetsPage::kRareRole).toBool());
+        QVERIFY(rare->toolTip(TargetsPage::LatelyColumn).contains(QStringLiteral("not confirmed")));
+        QVERIFY(!rare->toolTip(TargetsPage::LatelyColumn).contains(QStringLiteral("Garden")));
+        QVERIFY(!row(tree, QStringLiteral("Petroica")));   // photographed
+        QCOMPARE(tree->topLevelItem(tree->topLevelItemCount() - 1)->text(TargetsPage::CountColumn), QStringLiteral("eBird"));
+
+        // The chips.
+        const int all = tree->topLevelItemCount();
+        chip("planEbirdToo")->setChecked(false);
+        QCOMPARE(tree->topLevelItemCount(), all - 1);   // the rare one stays
+        QVERIFY(row(tree, QStringLiteral("Avis rara")));
+        chip("planEbirdToo")->setChecked(true);
+        chip("planSeenLately")->setChecked(true);
+        QCOMPARE(tree->topLevelItemCount(), 2);
+        chip("planRare")->setChecked(true);
+        QCOMPARE(tree->topLevelItemCount(), 1);
+        chip("planSeenLately")->setChecked(false);
+        chip("planRare")->setChecked(false);
+
+        // Chosen: where it's been, in the panel and on the map.
+        tree->setCurrentItem(row(tree, QStringLiteral("Acanthiza")));
+        QTRY_VERIFY(page.ebirdReports()->text().contains(QStringLiteral("Made-up Ridge")));
+        QVERIFY(page.ebirdReports()->text().contains(QStringLiteral("4 birds")));
+        QVERIFY(page.ebirdReports()->text().contains(QStringLiteral("https://ebird.org/species/m5")));
+        QCOMPARE(page.map()->overlays().size(), 1 + 2);   // the hotspot, and two places
+        QVERIFY(page.map()->overlays().last().strong);
+        // Still chosen after the list is filled again.
+        chip("planEbirdToo")->setChecked(false);
+        QVERIFY(tree->currentItem() && tree->currentItem()->text(TargetsPage::NameColumn).startsWith(QStringLiteral("Acanthiza")));
+        chip("planEbirdToo")->setChecked(true);
+        // A bird in no tree can't be pinned until iNaturalist has found it.
+        page.togglePins({0});
+        QVERIFY(page.plan()->pinned.isEmpty());
+
+        // Exported: one line a bird, the terms, and no personal place named.
+        const QString csv = m_home.filePath(QStringLiteral("birds.csv"));
+        QVERIFY(page.exportTo(csv));
+        QFile f(csv);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(f.readAll());
+        QVERIFY(text.contains(QStringLiteral("Last seen on eBird,Where,Distance (km),Rare there")));
+        QVERIFY(text.contains(QStringLiteral("Made-up Track,5.6")));
+        QVERIFY(text.contains(QStringLiteral("a personal location")));
+        QVERIFY(!text.contains(QStringLiteral("Garden")));
+        QVERIFY(text.contains(QStringLiteral("ebird-data-access-terms-of-use")));
+        QVERIFY(text.contains(QStringLiteral("fetched")));
+
+        // eBird stops taking the key: said, and iNaturalist's list stays.
+        down = true;
+        trip.latitude = -36.5;
+        page.setPlan(trip);
+        QTRY_VERIFY(line->text().contains(QStringLiteral("didn't accept the key")));
+        QCOMPARE(button->text(), QStringLiteral("Change Key…"));
+        QVERIFY(row(tree, QStringLiteral("Acanthiza")));
+
+        // Plants: no eBird.
+        trip.lookFor = plan::TripPlan::taxonLookFor(47126, QStringLiteral("Plants"));
+        paths.clear();
+        page.setPlan(trip);
+        QTRY_VERIFY(settled());
+        QTest::qWait(50);
+        QVERIFY(!line->isVisible());
+        QVERIFY(paths.isEmpty());
+        m_app->setEbirdApiKey(QString());
+    }
+
+    // Opened on Plan with a bird trip: the keychain runs an event loop to
+    // answer, so it mustn't be read while the window is being shown (it crashed).
+    void keychainNotReadWhileShowing()
+    {
+        struct Store : SecretStore
+        {
+            bool showing = false;
+            int whileShowing = 0, reads = 0;
+            bool available() override { return true; }
+            std::optional<QString> read(const QString &key) override
+            {
+                if (key == QLatin1String("ebird/apiKey")) {
+                    ++reads;
+                    whileShowing += showing;
+                }
+                return std::nullopt;
+            }
+            bool write(const QString &, const QString &) override { return true; }
+        };
+        plan::TripPlan trip;
+        trip.name = QStringLiteral("Bird trip");
+        trip.from = QDate::currentDate().addDays(3);
+        trip.to = trip.from;
+        trip.hasPlace = true;
+        trip.latitude = -37.9;
+        trip.longitude = 144.2;
+        trip.lookFor = plan::TripPlan::taxonLookFor(3, QStringLiteral("Birds"));
+        const QStringList before = m_app->settings().lifeListTrips();
+        Store store;
+        {
+            Application app;   // its key not read yet
+            app.setInteractive(false);
+            QVERIFY(app.initialize());
+            auto fake = std::make_unique<FakeTransport>();
+            fake->responder = [](const net::Transport::Request &, int) { return FakeTransport::ok(answer()); };
+            app.http().setTransportForTesting(std::move(fake));
+            app.settings().setGuideShowAtStartup(false);
+            Settings::setSecretStore(&store);
+            app.settings().setLifeListTrips({plan::formatTrip(trip)});
+            app.settings().setLastView(QStringLiteral("plan"));
+            store.showing = true;
+            app.showMainWindow();
+            store.showing = false;
+            QCOMPARE(store.whileShowing, 0);
+            auto *page = app.mainWindow()->findChild<TargetsPage *>();
+            QVERIFY(page && page->isVisible());
+            QTRY_VERIFY(store.reads > 0);   // a moment later
+            QTRY_VERIFY(page->findChild<QPushButton *>(QStringLiteral("planEbirdButton"))->isVisible());
+            app.settings().setLastView(QString());
+            Settings::setSecretStore(nullptr);
+        }
+        m_app->settings().setLifeListTrips(before);
+    }
+
+    // An eBird hotspot in a trip: said where it's from; moved, it's your own.
+    void ebirdHotspotInATrip()
+    {
+        const QStringList before = m_app->settings().lifeListTrips();
+        plan::TripPlan trip;
+        trip.name = QStringLiteral("Pond trip");
+        trip.hasPlace = true;
+        trip.latitude = -37.9;
+        trip.longitude = 144.2;
+        plan::Hotspot pond;
+        pond.name = QStringLiteral("Pond & Marsh");
+        pond.latitude = -37.95;
+        pond.longitude = 144.2;
+        pond.radiusKm = 1;
+        pond.ebirdId = QStringLiteral("L77");
+        trip.hotspots = {pond};
+        TargetsPage page(*m_app);
+        plan::TripPlan edited;
+        connect(&page, &TargetsPage::planEdited, this, [&](const plan::TripPlan &p) { edited = p; });
+        page.setPlan(trip, 0);
+        bool linked = false;
+        for (const QLabel *l : page.findChildren<QLabel *>())
+            linked = linked || l->text().contains(QStringLiteral("https://ebird.org/hotspot/L77"));
+        QVERIFY(linked);
+
+        // Exported with its credit and terms; without one, neither.
+        page.setPlan(trip);
+        const QString csv = m_home.filePath(QStringLiteral("pond.csv"));
+        auto read = [&] {
+            QFile f(csv);
+            return page.exportTo(csv) && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+        };
+        QVERIFY(read().contains(QStringLiteral("eBird.org")));
+        QVERIFY(read().contains(QStringLiteral("ebird-data-access-terms-of-use")));
+
+        page.setPlan(trip, 0);
+        emit page.map()->pinMoved(-37.96, 144.21);
+        QCOMPARE(edited.hotspots.size(), 1);
+        QVERIFY(!edited.hotspots.first().isEbird());
+        page.setPlan(edited);
+        QVERIFY(!read().isEmpty());
+        QVERIFY(!read().contains(QStringLiteral("eBird")));
+        QCOMPARE(m_app->settings().lifeListTrips(), before);
     }
 
     void tripsEditorKeepsThePlan()

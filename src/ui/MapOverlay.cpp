@@ -14,6 +14,14 @@ void drawMapOverlay(QPainter &p, const MapOverlay &o, const std::function<QPoint
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
+    if (o.dot) {
+        p.setPen(QPen(Qt::white, 1.5));
+        p.setBrush(QColor(0x12, 0x80, 0x7a, o.strong ? 255 : 190));
+        const double r = o.strong ? 7 : 5;
+        p.drawEllipse(toScreen(o.longitude, o.latitude), r, r);
+        p.restore();
+        return;
+    }
     const QColor amber(0xd9, 0x82, 0x2b);
     QColor fill = amber;
     fill.setAlpha(o.strong ? 70 : 30);

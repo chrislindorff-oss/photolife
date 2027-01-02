@@ -1,5 +1,7 @@
 #include "ui/TargetsPage.h"
 
+#include "net/EbirdClient.h"
+
 #include "app/Application.h"
 #include "catalogue/SeenStore.h"
 #include "coverage/Photographed.h"
@@ -11,6 +13,7 @@
 #include "plan/TargetExport.h"
 #include "settings/Settings.h"
 #include "taxonomy/TaxonomyStore.h"
+#include "ui/EbirdKeyBox.h"
 #include "ui/EmptyCard.h"
 #include "ui/Icons.h"
 #include "ui/LocationPickerMap.h"
@@ -52,6 +55,7 @@
 #include <QSqlQuery>
 #include <QStackedWidget>
 #include <QStringListModel>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -68,6 +72,8 @@ constexpr int kLookForRole = Qt::UserRole;
 const QString kAnyTaxon = QStringLiteral("pick:");   // "Any taxon..." in the Look for box
 
 constexpr int kPinnedRole = Qt::UserRole + 5;   // on the Pin column
+constexpr int kEbirdFreshMins = 30;             // an answer from eBird is used again for this long
+constexpr int kBirdPages = 4;                   // of iNaturalist's birds alone
 constexpr int kThumb = 44;                      // the reference photo's side, in the list
 
 // Sorts by number where a column holds one (records, photos), else by text
@@ -149,21 +155,29 @@ public:
         const QRect textRect(thumb.right() + 8, r.top(), r.right() - thumb.right() - 8, r.height());
         const int lineH = option.fontMetrics.height();
         const int top = textRect.top() + (textRect.height() - (o.second.isEmpty() ? lineH : lineH * 2)) / 2;
-        // Seen, not photographed: a label just after the name.
-        const bool seen = index.data(TargetsPage::kSeenRole).toBool();
+        // Rare there, or seen but not photographed: labels just after the name.
+        QStringList labels;
+        if (index.data(TargetsPage::kRareRole).toBool())
+            labels << TargetsPage::tr("Rare");
+        if (index.data(TargetsPage::kSeenRole).toBool())
+            labels << TargetsPage::tr("Seen, but yet to photograph");
         QFont label = option.font;
         label.setPointSizeF(label.pointSizeF() * 0.85);
-        const QString seenText = TargetsPage::tr("Seen, but yet to photograph");
         const QFontMetrics labelMetrics(label);
-        const int labelW = seen ? labelMetrics.horizontalAdvance(seenText) + 14 : 0;
+        int labelsW = 0;
+        for (const QString &l : std::as_const(labels))
+            labelsW += labelMetrics.horizontalAdvance(l) + 14 + 6;
         const QFontMetrics firstMetrics(first);
-        const int nameRoom = seen ? std::max(40, textRect.width() - labelW - 8) : textRect.width();
+        const int nameRoom = labels.isEmpty() ? textRect.width() : std::max(40, textRect.width() - labelsW - 2);
         const QString firstText = firstMetrics.elidedText(o.first, Qt::ElideRight, nameRoom);
         painter->setFont(first);
         painter->setPen(text);
         painter->drawText(QRect(textRect.left(), top, nameRoom, lineH), Qt::AlignLeft | Qt::AlignVCenter, firstText);
-        if (seen) {
-            const int x = textRect.left() + firstMetrics.horizontalAdvance(firstText) + 8;
+        int x = textRect.left() + firstMetrics.horizontalAdvance(firstText) + 8;
+        for (const QString &l : std::as_const(labels)) {
+            const int labelW = labelMetrics.horizontalAdvance(l) + 14;
+            if (x + 20 > textRect.right())
+                break;
             const int h = labelMetrics.height() + 2;
             const QRectF pill(x, top + (lineH - h) / 2.0, std::min(labelW, textRect.right() - x), h);
             QColor accent = selected ? text : option.palette.color(QPalette::Highlight);
@@ -176,7 +190,8 @@ public:
             painter->setFont(label);
             painter->setPen(selected ? text : option.palette.color(QPalette::Text));
             painter->drawText(pill, Qt::AlignCenter,
-                              labelMetrics.elidedText(seenText, Qt::ElideRight, int(pill.width()) - 10));
+                              labelMetrics.elidedText(l, Qt::ElideRight, int(pill.width()) - 10));
+            x += labelW + 6;
         }
         if (!o.second.isEmpty()) {
             painter->setFont(second);
@@ -223,6 +238,7 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     connect(m_where, &QLineEdit::returnPressed, this, &TargetsPage::findPlace);
     m_place = new QLabel(this);
     m_place->setObjectName(QStringLiteral("muted"));
+    m_place->setOpenExternalLinks(true);
     m_radius = new QSpinBox(this);
     m_radius->setObjectName(QStringLiteral("planRadius"));
     m_radius->setRange(1, 200);
@@ -280,6 +296,20 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
                                        false);
     m_atHotspots->setObjectName(QStringLiteral("planAtHotspots"));
     m_atHotspots->hide();
+    m_lately = m_header->addToggle(tr("Seen lately"), tr("Only the birds reported on eBird near there in the last 30 days."),
+                                   false);
+    m_lately->setObjectName(QStringLiteral("planSeenLately"));
+    m_rare = m_header->addToggle(tr("Rare"), tr("Only the birds eBird calls notable there: rare, or out of season."), false);
+    m_rare->setObjectName(QStringLiteral("planRare"));
+    m_ebirdToo = m_header->addToggle(tr("eBird's too"),
+                                     tr("List the birds eBird has there and iNaturalist has no records of in those "
+                                        "months as well, after the others. Rare ones are always listed."),
+                                     true);
+    m_ebirdToo->setObjectName(QStringLiteral("planEbirdToo"));
+    for (QAbstractButton *chip : {m_lately, m_rare, m_ebirdToo}) {
+        chip->hide();
+        connect(chip, &QAbstractButton::toggled, this, &TargetsPage::fill);
+    }
     connect(m_atHotspots, &QAbstractButton::toggled, this, &TargetsPage::fill);
     connect(m_hideSeen, &QAbstractButton::toggled, this, &TargetsPage::fill);
     connect(m_includePhotographed, &QAbstractButton::toggled, this, &TargetsPage::fill);
@@ -390,12 +420,56 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     m_status->setObjectName(QStringLiteral("planStatus"));
     m_status->setWordWrap(true);
     m_status->setProperty("keyHint", true);   // muted, under the header
+    // eBird: what it said and when, its credit, and the button to ask it.
+    m_ebirdRow = new QWidget(this);
+    auto *ebirdLayout = new QHBoxLayout(m_ebirdRow);
+    ebirdLayout->setContentsMargins(0, 0, 0, 0);
+    m_ebirdLine = new QLabel(m_ebirdRow);
+    m_ebirdLine->setObjectName(QStringLiteral("planEbirdLine"));
+    m_ebirdLine->setProperty("keyHint", true);
+    m_ebirdLine->setWordWrap(true);
+    m_ebirdLine->setTextFormat(Qt::RichText);
+    m_ebirdLine->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    m_ebirdLine->setOpenExternalLinks(true);
+    m_ebirdButton = new QPushButton(m_ebirdRow);
+    m_ebirdButton->setObjectName(QStringLiteral("planEbirdButton"));
+    m_ebirdButton->setAutoDefault(false);
+    connect(m_ebirdButton, &QPushButton::clicked, this, [this] {
+        if (m_app.ebird().hasApiKey() && !m_ebirdKeyRefused) {
+            checkEbird(true);
+            return;
+        }
+        EbirdConnectDialog connectEbird(m_app, this);
+        if (connectEbird.exec() == QDialog::Accepted)
+            checkEbird(true);
+    });
+    ebirdLayout->addWidget(m_ebirdLine, 1);
+    ebirdLayout->addWidget(m_ebirdButton, 0, Qt::AlignTop);
+    m_ebirdRow->hide();
+    m_reports = new QLabel(this);
+    m_reports->setObjectName(QStringLiteral("planEbirdReports"));
+    m_reports->setWordWrap(true);
+    m_reports->setTextFormat(Qt::RichText);
+    m_reports->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    m_reports->setOpenExternalLinks(true);
+    m_reports->hide();
+    m_birdTimer = new QTimer(this);   // not for each bird passed with the arrow keys
+    m_birdTimer->setSingleShot(true);
+    m_birdTimer->setInterval(500);
+    connect(m_birdTimer, &QTimer::timeout, this, &TargetsPage::birdChosen);
+    connect(&m_app, &Application::ebirdApiKeyChanged, this, [this] {
+        m_ebirdKeyRefused = false;
+        m_ebirdProblem.clear();
+        updateEbirdLine();
+    });
     m_tree = new QTreeWidget(this);
     m_tree->setObjectName(QStringLiteral("planTargets"));
     m_tree->setColumnCount(PinColumn + 1);
-    m_tree->setHeaderLabels({tr("Records nearby"), tr("Species"), tr("You"), tr("On the trip"), tr("Hotspots"),
+    m_tree->setHeaderLabels({tr("Records nearby"), tr("Species"), tr("You"), tr("On the trip"), tr("Seen lately"),
+                             tr("Hotspots"),
                              QString()});
     m_tree->headerItem()->setToolTip(HotspotColumn, tr("The trip's hotspots (by number) where it's recorded too"));
+    m_tree->headerItem()->setToolTip(LatelyColumn, tr("Last reported on eBird in the last 30 days, and how far from the middle"));
     m_tree->headerItem()->setIcon(PinColumn, icons::icon(icons::Id::Pin));
     m_tree->headerItem()->setToolTip(PinColumn, tr("Pinned: the ones you most want (K pins the selected)"));
     m_tree->header()->moveSection(PinColumn, 0);   // first, where it's easy to click
@@ -409,6 +483,10 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
             togglePins({item->data(NameColumn, kInatIdRole).toLongLong()});
     });
     connect(m_tree, &QTreeWidget::currentItemChanged, this, &TargetsPage::updateMonthBars);
+    connect(m_tree, &QTreeWidget::currentItemChanged, this, [this] {
+        showReports();
+        m_birdTimer->start();
+    });
     m_tree->headerItem()->setToolTip(YouColumn, tr("How many photos you have of it, anywhere"));
     m_tree->headerItem()->setToolTip(TripColumn, tr("Photographed between the trip's dates, within the circle"));
     m_tree->setRootIsDecorated(false);
@@ -433,15 +511,20 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
         QMenu menu(this);
         const bool pinned = isPinned(id);
         menu.addAction(pinned ? tr("Unpin") : tr("Pin"), this, [this, chosen] { togglePins(chosen); })
-            ->setEnabled(!isExporting());
+            ->setEnabled(!isExporting() && id > 0);
         menu.addSeparator();
         if (m_inOpenTree && m_inOpenTree(id))
             menu.addAction(tr("Show in the Reference Tree"), this, [this, id] { emit showTaxon(id); })
                 ->setEnabled(!isExporting());
-        menu.addAction(tr("Open on iNaturalist"), this, [id] {
+        if (const QString code = item->data(NameColumn, kEbirdCodeRole).toString(); !code.isEmpty())
+            menu.addAction(tr("Open on eBird"), this, [code] {
+                QDesktopServices::openUrl(QUrl(net::ebirdSpeciesUrl(code)));
+            });
+        auto *onInat = menu.addAction(tr("Open on iNaturalist"), this, [id] {
             QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.inaturalist.org/taxa/%1").arg(id)));
         });
-        if (const Area a = area(); a.known) {
+        onInat->setEnabled(id > 0);   // a bird only eBird has, not looked up yet
+        if (const Area a = area(); a.known && id > 0) {
             menu.addAction(tr("Show Records Near Here on iNaturalist"), this, [a, id] {
                 const QString where = a.placeId > 0 ? QStringLiteral("place_id=%1").arg(a.placeId)
                                                     : QStringLiteral("lat=%1&lng=%2&radius=%3")
@@ -504,6 +587,7 @@ TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m
     layout->addWidget(m_place);
     layout->addWidget(m_header);
     layout->addWidget(m_status);
+    layout->addWidget(m_ebirdRow);
     auto *split = new QSplitter(Qt::Vertical, this);
     split->setObjectName(QStringLiteral("planMapSplit"));
     split->setChildrenCollapsible(false);
@@ -605,6 +689,15 @@ void TargetsPage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
     refillLookFor();   // the trees may have changed
+    // eBird isn't asked while the page is out of sight. Once the window is up:
+    // reading the key from the keychain runs an event loop, which mustn't
+    // happen in the middle of showing it.
+    QTimer::singleShot(0, this, [this] {
+        m_app.ebird();
+        m_ebirdReady = true;
+        if (!m_ebirdRun)
+            afterFind();
+    });
 }
 
 void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan, int hotspot)
@@ -622,6 +715,11 @@ void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan, int hotspot
     m_plan = plan;
     m_hotspot = m_plan && hotspot >= 0 && hotspot < m_plan->hotspots.size() ? hotspot : -1;
     ++m_generation;   // an answer for the last plan is dropped
+    m_ebirdRun = 0;
+    m_ebirdProblem.clear();
+    m_extras.clear();
+    m_codes.clear();
+    m_sightings.clear();
     m_results.clear();
     m_total = 0;
     m_pagesFetched = 0;
@@ -642,7 +740,10 @@ void TargetsPage::setPlan(const std::optional<plan::TripPlan> &plan, int hotspot
         m_radius->setValue(h->radiusKm);
         m_place->setText(h->isPlace() ? tr("%1, a hotspot of %2: iNaturalist's place, inside its boundary.")
                                             .arg(h->name, m_plan->name)
-                                      : tr("%1, a hotspot of %2: click the map to move it.").arg(h->name, m_plan->name));
+                         : h->isEbird() ? tr("%1, a hotspot of %2, from <a href=\"%3\">eBird.org</a>.")
+                                              .arg(h->name.toHtmlEscaped(), m_plan->name.toHtmlEscaped(),
+                                                   net::ebirdHotspotUrl(h->ebirdId))
+                                        : tr("%1, a hotspot of %2: click the map to move it.").arg(h->name, m_plan->name));
         const QDate first = m_plan->from.isValid() ? m_plan->from : today;
         const QDate last = m_plan->to.isValid() && m_plan->to >= first ? m_plan->to : first.addYears(1);
         m_day->setDateRange(first.addDays(-1), last);   // the minimum: Any day
@@ -758,6 +859,24 @@ QList<MapOverlay> TargetsPage::hotspotOverlays() const
     return out;
 }
 
+QList<MapOverlay> TargetsPage::mapOverlays() const
+{
+    QList<MapOverlay> out = hotspotOverlays();
+    const QTreeWidgetItem *item = m_tree->currentItem();
+    const QString code = item ? item->data(NameColumn, kEbirdCodeRole).toString() : QString();
+    const QList<net::EbirdReport> reports = code.isEmpty() ? QList<net::EbirdReport>{} : m_birdReports.value(reportsKey(code));
+    // The newest last, over the others.
+    for (qsizetype i = reports.size() - 1; i >= 0; --i) {
+        MapOverlay o;
+        o.latitude = reports.at(i).latitude;
+        o.longitude = reports.at(i).longitude;
+        o.dot = true;
+        o.strong = i == 0;
+        out << o;
+    }
+    return out;
+}
+
 const geo::GeoShape *TargetsPage::outlineOf(qint64 placeId)
 {
     if (placeId <= 0)
@@ -778,7 +897,7 @@ const geo::GeoShape *TargetsPage::outlineOf(qint64 placeId)
             plan::keepPlaceOutline(placeId, out.value.first().geometryGeoJson);
             if (const auto shape = geo::parseGeoJsonShape(out.value.first().geometryGeoJson)) {
                 self->m_outlines.insert(placeId, *shape);
-                self->m_map->setOverlays(self->hotspotOverlays());
+                self->m_map->setOverlays(self->mapOverlays());
                 if (self->area().placeId == placeId)
                     self->refreshPhotographed();
             }
@@ -896,11 +1015,17 @@ void TargetsPage::updateCard()
                            tr("Type a place, coordinates or a saved place above, or click the map: the planner lists "
                               "what you could photograph there, the most recorded first."),
                            {m_choosePlace});
-    } else if (m_searched && m_results.isEmpty()) {
+    } else if (m_searched && m_results.isEmpty() && m_extras.isEmpty()) {
         m_card->setMessage(tr("Nothing recorded there"),
                            tr("iNaturalist has no records near %1 of what you're looking for, in those months. "
                               "Try further out, another month, or more to look for.")
                                .arg(area().label.toHtmlEscaped()));
+    } else if (m_searched && m_tree->topLevelItemCount() == 0 && search.isEmpty()
+               && ((m_lately->isVisibleTo(this) && m_lately->isChecked()) || (m_rare->isVisibleTo(this) && m_rare->isChecked()))) {
+        m_card->setMessage(m_rare->isChecked() ? tr("No rare birds reported") : tr("None seen lately"),
+                           tr("eBird has no such reports near there in the last 30 days of what's listed. Turn off "
+                              "<b>%1</b> to see the other targets.")
+                               .arg(m_rare->isChecked() ? m_rare->text() : m_lately->text()));
     } else if (!m_results.isEmpty() && m_tree->topLevelItemCount() == 0 && search.isEmpty()) {
         QList<QPushButton *> buttons;
         if (!m_includePhotographed->isChecked())
@@ -922,8 +1047,9 @@ void TargetsPage::updateCard()
     const bool was = isCardShown();
     m_body->setCurrentWidget(card ? static_cast<QWidget *>(m_card) : m_tree);
     const int shown = m_tree->topLevelItemCount();
-    m_header->setCount(m_results.isEmpty() ? tr("No targets") : tr("%n target(s)", nullptr, shown),
-                       shown < m_results.size() ? tr("\u00B7 %1 hidden").arg(m_results.size() - shown) : QString());
+    const int all = int(m_results.size() + m_extras.size());
+    m_header->setCount(all == 0 ? tr("No targets") : tr("%n target(s)", nullptr, shown),
+                       shown < all ? tr("\u00B7 %1 hidden").arg(all - shown) : QString());
     const int left = m_total - int(m_results.size()) - m_outsideTree;
     m_more->setVisible(m_searched && m_pagesFetched * kPerPage < m_total && left > 0);
     m_more->setText(tr("Look at the Next %1 Species").arg(std::min(kPerPage, std::max(0, m_total - m_pagesFetched * kPerPage))));
@@ -1026,6 +1152,7 @@ void TargetsPage::placeFound(double latitude, double longitude, const QString &l
         }
         h->latitude = latitude;
         h->longitude = longitude;
+        h->ebirdId.clear();   // somewhere else now: a circle of your own
         const QSignalBlocker block(m_where);
         m_where->setText(QStringLiteral("%1, %2").arg(latitude, 0, 'f', 4).arg(longitude, 0, 'f', 4));
     } else {
@@ -1053,7 +1180,7 @@ void TargetsPage::showPlaceOnMap()
     for (const plan::Hotspot &h : m_plan ? m_plan->hotspots : QList<plan::Hotspot>{})
         if (h.isPlace())
             outlineOf(h.placeId);
-    m_map->setOverlays(hotspotOverlays());
+    m_map->setOverlays(mapOverlays());
     if (!a.known) {
         m_map->clearPin();
         return;
@@ -1086,8 +1213,10 @@ void TargetsPage::find(int page)
         fill();
         return;
     }
+    m_ebirdRun = 0;   // what it's compared with is about to change
     if (page <= 1) {
         m_results.clear();
+        m_extras.clear();
         m_total = 0;
         m_pagesFetched = 0;
         m_outsideTree = 0;
@@ -1112,6 +1241,7 @@ void TargetsPage::find(int page)
             self->m_statusNote = tr("iNaturalist couldn't be asked: %1").arg(out.error);
             self->updateStatus();
             self->updateCard();
+            self->updateEbirdLine();
             return;
         }
         self->m_statusNote.clear();
@@ -1136,10 +1266,12 @@ void TargetsPage::find(int page)
         self->m_total = out.value.totalResults;
         self->m_pagesFetched = page;
         self->m_searched = true;
+        self->joinEbird();
         self->fill();
         // The trip's list: which hotspots have each, as they're asked.
         if (self->m_hotspot < 0 && !self->m_plan->hotspots.isEmpty() && !self->isExporting())
             self->fetchHotspotLists();
+        self->afterFind();
     };
     if (a.placeId > 0)
         m_app.inat().speciesCountsInPlace(root, a.placeId, m_plan->months(), page, kPerPage, answered);
@@ -1188,6 +1320,12 @@ void TargetsPage::updateStatus()
 
 void TargetsPage::fill()
 {
+    // The one chosen stays chosen, and the order as it was.
+    const QTreeWidgetItem *was = m_tree->currentItem();
+    const qint64 chosen = was ? was->data(NameColumn, kInatIdRole).toLongLong() : 0;
+    const QString chosenCode = was ? was->data(NameColumn, kEbirdCodeRole).toString() : QString();
+    const int sortedBy = m_tree->sortColumn();
+    const Qt::SortOrder order = m_tree->header()->sortIndicatorOrder();
     m_tree->setSortingEnabled(false);
     m_tree->clear();
     const QSet<qint64> seen = m_results.isEmpty() ? QSet<qint64>{}
@@ -1195,9 +1333,13 @@ void TargetsPage::fill()
     const QString search = m_header->filter()->text().trimmed();
     const bool includePhotographed = m_includePhotographed->isChecked();
     const bool byHotspot = m_plan && m_hotspot < 0 && !m_plan->hotspots.isEmpty();
-    const QList<int> itinerary = byHotspot ? m_plan->itinerary() : QList<int>{};
     m_atHotspots->setVisible(byHotspot);
-    for (const Target &t : std::as_const(m_results)) {
+    const bool ebird = ebirdCheck() && m_birds.value_or(false);
+    for (QAbstractButton *chip : {m_lately, m_rare, m_ebirdToo})
+        chip->setVisible(ebird);
+    m_latelyShown = 0;
+    const QLocale locale;
+    for (const Target &t : m_results + m_extras) {
         const net::SpeciesCount &c = t.count;
         const int before = photosBefore(t.species);
         const int onTrip = m_tripPhotos.value(t.species);
@@ -1212,14 +1354,15 @@ void TargetsPage::fill()
         const bool pinned = isPinned(c.taxon.inatId);
         if (m_pinnedOnly->isChecked() && !pinned)
             continue;
-        // At the trip's hotspots: their numbers.
-        QStringList atHotspots;
-        if (byHotspot)
-            for (int i : itinerary)
-                if (const auto it = m_hotspotSpecies.constFind(m_plan->searchKey(i));
-                    it != m_hotspotSpecies.constEnd() && it->contains(t.species))
-                    atHotspots << QString::number(m_plan->hotspotNumber(i));
-        if (byHotspot && m_atHotspots->isChecked() && atHotspots.isEmpty())
+        const bool ebirdOnly = !t.ebirdCode.isEmpty();
+        const QString code = ebirdOnly ? t.ebirdCode : m_codes.value(c.taxon.inatId);
+        const auto sighting = ebird ? m_sightings.constFind(code) : m_sightings.constEnd();
+        const bool lately = sighting != m_sightings.constEnd();
+        const bool rare = lately && sighting->rare;
+        if (ebird && ((m_lately->isChecked() && !lately) || (m_rare->isChecked() && !rare)
+                      || (ebirdOnly && !rare && !m_ebirdToo->isChecked())))
+            continue;
+        if (byHotspot && m_atHotspots->isChecked() && hotspotsWith(t.species, code).isEmpty())
             continue;
         auto *item = new TargetItem(m_tree);
         item->setData(PinColumn, kPinnedRole, pinned);
@@ -1227,7 +1370,15 @@ void TargetsPage::fill()
             item->setIcon(PinColumn, icons::icon(icons::Id::Pin));
         item->setToolTip(PinColumn, pinned ? tr("Pinned: click to unpin (K)") : tr("Click to pin (K)"));
         item->setTextAlignment(PinColumn, Qt::AlignCenter);
-        item->setData(CountColumn, Qt::DisplayRole, c.count);
+        if (ebirdOnly) {
+            item->setText(CountColumn, tr("eBird"));
+            item->setToolTip(CountColumn, lately ? tr("iNaturalist has no records of it there in those months: it's been "
+                                                      "reported on eBird lately")
+                                                 : tr("iNaturalist has no records of it there in those months: it's on "
+                                                      "eBird's list for a hotspot, at any time of year"));
+        } else {
+            item->setData(CountColumn, Qt::DisplayRole, c.count);
+        }
         item->setData(CountColumn, Qt::UserRole, c.count);
         item->setTextAlignment(CountColumn, Qt::AlignRight | Qt::AlignVCenter);
         item->setText(NameColumn, names::plain(c.taxon.name, c.taxon.commonName));
@@ -1236,6 +1387,20 @@ void TargetsPage::fill()
         item->setData(NameColumn, kScientificRole, c.taxon.name);
         item->setData(NameColumn, kCommonRole, c.taxon.commonName);
         item->setData(NameColumn, kPhotoUrlRole, c.taxon.photoUrl);
+        item->setData(NameColumn, kEbirdCodeRole, code);
+        item->setData(NameColumn, kRareRole, rare);
+        item->setData(NameColumn, kEbirdOnlyRole, ebirdOnly);
+        item->setText(LatelyColumn, lately ? lastSeenText(*sighting) : QStringLiteral("\u2013"));
+        item->setData(LatelyColumn, Qt::UserRole, lately ? double(sighting->last.when.toSecsSinceEpoch()) : 0.0);
+        if (lately) {
+            ++m_latelyShown;
+            QStringList tip{sighting->last.personal ? tr("At a personal location") : sighting->last.place,
+                            locale.toString(sighting->last.when.date(), QLocale::LongFormat)};
+            if (rare)
+                tip << (sighting->confirmed ? tr("Rare there, or out of season")
+                                            : tr("Rare there, or out of season: not confirmed yet"));
+            item->setToolTip(LatelyColumn, tip.join(QLatin1Char('\n')));
+        }
         const int yours = m_photos.value(t.species);
         item->setText(YouColumn, yours > 0 ? tr("%n photo(s)", nullptr, yours) : tr("New"));
         item->setData(YouColumn, Qt::UserRole, yours);
@@ -1245,25 +1410,42 @@ void TargetsPage::fill()
         // Seen and photographed: You says so.
         item->setData(NameColumn, kSeenRole, isSeen && yours == 0);
         item->setData(HotspotColumn, Qt::UserRole, t.species);
-        item->setText(HotspotColumn, atHotspots.join(QStringLiteral(", ")));
     }
     m_tree->setColumnHidden(HotspotColumn, !byHotspot);
     if (byHotspot)
         updateHotspotColumn();
     m_tree->setColumnHidden(YouColumn, !includePhotographed);
     m_tree->setColumnHidden(TripColumn, !tripStarted());
+    m_tree->setColumnHidden(LatelyColumn, !ebird);
     m_tree->setSortingEnabled(true);
-    m_tree->sortByColumn(CountColumn, Qt::DescendingOrder);
+    if (sortedBy >= 0 && sortedBy != CountColumn && !m_tree->isColumnHidden(sortedBy))
+        m_tree->sortByColumn(sortedBy, order);
+    else
+        m_tree->sortByColumn(CountColumn, sortedBy == CountColumn ? order : Qt::DescendingOrder);
+    m_tree->resizeColumnToContents(LatelyColumn);
+    if (chosen > 0 || !chosenCode.isEmpty())
+        for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *item = m_tree->topLevelItem(i);
+            if (chosen > 0 ? item->data(NameColumn, kInatIdRole).toLongLong() == chosen
+                           : item->data(NameColumn, kEbirdCodeRole).toString() == chosenCode) {
+                m_tree->setCurrentItem(item);
+                break;
+            }
+        }
     m_tree->resizeColumnToContents(CountColumn);
     m_tree->resizeColumnToContents(PinColumn);
     m_tree->resizeColumnToContents(HotspotColumn);
     m_export->setEnabled(isExporting() || m_tree->topLevelItemCount() > 0);
     updateStatus();
     updateCard();
+    if (!m_ebirdRun)
+        updateEbirdLine();
 }
 
-void TargetsPage::togglePins(const QList<qint64> &ids)
+void TargetsPage::togglePins(const QList<qint64> &given)
 {
+    QList<qint64> ids = given;
+    ids.removeAll(0);   // a bird only eBird has, not looked up yet: pins are iNaturalist's ids
     if (!m_plan || ids.isEmpty() || isExporting())
         return;
     QList<qint64> &pinned = pins();
@@ -1291,20 +1473,20 @@ void TargetsPage::updateHotspotColumn()
 {
     if (!m_plan || m_hotspot >= 0)
         return;
-    const QList<int> itinerary = m_plan->itinerary();
     for (int r = 0; r < m_tree->topLevelItemCount(); ++r) {
         QTreeWidgetItem *item = m_tree->topLevelItem(r);
         const qint64 species = item->data(HotspotColumn, Qt::UserRole).toLongLong();
         QStringList numbers;
         QStringList tip;
-        for (int i : itinerary) {
-            const auto it = m_hotspotSpecies.constFind(m_plan->searchKey(i));
-            if (it == m_hotspotSpecies.constEnd() || !it->contains(species))
-                continue;
+        for (int i : hotspotsWith(species, item->data(NameColumn, kEbirdCodeRole).toString())) {
+            const int records = m_hotspotSpecies.value(m_plan->searchKey(i)).value(species);
             numbers << QString::number(m_plan->hotspotNumber(i));
-            tip << tr("%1. %2: %n record(s)", nullptr, it->value(species))
+            tip << tr("%1. %2: %3")
                        .arg(m_plan->hotspotNumber(i))
-                       .arg(m_plan->hotspots.at(i).name);
+                       .arg(m_plan->hotspots.at(i).name,
+                            records == 1  ? tr("1 record")
+                            : records > 0 ? tr("%1 records").arg(records)
+                                          : tr("on eBird's list, any time of year"));
         }
         item->setText(HotspotColumn, numbers.join(QStringLiteral(", ")));
         item->setToolTip(HotspotColumn, tip.isEmpty() ? tr("Not recorded at the hotspots (of those checked)")
@@ -1434,6 +1616,12 @@ void TargetsPage::updateMonthBars()
         return;
     }
     const qint64 id = item->data(NameColumn, kInatIdRole).toLongLong();
+    if (id <= 0) {   // a bird only eBird has: birdChosen() looks it up
+        m_monthBars->setMessage(m_lookedUp.contains(item->data(NameColumn, kEbirdCodeRole).toString())
+                                    ? tr("iNaturalist doesn't know it by this name.")
+                                    : tr("Looking it up on iNaturalist…"));
+        return;
+    }
     const QString key = histogramKey(id);
     if (const auto it = m_histograms.constFind(key); it != m_histograms.constEnd()) {
         m_monthBars->setCounts(*it);
@@ -1478,11 +1666,14 @@ QList<TargetsPage::Row> TargetsPage::shownRows() const
         }
         if (m_plan && m_hotspot < 0) {
             const qint64 species = item->data(HotspotColumn, Qt::UserRole).toLongLong();
-            for (int i : m_plan->itinerary()) {
-                const auto it = m_hotspotSpecies.constFind(m_plan->searchKey(i));
-                r.atHotspot << (it != m_hotspotSpecies.constEnd() && it->contains(species));
-            }
+            const QList<int> with = hotspotsWith(species, item->data(NameColumn, kEbirdCodeRole).toString());
+            for (int i : m_plan->itinerary())
+                r.atHotspot << with.contains(i);
         }
+        const QString code = item->data(NameColumn, kEbirdCodeRole).toString();
+        r.ebirdOnly = item->data(NameColumn, kEbirdOnlyRole).toBool();
+        if (const auto it = m_sightings.constFind(code); ebirdCheck() && it != m_sightings.constEnd())
+            r.lately = *it;
         rows << r;
     }
     return rows;
@@ -1520,13 +1711,25 @@ bool TargetsPage::exportTo(const QString &path, QString *error, const QImage &ma
                 sh.number = m_plan->hotspotNumber(i);
                 sh.name = h.name;
                 sh.day = h.day.isValid() ? locale.toString(h.day, QLocale::ShortFormat) : QString();
-                sh.kind = h.isPlace() ? tr("iNaturalist place") : tr("%n km circle", nullptr, h.radiusKm);
+                sh.kind = h.isPlace()   ? tr("iNaturalist place")
+                          : h.isEbird() ? tr("eBird hotspot, %n km circle", nullptr, h.radiusKm)
+                                        : tr("%n km circle", nullptr, h.radiusKm);
                 const auto species = hotspotSpecies(i);
                 sh.species = species ? int(species->size()) : -1;
                 sheet.hotspots << sh;
             }
     }
+    if (m_plan) {
+        const plan::Hotspot *h = currentHotspot();
+        sheet.fromEbird = h ? h->isEbird()
+                            : std::any_of(m_plan->hotspots.cbegin(), m_plan->hotspots.cend(),
+                                          [](const plan::Hotspot &spot) { return spot.isEbird(); });
+    }
     const QLocale locale;
+    if (const EbirdCheck *check = ebirdCheck(); check && m_birds.value_or(false)) {
+        sheet.fromEbird = sheet.ebirdReports = true;
+        sheet.ebirdFetched = locale.toString(check->at.date(), QStringLiteral("d MMM yyyy"));
+    }
     for (const Row &r : shownRows()) {
         plan::TargetRow t;
         t.pinned = r.pinned;
@@ -1541,6 +1744,13 @@ bool TargetsPage::exportTo(const QString &path, QString *error, const QImage &ma
         t.yourPhotos = r.yourPhotos;
         t.onTrip = r.onTrip;
         t.atHotspot = r.atHotspot;
+        t.ebirdOnly = r.ebirdOnly;
+        if (r.lately) {
+            t.rare = r.lately->rare;
+            t.ebirdDay = locale.toString(r.lately->last.when.date(), QStringLiteral("d MMM"));
+            t.ebirdWhere = r.lately->last.personal ? QString() : r.lately->last.place;
+            t.ebirdKm = r.lately->km;
+        }
         sheet.rows << t;
     }
     if (path.endsWith(QLatin1String(".csv"), Qt::CaseInsensitive)) {
@@ -1653,6 +1863,9 @@ void TargetsPage::finishExport(bool complete, const QImage &map)
     m_status->setText(complete ? tr("Saved %1.").arg(QDir::toNativeSeparators(file))
                                : tr("Saved %1, stopped before every best month (or the whole map) was in.")
                                      .arg(QDir::toNativeSeparators(file)));
+    if (ebirdCheck() && m_birds.value_or(false))
+        m_status->setText(m_status->text() + QLatin1Char(' ')
+                          + tr("It includes eBird's data: take it along or share it with a companion, but don't publish it online."));
     m_status->show();
     emit exported(file, {});
 }
@@ -1661,9 +1874,12 @@ void TargetsPage::setExporting(bool on)
 {
     // Everything but Stop, while the export runs: the list it's saving stays as it is.
     if (on) {
+        if (m_ebirdRun)
+            finishEbird(tr("Stopped for the export"));
         m_lockedWhileExporting.clear();
         for (QWidget *w : std::initializer_list<QWidget *>{
                  m_where, m_radius, m_from, m_to, m_day, m_anyTime, m_lookFor, m_find, m_more, m_hideSeen, m_atHotspots,
+                 m_lately, m_rare, m_ebirdToo, m_ebirdButton,
                  m_monthChips.value(0), m_monthChips.value(1), m_monthChips.value(2), m_monthChips.value(3),
                  m_monthChips.value(4), m_monthChips.value(5), m_monthChips.value(6), m_monthChips.value(7),
                  m_monthChips.value(8), m_monthChips.value(9), m_monthChips.value(10), m_monthChips.value(11),
@@ -1706,7 +1922,7 @@ void TargetsPage::fetchBestMonths(std::function<void(bool complete)> done)
     if (m_plan && area().known)
         for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
             const qint64 id = m_tree->topLevelItem(i)->data(NameColumn, kInatIdRole).toLongLong();
-            if (!m_histograms.contains(histogramKey(id)))
+            if (id > 0 && !m_histograms.contains(histogramKey(id)))
                 missing << id;
         }
     if (missing.isEmpty()) {
@@ -1750,11 +1966,491 @@ void TargetsPage::fetchBestMonths(std::function<void(bool complete)> done)
     (*next)(0);
 }
 
+// ---- eBird ----------------------------------------------------------------
+
+bool TargetsPage::canAskEbird() const
+{
+    return m_ebirdReady && m_plan && area().known && m_birds.value_or(false) && m_app.ebird().hasApiKey()
+           && !isExporting();
+}
+
+QString TargetsPage::ebirdAreaKey() const
+{
+    if (const plan::Hotspot *h = currentHotspot(); h && h->isEbird())
+        return h->ebirdId;
+    const Area a = area();
+    return QStringLiteral("%1,%2,%3").arg(a.latitude, 0, 'f', 2).arg(a.longitude, 0, 'f', 2).arg(a.radiusKm);
+}
+
+const TargetsPage::EbirdCheck *TargetsPage::ebirdCheck() const
+{
+    if (!m_plan || !area().known)
+        return nullptr;
+    const auto it = m_ebirdChecks.constFind(ebirdAreaKey());
+    return it == m_ebirdChecks.constEnd() ? nullptr : &*it;
+}
+
+QStringList TargetsPage::ebirdHotspotIds() const
+{
+    QStringList out;
+    if (const plan::Hotspot *h = currentHotspot()) {
+        if (h->isEbird())
+            out << h->ebirdId;
+    } else if (m_plan) {
+        for (const plan::Hotspot &h : m_plan->hotspots)
+            if (h.isEbird())
+                out << h.ebirdId;
+    }
+    return out;
+}
+
+QList<int> TargetsPage::hotspotsWith(qint64 species, const QString &code) const
+{
+    QList<int> out;
+    if (!m_plan || m_hotspot >= 0)
+        return out;
+    for (int i : m_plan->itinerary()) {
+        const auto it = m_hotspotSpecies.constFind(m_plan->searchKey(i));
+        const bool inat = species > 0 && it != m_hotspotSpecies.constEnd() && it->contains(species);
+        if (inat || (!code.isEmpty() && m_ebirdLists.value(m_plan->hotspots.at(i).ebirdId).contains(code)))
+            out << i;
+    }
+    return out;
+}
+
+QString TargetsPage::lastSeenText(const plan::EbirdSighting &s) const
+{
+    const qint64 days = s.last.when.date().daysTo(QDate::currentDate());
+    const QString when = days <= 0 ? tr("today") : days == 1 ? tr("yesterday") : tr("%1 days ago").arg(days);
+    return s.km < 1 ? tr("%1, under 1 km").arg(when) : tr("%1, %2 km").arg(when).arg(qRound(s.km));
+}
+
+void TargetsPage::afterFind()
+{
+    if (!m_plan || !area().known || !m_ebirdReady || !isVisible()) {
+        updateEbirdLine();
+        return;
+    }
+    const qint64 root = lookForRoot();
+    if (m_birdsRoot != root) {
+        m_birdsRoot = root;
+        m_birds = plan::hasBirds(m_app.database().connectionName(), root);
+        if (!m_birds) {
+            // Not in a tree: iNaturalist knows.
+            QPointer<TargetsPage> self(this);
+            m_app.inat().fetchTaxon(root, [self, root](net::Outcome<net::TaxonDetail> out) {
+                if (!self || self->m_birdsRoot != root)
+                    return;
+                if (!out.ok()) {
+                    self->m_birdsRoot = -1;   // asked again next time
+                    return;
+                }
+                self->m_birds = std::any_of(out.value.ancestors.cbegin(), out.value.ancestors.cend(),
+                                            [](const taxonomy::Taxon &t) { return t.inatId == plan::kBirds; });
+                self->afterFind();
+            });
+        }
+        joinEbird();
+        fill();
+    }
+    updateEbirdLine();
+    // Near enough in time, or asked before (then only what's missing is).
+    if (m_searched && canAskEbird() && !m_ebirdKeyRefused
+        && (ebirdCheck() || plan::checksEbirdItself(*m_plan, QDate::currentDate())))
+        checkEbird();
+}
+
+void TargetsPage::checkEbird(bool again)
+{
+    if (!canAskEbird())
+        return;
+    m_ebirdProblem.clear();
+    m_ebirdKeyRefused = false;
+    const int run = ++m_ebirdRuns;
+    m_ebirdRun = run;
+    if (again && ebirdCheck() && ebirdCheck()->at.secsTo(QDateTime::currentDateTime()) >= kEbirdFreshMins * 60)
+        m_birdReports.clear();
+    if (!m_names.isEmpty() || (m_names.load() && plan::EbirdNames::isFresh()))
+        ebirdRecent(run, again);
+    else
+        ebirdNames(run);
+}
+
+void TargetsPage::ebirdNames(int run)
+{
+    updateEbirdLine(tr("Getting eBird's bird names (once every few months)…"));
+    QPointer<TargetsPage> self(this);
+    m_app.ebird().taxonomy([self, run](net::Outcome<QByteArray> out) {
+        if (!self)
+            return;
+        if (out.ok())
+            self->m_names.take(out.value);   // not got: the old ones, if any, still do
+        if (self->m_ebirdRun != run)
+            return;
+        if (self->m_names.isEmpty()) {
+            self->m_ebirdKeyRefused = out.error == net::EbirdClient::keyRefused();
+            self->finishEbird(out.ok() ? tr("eBird's bird names couldn't be read") : out.error);
+            return;
+        }
+        self->ebirdRecent(run, false);
+    });
+}
+
+void TargetsPage::ebirdRecent(int run, bool again)
+{
+    if (m_ebirdRun != run)
+        return;
+    if (const EbirdCheck *check = ebirdCheck();
+        check && !again && check->at.secsTo(QDateTime::currentDateTime()) < kEbirdFreshMins * 60) {
+        ebirdLists(run);
+        return;
+    }
+    updateEbirdLine(tr("Asking eBird what's been reported there lately…"));
+    const Area a = area();
+    const QString key = ebirdAreaKey();
+    QPointer<TargetsPage> self(this);
+    auto got = [self, run, key, a](net::Outcome<QList<net::EbirdReport>> recent) {
+        if (!self || self->m_ebirdRun != run)
+            return;
+        if (!recent.ok()) {
+            self->m_ebirdKeyRefused = recent.error == net::EbirdClient::keyRefused();
+            self->finishEbird(recent.error);
+            return;
+        }
+        self->m_app.ebird().rareNear(a.latitude, a.longitude, a.radiusKm,
+                                     [self, run, key, recent = recent.value](net::Outcome<QList<net::EbirdReport>> rare) {
+            if (!self || self->m_ebirdRun != run)
+                return;
+            if (!rare.ok()) {
+                self->finishEbird(rare.error);
+                return;
+            }
+            self->m_ebirdChecks.insert(key, {recent, rare.value, QDateTime::currentDateTime()});
+            self->joinEbird();
+            self->fill();
+            // Offered again once it's half an hour old.
+            QTimer::singleShot((kEbirdFreshMins * 60 + 1) * 1000, self.data(), [self] {
+                if (!self->m_ebirdRun)
+                    self->updateEbirdLine();
+            });
+            self->ebirdLists(run);
+        });
+    };
+    if (const plan::Hotspot *h = currentHotspot(); h && h->isEbird())
+        m_app.ebird().recentAt(h->ebirdId, got);
+    else
+        m_app.ebird().recentNear(a.latitude, a.longitude, a.radiusKm, got);
+}
+
+void TargetsPage::ebirdLists(int run)
+{
+    if (m_ebirdRun != run)
+        return;
+    QStringList missing;
+    for (const QString &id : ebirdHotspotIds())
+        if (!m_ebirdLists.contains(id))
+            missing << id;
+    if (missing.isEmpty()) {
+        ebirdBirdsAlone(run, 1);
+        return;
+    }
+    updateEbirdLine(tr("Getting eBird's lists of birds, hotspots left: %1…").arg(missing.size()));
+    QPointer<TargetsPage> self(this);
+    m_app.ebird().speciesAt(missing.first(), [self, run, id = missing.first()](net::Outcome<QStringList> out) {
+        if (!self || self->m_ebirdRun != run)
+            return;
+        if (!out.ok()) {
+            self->finishEbird(out.error);
+            return;
+        }
+        self->m_ebirdLists.insert(id, out.value);
+        self->ebirdLists(run);
+    });
+}
+
+bool TargetsPage::inatListComplete() const
+{
+    return m_searched && m_pagesFetched * kPerPage >= m_total;
+}
+
+// Only the most recorded species are listed: before saying iNaturalist has
+// no records of a bird, it's asked for the birds alone.
+void TargetsPage::ebirdBirdsAlone(int run, int page)
+{
+    if (m_ebirdRun != run)
+        return;
+    const QString key = m_plan->searchKey(m_hotspot);
+    if (!m_searched || inatListComplete() || m_birdsAlone.contains(key)) {
+        finishEbird();
+        return;
+    }
+    if (page == 1)
+        m_birdsSoFar.clear();
+    updateEbirdLine(tr("Comparing with iNaturalist's birds…"));
+    QPointer<TargetsPage> self(this);
+    auto answered = [self, run, key, page](net::Outcome<net::SpeciesCountsPage> out) {
+        if (!self || self->m_ebirdRun != run)
+            return;
+        if (!out.ok()) {
+            self->finishEbird(tr("iNaturalist couldn't be asked for the birds alone, so those only eBird has aren't listed"));
+            return;
+        }
+        for (const net::SpeciesCount &c : std::as_const(out.value.results))
+            self->m_birdsSoFar << c.taxon;
+        if (page * kPerPage < out.value.totalResults && page < kBirdPages) {
+            self->ebirdBirdsAlone(run, page + 1);
+            return;
+        }
+        self->m_birdsAlone.insert(key, self->m_birdsSoFar);
+        self->finishEbird();
+    };
+    const Area a = area();
+    if (a.placeId > 0)
+        m_app.inat().speciesCountsInPlace(plan::kBirds, a.placeId, m_plan->months(), page, kPerPage, answered);
+    else
+        m_app.inat().speciesCountsNear(plan::kBirds, a.latitude, a.longitude, a.radiusKm, m_plan->months(), page, kPerPage,
+                                       answered);
+}
+
+void TargetsPage::finishEbird(const QString &problem)
+{
+    m_ebirdRun = 0;
+    m_ebirdProblem = problem;
+    joinEbird();
+    fill();
+    m_birdTimer->start();
+}
+
+void TargetsPage::joinEbird()
+{
+    m_codes.clear();
+    m_extras.clear();
+    m_sightings.clear();
+    const EbirdCheck *check = ebirdCheck();
+    if (!check || !m_birds.value_or(false) || m_names.isEmpty())
+        return;
+    const Area a = area();
+    const QString connection = m_app.database().connectionName();
+    m_sightings = plan::ebirdSightings(m_names, check->recent, check->rare, a.latitude, a.longitude);
+    QList<taxonomy::Taxon> birds;
+    QSet<qint64> has;   // on iNaturalist there
+    const qint64 root = lookForRoot();
+    for (const Target &t : std::as_const(m_results)) {
+        has << t.count.taxon.inatId << t.species;
+        if (root == plan::kBirds || t.count.ancestorIds.contains(plan::kBirds))
+            birds << t.count.taxon;
+    }
+    m_codes = plan::ebirdCodes(connection, m_names, birds);
+
+    // The birds only eBird has: once iNaturalist's are all known.
+    const QString key = m_plan->searchKey(m_hotspot);
+    if (!m_searched || (!inatListComplete() && !m_birdsAlone.contains(key)))
+        return;
+    const QList<QString> listed = m_codes.values();
+    QSet<QString> hasCodes(listed.cbegin(), listed.cend());
+    const QList<taxonomy::Taxon> alone = m_birdsAlone.value(key);
+    for (const taxonomy::Taxon &t : alone)
+        has << t.inatId;
+    for (const QString &code : plan::ebirdCodes(connection, m_names, alone))
+        hasCodes << code;
+    QSet<QString> wanted;
+    for (auto it = m_sightings.constBegin(); it != m_sightings.constEnd(); ++it)
+        wanted << it.key();
+    for (const QString &id : ebirdHotspotIds())
+        for (const QString &code : m_ebirdLists.value(id))
+            if (m_names.namesOf(code))
+                wanted << code;
+    wanted -= hasCodes;
+
+    // Only what's looked for: a tree's birds, or those of the taxon.
+    const int tree = m_plan->lookForTree();
+    QSet<qint64> inTree;
+    if (tree > 0) {
+        const QList<qint64> ids = taxonomy::TaxonomyStore(connection).projectTaxonInatIds(tree);
+        inTree = QSet<qint64>(ids.cbegin(), ids.cend());
+    }
+    const QList<qint64> withAllBirds{0, 48460, 1, 2, 355675, plan::kBirds};
+    const bool allBirds = tree <= 0 && withAllBirds.contains(root);
+    const QHash<QString, plan::KnownBird> known = plan::knownBirds(connection, m_names, wanted);
+    for (const QString &code : std::as_const(wanted)) {
+        Target t;
+        t.ebirdCode = code;
+        taxonomy::Taxon &taxon = t.count.taxon;
+        if (const auto it = known.constFind(code); it != known.constEnd()) {
+            if (has.contains(it->inatId)
+                || (tree > 0 ? !inTree.contains(it->inatId)
+                             : !allBirds && it->inatId != root
+                                   && !it->ancestry.split(QLatin1Char('/')).contains(QString::number(root))))
+                continue;
+            taxon.inatId = it->inatId;
+            taxon.name = it->scientificName;
+            taxon.commonName = it->commonName;
+            const auto photo = m_app.taxonomyStore().taxonPhoto(it->inatId);
+            taxon.photoUrl = photo.photoUrl;
+            taxon.photoAttribution = photo.attribution;
+        } else if (!allBirds) {
+            continue;   // not known to be one
+        } else if (const taxonomy::Taxon found = m_lookedUp.value(code); found.inatId > 0) {
+            if (has.contains(found.inatId))
+                continue;
+            taxon = found;
+        } else {
+            const auto names = m_names.namesOf(code);
+            taxon.name = names->scientific;
+            taxon.commonName = names->common;
+        }
+        taxon.rank = QStringLiteral("species");
+        t.species = taxon.inatId;
+        m_extras << t;
+    }
+    // The latest first, then by name.
+    std::sort(m_extras.begin(), m_extras.end(), [this](const Target &x, const Target &y) {
+        const auto sx = m_sightings.constFind(x.ebirdCode), sy = m_sightings.constFind(y.ebirdCode);
+        const qint64 wx = sx == m_sightings.constEnd() ? 0 : sx->last.when.toSecsSinceEpoch();
+        const qint64 wy = sy == m_sightings.constEnd() ? 0 : sy->last.when.toSecsSinceEpoch();
+        return wx != wy ? wx > wy : x.count.taxon.name < y.count.taxon.name;
+    });
+}
+
+void TargetsPage::updateEbirdLine(const QString &doing)
+{
+    // Out of sight, the keychain isn't opened for the key either.
+    const bool on = m_ebirdReady && m_plan && area().known && m_birds.value_or(false);
+    m_ebirdRow->setVisible(on);
+    if (!on)
+        return;
+    const bool key = m_app.ebird().hasApiKey();
+    const EbirdCheck *check = ebirdCheck();
+    const bool fresh = check && check->at.secsTo(QDateTime::currentDateTime()) < kEbirdFreshMins * 60;
+    QStringList parts;
+    if (!doing.isEmpty()) {
+        parts << doing.toHtmlEscaped();
+    } else if (!key) {
+        parts << tr("For birds, eBird can say what's been reported there lately, with a free key of your own.");
+    } else {
+        if (!m_ebirdProblem.isEmpty())
+            parts << tr("%1.").arg(m_ebirdProblem.toHtmlEscaped());
+        if (check) {
+            const QLocale locale;
+            parts << tr("Birds listed that were reported on eBird in the last 30 days: %1 (checked %2).")
+                         .arg(m_latelyShown)
+                         .arg(check->at.date() == QDate::currentDate()
+                                  ? locale.toString(check->at.time(), QLocale::ShortFormat)
+                                  : locale.toString(check->at, QLocale::ShortFormat));
+            if (!plan::checksEbirdItself(*m_plan, QDate::currentDate()))
+                parts << tr("Those reports are from now, not your trip's dates.");
+            if (area().radiusKm > net::EbirdClient::kMaxRadiusKm)
+                parts << tr("eBird looks up to %1 km from the middle.").arg(net::EbirdClient::kMaxRadiusKm);
+        } else if (m_ebirdProblem.isEmpty()) {
+            parts << tr("eBird knows what's been reported in the last 30 days. It hasn't been asked about this trip.");
+        }
+    }
+    if (check || !ebirdHotspotIds().isEmpty())
+        parts << ebirdCredit() + QLatin1Char('.');
+    m_ebirdLine->setText(parts.join(QLatin1Char(' ')));
+    m_ebirdButton->setText(!key                 ? tr("Connect eBird…")
+                           : m_ebirdKeyRefused  ? tr("Change Key…")
+                           : check              ? tr("Check Again")
+                                                : tr("Check eBird"));
+    m_ebirdButton->setVisible(!key || m_ebirdKeyRefused || !fresh || !m_ebirdProblem.isEmpty());
+    m_ebirdButton->setEnabled(doing.isEmpty() && !isExporting());
+}
+
+QString TargetsPage::reportsKey(const QString &code) const
+{
+    return code + QLatin1Char('@') + ebirdAreaKey();
+}
+
+void TargetsPage::birdChosen()
+{
+    const QTreeWidgetItem *item = m_tree->currentItem();
+    const QString code = item ? item->data(NameColumn, kEbirdCodeRole).toString() : QString();
+    if (code.isEmpty() || !canAskEbird() || m_ebirdRun)
+        return;
+    QPointer<TargetsPage> self(this);
+    // A bird in no tree: iNaturalist's page for it, by its exact name.
+    if (item->data(NameColumn, kInatIdRole).toLongLong() <= 0 && !m_lookedUp.contains(code)) {
+        const QString name = item->data(NameColumn, kScientificRole).toString();
+        m_app.inat().searchTaxa(name, QStringLiteral("species"),
+                                [self, code, name](net::Outcome<QList<taxonomy::Taxon>> out) {
+            if (!self || !out.ok())
+                return;
+            taxonomy::Taxon found;
+            for (const taxonomy::Taxon &t : std::as_const(out.value))
+                if (t.name.compare(name, Qt::CaseInsensitive) == 0
+                    && t.ancestry.split(QLatin1Char('/')).contains(QString::number(plan::kBirds))) {
+                    found = t;
+                    break;
+                }
+            self->m_lookedUp.insert(code, found);
+            if (self->isExporting())
+                return;
+            self->joinEbird();
+            self->fill();
+            self->updateMonthBars();
+        });
+    }
+    // Where it's been, if anywhere lately.
+    const QString key = reportsKey(code);
+    if (!m_sightings.contains(code) || m_birdReports.contains(key))
+        return;
+    const Area a = area();
+    m_app.ebird().recentOf(code, a.latitude, a.longitude, a.radiusKm,
+                           [self, key](net::Outcome<QList<net::EbirdReport>> out) {
+        if (!self || !out.ok())
+            return;   // the newest is shown already
+        self->m_birdReports.insert(key, out.value);
+        self->showReports();
+    });
+}
+
+void TargetsPage::showReports()
+{
+    constexpr int kShown = 6;
+    const QTreeWidgetItem *item = m_tree->currentItem();
+    const QString code = item ? item->data(NameColumn, kEbirdCodeRole).toString() : QString();
+    m_map->setOverlays(mapOverlays());
+    m_reports->setVisible(!code.isEmpty() && ebirdCheck());
+    if (m_reports->isHidden()) {
+        m_reports->clear();
+        return;
+    }
+    const QLocale locale;
+    const Area a = area();
+    const auto sighting = m_sightings.constFind(code);
+    QStringList lines{QStringLiteral("<b>%1</b>").arg(tr("Reported on eBird"))};
+    if (sighting == m_sightings.constEnd()) {
+        lines << tr("Not in the last 30 days near there.");
+    } else {
+        if (sighting->rare)
+            lines << (sighting->confirmed ? tr("Rare there, or out of season.")
+                                          : tr("Rare there, or out of season: not confirmed yet."));
+        QList<net::EbirdReport> reports = m_birdReports.value(reportsKey(code));
+        if (reports.isEmpty())
+            reports << sighting->last;
+        for (const net::EbirdReport &r : reports.mid(0, kShown)) {
+            const double km = plan::distanceKm(a.latitude, a.longitude, r.latitude, r.longitude);
+            QStringList parts{locale.toString(r.when.date(), QStringLiteral("d MMM")),
+                              r.personal ? tr("a personal location") : r.place.toHtmlEscaped()};
+            if (r.count > 0)
+                parts << (r.count == 1 ? tr("1 bird") : tr("%1 birds").arg(r.count));
+            parts << (km < 1 ? tr("under 1 km") : tr("%1 km").arg(qRound(km)));
+            lines << parts.join(QStringLiteral(" \u00b7 "));
+        }
+        if (reports.size() > kShown)
+            lines << (reports.size() == kShown + 1 ? tr("and 1 more place, on the map")
+                                                  : tr("and %1 more places, on the map").arg(reports.size() - kShown));
+    }
+    lines << QStringLiteral("<a href=\"%1\">%2</a>").arg(net::ebirdSpeciesUrl(code), tr("Open on eBird"))
+                 + QStringLiteral(" \u00b7 ") + ebirdCredit();
+    m_reports->setText(lines.join(QStringLiteral("<br>")));
+}
+
 TaxonPanel::Info TargetsPage::info(qint64 inatId) const
 {
     TaxonPanel::Info info;
     info.inatId = inatId;
-    for (const Target &t : m_results) {
+    for (const Target &t : m_results + m_extras) {
         if (t.count.taxon.inatId != inatId)
             continue;
         info.name = t.count.taxon.name;

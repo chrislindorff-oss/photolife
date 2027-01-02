@@ -62,6 +62,9 @@ public:
     // as true vs. geoprivacy-obscured coordinates, depending on auth).
     void get(const QUrl &url, Handler handler, const QString &bearerToken = QString(),
              Priority priority = Priority::Normal);
+    // A GET with one more header: a key for a service that doesn't take a
+    // bearer token. Like one, it's never cached.
+    void getWithHeader(const QUrl &url, const QByteArray &name, const QByteArray &value, Handler handler);
     // Which failures a POST is sent again after. Transient (the default) is
     // every failure a GET retries; OnlyIfRefused is just 429 -- for a POST
     // that makes something (an observation, a photo), where a network error
@@ -91,6 +94,8 @@ private:
         QByteArray verb = "GET";
         QByteArray body;
         QByteArray contentType;
+        QByteArray headerName;
+        QByteArray headerValue;
         Retry retry = Retry::Transient;
     };
 
