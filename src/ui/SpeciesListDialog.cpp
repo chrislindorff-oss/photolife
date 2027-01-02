@@ -53,7 +53,7 @@ SpeciesListDialog::SpeciesListDialog(const QString &title, const QList<Row> &row
     m_list->setRootIsDecorated(false);
     m_list->setUniformRowHeights(true);
     m_list->setAlternatingRowColors(true);
-    m_list->setHeaderLabels({tr("Common name"), tr("Scientific name"), tr("Photos"), tr("Observations"),
+    m_list->setHeaderLabels({tr("Common name"), tr("Scientific name"), tr("Library photos"), tr("iNat observations"),
                              tr("First photographed")});
     m_list->setColumnHidden(ObservationsColumn, !withObservations);
     // Species only on iNaturalist have no photos to count: more room for names.
