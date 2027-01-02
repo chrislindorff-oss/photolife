@@ -413,6 +413,25 @@ void INatClient::speciesCounts(qint64 taxonId, const PlaceFilter &places, int pa
     getSpeciesCountsPage(url, std::move(done));
 }
 
+void INatClient::speciesRecorded(const QList<qint64> &taxonIds, qint64 placeId, int perPage,
+                                 std::function<void(Outcome<SpeciesCountsPage>)> done)
+{
+    QUrl url(m_baseUrl + QStringLiteral("/observations/species_counts"));
+    QUrlQuery q;
+    if (!taxonIds.isEmpty()) {
+        QStringList ids;
+        for (qint64 id : taxonIds)
+            ids << QString::number(id);
+        q.addQueryItem(QStringLiteral("taxon_id"), ids.join(QLatin1Char(',')));
+    }
+    q.addQueryItem(QStringLiteral("place_id"), QString::number(placeId));
+    q.addQueryItem(QStringLiteral("verifiable"), QStringLiteral("true"));
+    q.addQueryItem(QStringLiteral("hrank"), QStringLiteral("species"));
+    q.addQueryItem(QStringLiteral("per_page"), QString::number(perPage));
+    url.setQuery(q);
+    getSpeciesCountsPage(url, std::move(done));
+}
+
 void INatClient::speciesCountsNear(qint64 taxonId, double latitude, double longitude, double radiusKm,
                                    const QList<int> &months, int page, int perPage,
                                    std::function<void(Outcome<SpeciesCountsPage>)> done)

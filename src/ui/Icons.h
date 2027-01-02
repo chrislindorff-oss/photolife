@@ -15,6 +15,7 @@ enum class Id {
     Inat,       // iNaturalist
     Organise,   // Organise New Photos
     Plan,       // the Trip Planner
+    Stats,      // the Stats view
     Guide,      // Getting Started
     Catalogue,  // a local catalogue
     Server,     // a server catalogue

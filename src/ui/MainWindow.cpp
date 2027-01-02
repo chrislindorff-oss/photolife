@@ -131,6 +131,7 @@
 #include "ui/InatTokenGetter.h"
 #include "ui/ServerWindow.h"
 #include "ui/StatisticsPage.h"
+#include "ui/StatsPage.h"
 #include "ui/PlacePicker.h"
 #include "ui/TripsDialog.h"
 #include "coverage/PhotoStats.h"
@@ -908,6 +909,7 @@ MainWindow::MainWindow(Application &app, QWidget *parent)
                                                             {QStringLiteral("review"), m_viewReviewAction},
                                                             {QStringLiteral("inat"), m_viewInatAction},
                                                             {QStringLiteral("plan"), m_viewPlanAction},
+                                                            {QStringLiteral("stats"), m_viewStatsAction},
                                                             {QStringLiteral("organise"), m_viewOrganiseAction}};
         for (const auto &[key, action] : views)
             if (key == last && action->isVisible())
@@ -1364,6 +1366,12 @@ void MainWindow::buildViewMenu()
     m_viewPlanAction->setObjectName(QStringLiteral("viewPlanAction"));
     m_viewPlanAction->setToolTip(tr("Plan a trip: what you could photograph at a place, on your dates"));
     m_viewModeGroup->addAction(m_viewPlanAction);
+
+    m_viewStatsAction = m_viewMenu->addAction(tr("&Stats"));
+    m_viewStatsAction->setCheckable(true);
+    m_viewStatsAction->setObjectName(QStringLiteral("viewStatsAction"));
+    m_viewStatsAction->setToolTip(tr("Your photography as a whole: species, years, places and iNaturalist"));
+    m_viewModeGroup->addAction(m_viewStatsAction);
 
     m_viewOrganiseAction = m_viewMenu->addAction(tr("&Organise New Photos"));
     m_viewOrganiseAction->setCheckable(true);
@@ -2625,6 +2633,8 @@ QString MainWindow::currentViewKey() const
         return QStringLiteral("organise");
     if (m_viewPlanAction && m_viewPlanAction->isChecked())
         return QStringLiteral("plan");
+    if (m_viewStatsAction && m_viewStatsAction->isChecked())
+        return QStringLiteral("stats");
     if (m_viewTreeAction && m_viewTreeAction->isChecked())
         return QStringLiteral("tree");
     return QStringLiteral("library");
@@ -2682,6 +2692,8 @@ void MainWindow::refreshCoverageNow()
     m_coverageRefreshQueued = false;
     if (m_inatView)
         m_inatView->downloadPage()->libraryChanged();   // photos, matches or trees did
+    if (m_statsPage)
+        m_statsPage->libraryChanged();
     // Phase timings, logged when the whole refresh is slow -- on a remote
     // catalogue they show which step the network time goes to.
     QElapsedTimer total, phase;
@@ -3464,6 +3476,8 @@ void MainWindow::setFeatureMode(bool advancedFeatures, bool announce)
         if (m_reviewTabs->currentWidget() == m_untreedPage)
             m_reviewTabs->setCurrentIndex(0);
     }
+    if (m_statsPage)
+        m_statsPage->setAdvanced(advancedFeatures);
     for (QAction *a : std::as_const(m_advancedActions))
         a->setVisible(advancedFeatures);
     // On a server catalogue, the way back to the Local one stays at hand.
@@ -6720,7 +6734,7 @@ void MainWindow::buildCentralWidget()
     connect(m_statisticsPage, &StatisticsPage::placeChosen, this, &MainWindow::choosePlace);
     connect(m_statisticsPage, &StatisticsPage::noPlaceChosen, this, &MainWindow::showPhotosWithNoPlace);
     m_tabs->addTab(m_statisticsPage, QString());
-    labelTreeTab(m_statisticsPage, tr("Stats"), tr("Statistics: your photos by year, month, trip and place"));
+    labelTreeTab(m_statisticsPage, tr("Tree Stats"), tr("Tree Statistics: this tree's photos by year, month, trip and place"));
     m_targetsPage = new TargetsPage(m_app, this);
     connect(m_targetsPage, &TargetsPage::showTaxon, this, [this](qint64 inatId) { selectTaxonInTree(inatId); });
     m_targetsTab = wrapTaxonList(m_targetsPage, m_targetsPage->header(), true);
@@ -6758,6 +6772,11 @@ void MainWindow::buildCentralWidget()
     m_centralStack->addWidget(m_reviewTabs);  // Review mode
     m_centralStack->addWidget(m_inatView);    // iNaturalist mode
     m_centralStack->addWidget(m_planView);    // Trip Planner mode
+    m_statsPage = new StatsPage(m_app, this);
+    m_statsPage->setCardActions(m_addFolderAction, m_viewInatAction);
+    m_statsPage->setCanEdit([this] { return ensureCanEdit(); });
+    connect(m_statsPage, &StatsPage::showTaxon, this, &MainWindow::showSpeciesFromStats);
+    m_centralStack->addWidget(m_statsPage);   // Stats mode
     m_organiseView = new OrganiseView(m_app, this);
     connect(m_organiseView, &OrganiseView::statusMessage, this,
             [this](const QString &text, int ms) { statusBar()->showMessage(text, ms); });
@@ -6803,6 +6822,7 @@ void MainWindow::buildCentralWidget()
     showView(m_viewReviewAction, m_reviewTabs);
     showView(m_viewInatAction, m_inatView);
     showView(m_viewPlanAction, m_planView);
+    showView(m_viewStatsAction, m_statsPage);
     // What you've photographed may have changed since: counted again.
     connect(m_viewPlanAction, &QAction::toggled, this, [this](bool on) {
         if (on)
@@ -8523,6 +8543,20 @@ void MainWindow::selectTaxonInTree(qint64 inatId)
     m_treeView->scrollTo(idx, QAbstractItemView::PositionAtCenter);
 }
 
+void MainWindow::showSpeciesFromStats(qint64 inatId)
+{
+    if (!m_coverage.byTaxon.contains(inatId)) {
+        m_app.notices().muted(currentProjectId() > 0
+                                  ? tr("That species isn't in the open reference tree. Choose a tree that has it, then try "
+                                       "again.")
+                                  : tr("Choose a reference tree that has that species, then try again."),
+                              QStringLiteral("stats-taxon"));
+        return;
+    }
+    m_viewTreeAction->setChecked(true);
+    selectTaxonInTree(inatId);
+}
+
 void MainWindow::onTreeSearchChanged(const QString &text)
 {
     m_treeSearchHits = m_treeModel->findTaxa(text);
@@ -9469,6 +9503,7 @@ void MainWindow::buildNavRail()
     m_navRail->addView(m_viewReviewAction, icons::Id::Review, tr("Review"));
     m_navRail->addView(m_viewInatAction, icons::Id::Inat, tr("iNat"));
     m_navRail->addView(m_viewPlanAction, icons::Id::Plan, tr("Plan"));
+    m_navRail->addView(m_viewStatsAction, icons::Id::Stats, tr("Stats"));
     m_navRail->addView(m_viewOrganiseAction, icons::Id::Organise, tr("Organise"));
     m_navRail->setCatalogueVisible(false);   // until buildCatalogueTile() and setFeatureMode()
 }

@@ -895,7 +895,7 @@ QString Settings::lastView() const
 {
     static const QStringList known = {QStringLiteral("tree"), QStringLiteral("library"), QStringLiteral("review"),
                                       QStringLiteral("inat"), QStringLiteral("organise"),
-                                      QStringLiteral("plan")};
+                                      QStringLiteral("plan"), QStringLiteral("stats")};
     const QString view = m_settings.value(QStringLiteral("ui/lastView")).toString();
     return known.contains(view) ? view : QStringLiteral("library");
 }
@@ -903,6 +903,18 @@ QString Settings::lastView() const
 void Settings::setLastView(const QString &view)
 {
     m_settings.setValue(QStringLiteral("ui/lastView"), view);
+}
+
+std::pair<qint64, QString> Settings::statsRegion() const
+{
+    return {m_settings.value(QStringLiteral("stats/regionId")).toLongLong(),
+            m_settings.value(QStringLiteral("stats/regionName")).toString()};
+}
+
+void Settings::setStatsRegion(qint64 placeId, const QString &name)
+{
+    m_settings.setValue(QStringLiteral("stats/regionId"), placeId);
+    m_settings.setValue(QStringLiteral("stats/regionName"), name);
 }
 
 bool Settings::showMapLocality() const

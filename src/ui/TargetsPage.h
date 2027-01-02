@@ -1,5 +1,6 @@
 #pragma once
 
+#include "taxonomy/LifeGroups.h"
 #include "geo/GeoShape.h"
 #include "net/INatClient.h"
 #include "plan/EbirdSightings.h"
@@ -153,12 +154,8 @@ public:
     TaxonPanel::Info info(qint64 inatId) const;
 
     // The "Look for" choices: what iNaturalist is asked about.
-    struct Group
-    {
-        qint64 inatId;
-        const char *name;
-    };
-    static QList<Group> groups();
+    using Group = taxonomy::LifeGroup;
+    static QList<Group> groups() { return taxonomy::lifeGroups(); }
 
 signals:
     // Show this taxon in the reference tree.

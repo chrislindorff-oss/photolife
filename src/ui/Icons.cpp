@@ -89,6 +89,14 @@ void drawGlyph(QPainter &p, Id id)
         p.drawPolyline(QPolygonF({QPointF(12, 8.5), QPointF(17.5, 10), QPointF(12, 11.5)}));
         break;
     }
+    case Id::Stats: {
+        // Three columns on a line.
+        p.drawLine(QPointF(3, 20.5), QPointF(21, 20.5));
+        p.drawRoundedRect(QRectF(4.5, 12.5, 4, 8), 1, 1);
+        p.drawRoundedRect(QRectF(10, 4, 4, 16.5), 1, 1);
+        p.drawRoundedRect(QRectF(15.5, 8.5, 4, 12), 1, 1);
+        break;
+    }
     case Id::Guide: {
         // A signpost.
         p.drawLine(QPointF(12, 3), QPointF(12, 21));

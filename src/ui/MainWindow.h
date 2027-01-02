@@ -56,6 +56,7 @@ class StatusTaskWidget;
 
 class LifeListPage;
 class StatisticsPage;
+class StatsPage;
 class PlacePicker;
 class PlanView;
 class TargetsPage;
@@ -437,6 +438,8 @@ private:
     void refreshCoverageNow();
     void onTreeSelectionChanged();
     void selectTaxonInTree(qint64 inatId);
+    // From the Stats view: to the tree, if the species is in the open one.
+    void showSpeciesFromStats(qint64 inatId);
     void onTreeSearchChanged(const QString &text);
     void onTreeSearchNext();
     QList<qint64> collectExpandedTaxa(const QModelIndex &parent = {}) const;
@@ -630,6 +633,7 @@ private:
     QAction *m_viewTreeAction = nullptr;
     QAction *m_viewLibraryAction = nullptr;
     QAction *m_viewReviewAction = nullptr;
+    QAction *m_viewStatsAction = nullptr;  // Stats, over the whole library
     QAction *m_viewPlanAction = nullptr;   // Trip Planner (Targets)
     QAction *m_viewInatAction = nullptr;
     QAction *m_viewOrganiseAction = nullptr;
@@ -675,7 +679,8 @@ private:
 
     LifeListPage *m_lifeListPage = nullptr;
     TaxonListPage *m_lifeListTab = nullptr;   // the Life List beside the panel: the tab
-    StatisticsPage *m_statisticsPage = nullptr;
+    StatisticsPage *m_statisticsPage = nullptr;   // the tree's own (Tree Stats)
+    StatsPage *m_statsPage = nullptr;
     TargetsPage *m_targetsPage = nullptr;
     PlanView *m_planView = nullptr;   // the Trip Planner view
     TaxonListPage *m_targetsTab = nullptr;

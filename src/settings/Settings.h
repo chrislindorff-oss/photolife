@@ -12,6 +12,8 @@
 #include <QDateTime>
 #include <QPointF>
 #include <QString>
+
+#include <utility>
 #include <QList>
 #include <QStringList>
 
@@ -278,6 +280,10 @@ public:
     // The Match Photos with iNaturalist Observations window's size.
     QByteArray inatMatchGeometry() const;
     void setInatMatchGeometry(const QByteArray &geometry);
+
+    // The iNaturalist place the Stats page's "How much of…" card is about (0: none).
+    std::pair<qint64, QString> statsRegion() const;
+    void setStatsRegion(qint64 placeId, const QString &name);
 
     bool showMapLocality() const;
     void setShowMapLocality(bool show);

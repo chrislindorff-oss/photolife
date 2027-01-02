@@ -259,6 +259,12 @@ public:
     void speciesCounts(qint64 taxonId, const PlaceFilter &places, int page, int perPage,
                        std::function<void(Outcome<SpeciesCountsPage>)> done);
 
+    // The same, for several taxa at once (taxon_id=a,b -- empty: all life) in
+    // one place, species and below only: how many species are recorded there
+    // (total_results), and which of those asked about. The first page.
+    void speciesRecorded(const QList<qint64> &taxonIds, qint64 placeId, int perPage,
+                         std::function<void(Outcome<SpeciesCountsPage>)> done);
+
     // GET /v1/observations/species_counts?user_login=&taxon_id=&place_id=&page=
     // One observer's "leaf" taxa -- the most specific taxa they've recorded,
     // each with its observation count and ancestry. `taxonId`/`placeId` of 0

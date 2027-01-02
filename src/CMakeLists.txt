@@ -22,7 +22,9 @@ qt_add_library(photolife_core STATIC
     collection/ExportService.h collection/ExportService.cpp
     collection/ThumbnailWriter.h collection/ThumbnailWriter.cpp
     coverage/CoverageCalculator.h coverage/CoverageCalculator.cpp
+    coverage/LibraryStats.h coverage/LibraryStats.cpp
     coverage/LifeList.h coverage/LifeList.cpp
+    coverage/SpeciesIndex.h coverage/SpeciesIndex.cpp
     coverage/Photographed.h coverage/Photographed.cpp
     coverage/PhotoFilter.h coverage/PhotoFilter.cpp
     coverage/PhotoStats.h coverage/PhotoStats.cpp
@@ -57,6 +59,8 @@ qt_add_library(photolife_core STATIC
     inat/PhotoIdentifier.h  inat/PhotoIdentifier.cpp
     inat/RunSuggester.h     inat/RunSuggester.cpp
     inat/InatPresence.h     inat/InatPresence.cpp
+    inat/InatStats.h        inat/InatStats.cpp
+    inat/RegionCounter.h    inat/RegionCounter.cpp
     inat/PresenceCheck.h    inat/PresenceCheck.cpp
     inat/DuplicateFinder.h  inat/DuplicateFinder.cpp
     inat/ObservationMatcher.h  inat/ObservationMatcher.cpp
@@ -145,6 +149,7 @@ qt_add_library(photolife_core STATIC
     taxonomy/TreeGapFiller.h taxonomy/TreeGapFiller.cpp
     taxonomy/CommonNameFetcher.h taxonomy/CommonNameFetcher.cpp
     taxonomy/ReferencePhotoFetcher.h taxonomy/ReferencePhotoFetcher.cpp
+    taxonomy/LifeGroups.h   taxonomy/LifeGroups.cpp
     taxonomy/TaxonomyStore.h taxonomy/TaxonomyStore.cpp
     taxonomy/TaxonomyTypes.h
     thumb/ThumbnailCache.h  thumb/ThumbnailCache.cpp
@@ -251,6 +256,10 @@ qt_add_library(photolife_core STATIC
     ui/ServerBar.h          ui/ServerBar.cpp
     ui/ServerWindow.h       ui/ServerWindow.cpp
     ui/StatisticsPage.h     ui/StatisticsPage.cpp
+    ui/StatsCards.h         ui/StatsCards.cpp
+    ui/StatsPage.h          ui/StatsPage.cpp
+    ui/RegionDialog.h       ui/RegionDialog.cpp
+    ui/SpeciesListDialog.h  ui/SpeciesListDialog.cpp
     ui/PlacePicker.h        ui/PlacePicker.cpp
     ui/TripsDialog.h        ui/TripsDialog.cpp
     ui/StoragePanel.h       ui/StoragePanel.cpp

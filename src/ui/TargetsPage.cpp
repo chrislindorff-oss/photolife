@@ -208,15 +208,6 @@ private:
 };
 } // namespace
 
-QList<TargetsPage::Group> TargetsPage::groups()
-{
-    return {{3, QT_TR_NOOP("Birds")},          {47126, QT_TR_NOOP("Plants")},
-            {47170, QT_TR_NOOP("Fungi")},      {47158, QT_TR_NOOP("Insects")},
-            {40151, QT_TR_NOOP("Mammals")},    {26036, QT_TR_NOOP("Reptiles")},
-            {20978, QT_TR_NOOP("Amphibians")}, {47178, QT_TR_NOOP("Ray-finned fishes")},
-            {47119, QT_TR_NOOP("Spiders and kin")}, {47115, QT_TR_NOOP("Molluscs")}};
-}
-
 TargetsPage::TargetsPage(Application &app, QWidget *parent) : QWidget(parent), m_app(app)
 {
     m_where = new QLineEdit(this);

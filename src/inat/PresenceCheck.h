@@ -39,6 +39,9 @@ public:
     PresenceCheck(net::INatClient &inat, QString connectionName, QObject *parent = nullptr);
 
     void start(const QString &login, bool rereadAll = false);
+    // Only the reading: the observations kept are brought up to date, and no
+    // photo is compared or marked (the Stats page).
+    void startReading(const QString &login, bool rereadAll = false);
     void cancel();
     bool isRunning() const { return m_running; }
 
@@ -62,6 +65,7 @@ private:
     int m_read = 0;
     bool m_running = false;
     bool m_cancelled = false;
+    bool m_readOnly = false;   // startReading()
 };
 
 } // namespace pl::inat

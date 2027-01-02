@@ -15,6 +15,15 @@ PresenceCheck::PresenceCheck(net::INatClient &inat, QString connectionName, QObj
 {
 }
 
+void PresenceCheck::startReading(const QString &login, bool rereadAll)
+{
+    if (m_running)
+        return;
+    m_readOnly = true;
+    start(login, rereadAll);
+    m_readOnly = m_running;
+}
+
 void PresenceCheck::start(const QString &login, bool rereadAll)
 {
     if (m_running || login.trimmed().isEmpty())
@@ -59,6 +68,14 @@ void PresenceCheck::fetchNext()
                 return;
             }
             const QList<taxonomy::Observation> &page = out.value.results;
+            if (page.isEmpty() && self->m_readOnly) {
+                Result r;
+                r.ok = true;
+                r.observationsRead = self->m_read;
+                r.observationsKnown = PresenceStore::cachedCount(self->m_connectionName, self->m_login);
+                self->finish(r);
+                return;
+            }
             if (page.isEmpty()) {
                 // All read: compare.
                 emit self->progress(tr("Comparing your photos with your observations…"), 0, 0);
@@ -148,6 +165,7 @@ PresenceCheck::Result PresenceCheck::checkAgainstCache(const QString &connection
 void PresenceCheck::finish(Result result)
 {
     m_running = false;
+    m_readOnly = false;
     emit finished(result);
 }
 

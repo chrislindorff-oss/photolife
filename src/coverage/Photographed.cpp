@@ -1,6 +1,7 @@
 #include "coverage/Photographed.h"
 
 #include "catalogue/RejectStore.h"
+#include "coverage/SpeciesIndex.h"
 #include "plan/TripPlan.h"
 
 #include <QSet>
@@ -18,35 +19,9 @@ QHash<qint64, int> photographedSpecies(const QString &connectionName, const Phot
     if (!db.isOpen())
         return out;
 
-    // Species and below, with the way up from below species to it.
-    struct Up
-    {
-        qint64 parent = 0;
-        int level = 0;
-    };
-    QHash<qint64, Up> taxa;
-    {
-        QSqlQuery q(db);
-        q.setForwardOnly(true);
-        if (!q.exec(QStringLiteral("SELECT inat_id, parent_inat_id, rank_level FROM taxon "
-                                   "WHERE rank_level IS NOT NULL AND rank_level <= 10")))
-            return out;
-        while (q.next())
-            taxa.insert(q.value(0).toLongLong(), {q.value(1).toLongLong(), q.value(2).toInt()});
-    }
-    auto speciesOf = [&](qint64 id) -> qint64 {
-        for (int guard = 0; guard < 8; ++guard) {
-            const auto it = taxa.constFind(id);
-            if (it == taxa.constEnd())
-                return 0;   // above species, or not known
-            if (it->level >= 10)
-                return id;
-            if (!taxa.contains(it->parent))
-                return id;   // its species isn't stored: the taxon itself
-            id = it->parent;
-        }
-        return id;
-    };
+    SpeciesIndex index;
+    if (!index.load(connectionName))
+        return out;
 
     QSqlQuery q(db);
     q.setForwardOnly(true);
@@ -76,7 +51,7 @@ QHash<qint64, int> photographedSpecies(const QString &connectionName, const Phot
                 || !geo::shapeContains(*shape, q.value(3).toDouble(), q.value(2).toDouble()))
                 continue;
         }
-        const qint64 species = speciesOf(q.value(0).toLongLong());
+        const qint64 species = index.speciesOf(q.value(0).toLongLong());
         if (species <= 0)
             continue;
         if (!counted.contains({species, q.value(1).toInt()})) {
