@@ -1,13 +1,32 @@
 # Unit tests. Each links the core library and runs under ctest.
 find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
 
+# Qt's offscreen platform finds no fonts on Windows: it looks only in a folder
+# of Qt's own that Qt no longer fills. Without any, each letter is measured as
+# a wide box and layouts that depend on text widths go wrong. So the tests get
+# a folder with Windows' own font: just that one, so it's always the one used.
+set(PHOTOLIFE_TEST_ENV "QT_QPA_PLATFORM=offscreen;PHOTOLIFE_NO_KEYCHAIN=1")
+if(WIN32)
+    set(PHOTOLIFE_TEST_FONTS "${CMAKE_CURRENT_BINARY_DIR}/fonts")
+    file(TO_CMAKE_PATH "$ENV{SystemRoot}/Fonts" windows_fonts)
+    foreach(font segoeui.ttf segoeuib.ttf segoeuii.ttf)
+        if(EXISTS "${windows_fonts}/${font}")
+            file(COPY "${windows_fonts}/${font}" DESTINATION "${PHOTOLIFE_TEST_FONTS}")
+        endif()
+    endforeach()
+    if(NOT EXISTS "${PHOTOLIFE_TEST_FONTS}/segoeui.ttf")
+        message(WARNING "Segoe UI wasn't found in ${windows_fonts}: tests of layouts will fail")
+    endif()
+    list(APPEND PHOTOLIFE_TEST_ENV "QT_QPA_FONTDIR=${PHOTOLIFE_TEST_FONTS}")
+endif()
+
 function(photolife_test name)
     qt_add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE photolife_core Qt6::Test)
     add_test(NAME ${name} COMMAND ${name})
     # Headless: no X11/Wayland on CI, and QImage IO needs a QPA plugin.
     # PHOTOLIFE_NO_KEYCHAIN: tests never touch the real system keychain.
-    set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PHOTOLIFE_NO_KEYCHAIN=1")
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT "${PHOTOLIFE_TEST_ENV}")
 endfunction()
 
 photolife_test(tst_database)

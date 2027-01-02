@@ -188,6 +188,9 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          PHOTOLIFE_NO_KEYCHAIN: 1
+          # The tests' own fonts, as under ctest (tests/CMakeLists.txt).
+          QT_QPA_FONTDIR: ${{ github.workspace }}/build/tests/fonts
         run: |
           $log = "build/Testing/Temporary/LastTestsFailed.log"
           if (-not (Test-Path $log)) { exit 0 }
