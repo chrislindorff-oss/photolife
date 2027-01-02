@@ -177,6 +177,16 @@ InatDownloadDialog::InatDownloadDialog(const QList<inat::ImportItem> &items, Set
     m_speciesForm->setCurrentIndex(std::max(0, m_speciesForm->findData(int(was.folderForm))));
     (was.newFolder ? m_new : m_existing)->setChecked(true);
 
+    m_speciesWhere = new QLabel(where);
+    m_speciesWhere->setObjectName(QStringLiteral("downloadSpeciesWhere"));
+    m_speciesWhere->setTextFormat(Qt::PlainText);
+    m_speciesWhere->setWordWrap(true);
+    m_straight = new QPushButton(where);
+    m_straight->setObjectName(QStringLiteral("downloadStraight"));
+    m_straight->setAutoDefault(false);
+    m_straight->setToolTip(tr("Leaves out the new folder in between: each species' folder goes straight into the "
+                              "folder you chose"));
+
     m_library = new QLabel(where);
     m_library->setObjectName(QStringLiteral("downloadLibrary"));
     m_library->setProperty("keyHint", true);   // muted
@@ -199,7 +209,9 @@ InatDownloadDialog::InatDownloadDialog(const QList<inat::ImportItem> &items, Set
     speciesRow->addWidget(m_speciesForm);
     speciesRow->addStretch(1);
     grid->addLayout(speciesRow, 5, 0, 1, 4);
-    grid->addWidget(m_library, 6, 0, 1, 4);
+    grid->addWidget(m_speciesWhere, 6, 1, 1, 3);
+    grid->addWidget(m_straight, 7, 1, 1, 3, Qt::AlignLeft);
+    grid->addWidget(m_library, 8, 0, 1, 4);
 
     auto *what = dialogSection(tr("What to call them"), this);
     m_names = new QComboBox(what);
@@ -258,6 +270,11 @@ InatDownloadDialog::InatDownloadDialog(const QList<inat::ImportItem> &items, Set
         connect(e, &QLineEdit::textChanged, this, &InatDownloadDialog::update);
     connect(m_species, &QCheckBox::toggled, this, &InatDownloadDialog::update);
     connect(m_speciesForm, &QComboBox::currentIndexChanged, this, &InatDownloadDialog::update);
+    connect(m_straight, &QPushButton::clicked, this, [this] {
+        m_folder->setText(m_parent->text());
+        m_existing->setChecked(true);
+        m_existing->setFocus();   // the button is about to go
+    });
     connect(m_names, &QComboBox::activated, this, &InatDownloadDialog::nameChosen);
     connect(change, &QPushButton::clicked, this, &InatDownloadDialog::buildName);
     connect(m_chooseFolder, &QPushButton::clicked, this,
@@ -471,7 +488,38 @@ void InatDownloadDialog::update()
         m_message->clear();
     else
         m_message->show(why, QStringLiteral("warn"));
+    updateSpeciesLine();
     updateLibraryLine();
+}
+
+void InatDownloadDialog::updateSpeciesLine()
+{
+    const auto called = [](const QString &path) {
+        const QString name = QDir(path).dirName();
+        return name.isEmpty() ? QDir::toNativeSeparators(path) : name;
+    };
+    QStringList species;
+    for (const DownloadPlan::File &f : std::as_const(m_files))
+        if (!f.subfolder.isEmpty() && !species.contains(f.subfolder))
+            species << f.subfolder;
+    const QString into = folder();
+    const bool shown = m_species->isChecked() && !species.isEmpty() && m_ok->isEnabled();
+    const bool isNew = m_new->isChecked();
+    m_speciesWhere->setVisible(shown);
+    m_straight->setVisible(shown && isNew);
+    if (!shown)
+        return;
+    constexpr int kNamed = 3;
+    QString names = species.mid(0, kNamed).join(QStringLiteral(", "));
+    if (species.size() > kNamed)
+        names = tr("%1 and %2 more").arg(names).arg(species.size() - kNamed);
+    if (isNew) {
+        const QString parent = called(QFileInfo(into).path());
+        m_speciesWhere->setText(tr("In “%1”, a new folder inside “%2”: %3").arg(called(into), parent, names));
+        m_straight->setText(tr("Put Them Straight into “%1”").arg(QString(parent).replace(u'&', QLatin1String("&&"))));
+    } else {
+        m_speciesWhere->setText(tr("Straight into “%1”: %2").arg(called(into), names));
+    }
 }
 
 void InatDownloadDialog::updateLibraryLine()

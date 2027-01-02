@@ -77,6 +77,34 @@ private slots:
         QCOMPARE(cell(again, 0, 1), QStringLiteral("Scarlet Robin"));
     }
 
+    // Species folders in the folder chosen, with no new folder in between.
+    void speciesFoldersStraightIntoAFolder()
+    {
+        InatDownloadDialog d(items(), *m_settings, nullptr);
+        auto *where = d.findChild<QLabel *>(QStringLiteral("downloadSpeciesWhere"));
+        auto *straight = d.findChild<QPushButton *>(QStringLiteral("downloadStraight"));
+        d.findChild<QLineEdit *>(QStringLiteral("downloadParent"))->setText(at("Library/Birds"));
+        d.findChild<QLineEdit *>(QStringLiteral("downloadName"))->setText(QStringLiteral("June"));
+        QVERIFY(where->isHidden());
+        QVERIFY(straight->isHidden());
+        d.findChild<QCheckBox *>()->setChecked(true);
+        QVERIFY(!where->isHidden());
+        QCOMPARE(where->text(), QStringLiteral("In “June”, a new folder inside “Birds”: Scarlet Robin, Rose Robin"));
+        QCOMPARE(straight->text(), QStringLiteral("Put Them Straight into “Birds”"));
+        QVERIFY(!straight->isHidden());
+
+        straight->click();
+        QVERIFY(straight->isHidden());
+        QCOMPARE(d.folder(), at("Library/Birds"));
+        QCOMPARE(where->text(), QStringLiteral("Straight into “Birds”: Scarlet Robin, Rose Robin"));
+        const QList<ImportItem> out = d.items();
+        QCOMPARE(QFileInfo(out.at(0).destPath).path(), at("Library/Birds/Scarlet Robin"));
+        QCOMPARE(QFileInfo(out.at(2).destPath).path(), at("Library/Birds/Rose Robin"));
+        ok(d)->click();
+        QVERIFY(!m_settings->inatDownloadChoices().newFolder);   // and next time
+        QCOMPARE(m_settings->inatDownloadChoices().folder, at("Library/Birds"));
+    }
+
     void tryingAgainUsesTheSameFolder()
     {
         InatDownloadDialog d(items(), *m_settings, nullptr, at("Other"));
@@ -168,6 +196,8 @@ private slots:
             d.findChild<QCheckBox *>()->setChecked(true);
         };
         shoot(QStringLiteral("names-new-light.png"), ThemeMode::Light, 1, nothing);
+        shoot(QStringLiteral("names-species-new-dark.png"), ThemeMode::Dark, 1,
+              [](InatDownloadDialog &d) { d.findChild<QCheckBox *>()->setChecked(true); });
         shoot(QStringLiteral("names-species-dark.png"), ThemeMode::Dark, 1, species);
         shoot(QStringLiteral("names-species-large.png"), ThemeMode::Light, 1.35, species);
         shoot(QStringLiteral("names-error-light.png"), ThemeMode::Light, 1,

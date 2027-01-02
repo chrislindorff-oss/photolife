@@ -60,6 +60,7 @@ private:
     bool buildName();
     void update();             // the names, the messages and the buttons
     QString problem() const;   // why it can't go ahead, or empty
+    void updateSpeciesLine();  // where the species folders will be
     void updateLibraryLine();
     void countPhotos(const QString &folder);
 
@@ -80,6 +81,8 @@ private:
     QLineEdit *m_name = nullptr;
     QCheckBox *m_species = nullptr;
     QComboBox *m_speciesForm = nullptr;
+    QLabel *m_speciesWhere = nullptr;
+    QPushButton *m_straight = nullptr;   // no new folder in between
     QLabel *m_library = nullptr;
     QComboBox *m_names = nullptr;
     DownloadNamesModel *m_model = nullptr;
