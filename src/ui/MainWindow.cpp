@@ -142,6 +142,7 @@
 #include "ui/TaxonConfirmDialog.h"
 #include "ui/TaxonPickerDialog.h"
 #include "ui/TreeChangesDialog.h"
+#include "ui/AboutDialog.h"
 #include "ui/AppearancePage.h"
 #include "ui/Icons.h"
 #include "ui/NavRail.h"
@@ -9183,13 +9184,8 @@ void MainWindow::onGuideAction(int step, int which)
 
 void MainWindow::showAbout()
 {
-    QMessageBox::about(
-        this,
-        tr("About %1").arg(QString::fromLatin1(kAppName)),
-        tr("<h3>%1 %2</h3><p>Catalogue nature photos against a taxonomic tree.</p>"
-           "<p style='color:gray'>Build %3 · Qt %4</p>")
-            .arg(QString::fromLatin1(kAppName), QString::fromLatin1(kAppVersion),
-                 QString::fromLatin1(kAppVersionFull), QString::fromLatin1(qVersion())));
+    AboutDialog dialog(this);
+    dialog.exec();
 }
 
 void MainWindow::showStorageUsage()

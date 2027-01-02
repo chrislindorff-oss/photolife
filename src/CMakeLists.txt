@@ -201,6 +201,7 @@ qt_add_library(photolife_core STATIC
     ui/ActionGate.h         ui/ActionGate.cpp
     ui/DialogParts.h        ui/DialogParts.cpp
     ui/ConfirmDialog.h      ui/ConfirmDialog.cpp
+    ui/AboutDialog.h        ui/AboutDialog.cpp
     ui/NoticeDetailsDialog.h ui/NoticeDetailsDialog.cpp
     ui/MapView.h            ui/MapView.cpp
     ui/RegionMap.h          ui/RegionMap.cpp
